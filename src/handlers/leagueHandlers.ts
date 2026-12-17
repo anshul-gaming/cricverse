@@ -48,6 +48,7 @@ import {
   replySource,
   type CommandSource,
 } from '../utils/discordHelpers.js';
+import { getActiveLiveConditionSnapshotForTeam } from '../services/liveMatchConsole.js';
 import { getOrCreateActiveSeason } from '../services/seasonService.js';
 import { findPlayerByQuery, searchPlayers } from '../services/playerService.js';
 import { resolveUserTeam, submitManagerApplication } from '../services/registrationService.js';
@@ -61,11 +62,18 @@ import {
   assignTeamLeadershipRole,
   autoConfigurePlayingXi,
   buildAutoPlayingXi,
+  getOverPhaseKey,
   getTeamWithSquad,
   parseJsonIdList,
   parseTeamTactics,
   resolveAuthorizedTeam,
+  resolvePlannedOverTactics,
   setPlayingXiFromNames,
+  type BowlingLineOption,
+  type FieldSettingOption,
+  type PhaseBattingAggression,
+  type PhaseBowlingPlan,
+  type TeamTacticsConfig,
 } from '../services/squadService.js';
 
 export async function cmdHelp(src: CommandSource): Promise<void> {
@@ -102,7 +110,7 @@ export async function cmdHelp(src: CommandSource): Promise<void> {
         value:
           '• `/squad [team]` (`-squad csk`) — Full roster & purse\n' +
           '• `/lineup view|auto|set|captain|vicecaptain|keeper` — **Private!** Generates IRL Playing XI graphic with player photos\n' +
-          '• `/tactics` (`-tactics`) — **Private War Room** phase aggression, 2D Field Setup & Bowling Line',
+          '• `/tactics` (`-tactics`) — **Private War Room** phase fields/lines, Pace/Spin & per-bowler fields, Over 1–20 planner, form & player conditions',
       },
       {
         name: '🏆 Season, Fantasy 5 & Match Predictions',
@@ -903,96 +911,641 @@ export async function cmdLineupLeadership(
   await replySource(src, { content: res.message, ephemeral: isPrivate });
 }
 
-export async function buildTacticsMessagePayload(teamId: string) {
-  const team = await prisma.franchiseTeam.findUniqueOrThrow({ where: { id: teamId } });
-  const t = parseTeamTactics(team.tacticsJson);
+export type TacticsTabKey = 'MAIN' | 'PHASE' | 'BOWLERS' | 'OVERS' | 'CONDITION';
+export type TacticsPhaseTab = 'PP' | 'MID' | 'DEATH';
+
+export interface BuildTacticsOptions {
+  tab?: TacticsTabKey;
+  phase?: TacticsPhaseTab;
+  bowlerTarget?: string;
+  overBowlerId?: string;
+}
+
+const BATTING_TEMPO_OPTIONS: Array<{ label: string; value: PhaseBattingAggression; emoji: string; desc: string }> = [
+  { label: 'Ultra Aggressive', value: 'ULTRA_AGGRESSIVE', emoji: '💥', desc: 'Max boundaries & blitz tempo' },
+  { label: 'Aggressive', value: 'AGGRESSIVE', emoji: '🔥', desc: 'High intent positive strokeplay' },
+  { label: 'Balanced', value: 'BALANCED', emoji: '⚖️', desc: 'Rotate strike & punish loose balls' },
+  { label: 'Anchor', value: 'ANCHOR', emoji: '🛡️', desc: 'Protect wicket & consolidate' },
+];
+
+const BOWL_PLAN_OPTIONS: Array<{ label: string; value: PhaseBowlingPlan; emoji: string; desc: string }> = [
+  { label: 'Wicket Hunt', value: 'WICKET_HUNT', emoji: '💥', desc: 'Attacking lines chasing breakthroughs' },
+  { label: 'Balanced', value: 'BALANCED', emoji: '⚖️', desc: 'Standard wicket & economy mix' },
+  { label: 'Contain', value: 'CONTAIN', emoji: '🛡️', desc: 'Defensive fields to choke boundary runs' },
+  { label: 'Spin Choke', value: 'SPIN_CHOKE', emoji: '🌀', desc: 'Strangle middle overs with dot-ball pressure' },
+  { label: 'Yorker Death', value: 'YORKER_DEATH', emoji: '🎯', desc: 'Yorkers, slower balls & boundary protection' },
+];
+
+function buildBattingTempoRow(
+  teamId: string,
+  fieldKey: 'powerplayBat' | 'middleBat' | 'deathBat',
+  phaseLabel: string,
+  current: PhaseBattingAggression
+): ActionRowBuilder<StringSelectMenuBuilder> {
+  return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+    new StringSelectMenuBuilder()
+      .setCustomId(`tac:${fieldKey}:${teamId}`)
+      .setPlaceholder(`${phaseLabel} Batting: ${current}`)
+      .addOptions(
+        BATTING_TEMPO_OPTIONS.map((opt) => ({
+          label: `${opt.emoji} ${phaseLabel}: ${opt.label}`,
+          value: opt.value,
+          description: opt.desc,
+          default: current === opt.value,
+        }))
+      )
+  );
+}
+
+function formatTeamFormBadges(formJson: string | null | undefined): string {
+  try {
+    const arr = formJson ? (JSON.parse(formJson) as string[]) : [];
+    if (!Array.isArray(arr) || arr.length === 0) return '🆕 Season Opener *(No recent matches)*';
+    return arr
+      .slice(-5)
+      .map((r) => (r === 'W' ? '🟢W' : r === 'L' ? '🔴L' : '🟡T'))
+      .join(' ');
+  } catch {
+    return '🆕 Season Opener';
+  }
+}
+
+function formatFieldOptionShort(opt: FieldSettingOption): string {
+  if (opt === 'FOLLOW_PHASE') return 'Follow Phase';
+  return FIELD_PRESET_MAP[opt]?.shortTag || opt;
+}
+
+function formatLineOptionShort(opt: BowlingLineOption): string {
+  if (opt === 'FOLLOW_PHASE') return 'Follow Phase';
+  return BOWLING_LINE_MAP[opt]?.shortTag || opt;
+}
+
+/**
+ * Generates a balanced 20-over pre-match bowling blueprint across top squad bowlers
+ * obeying 4-over caps, non-consecutive overs, and phase Pace/Spin specialization.
+ */
+export function computeBalancedOverBowlerPlan(
+  candidates: Array<{
+    id: string;
+    bowlingCategory: string;
+    bowlingOvr: number;
+    paceSwing: number;
+    paceDeath: number;
+    spinTurn: number;
+  }>
+): Record<string, string> {
+  const pool = candidates.slice(0, 6);
+  if (pool.length === 0) return {};
+  const maxQuota = pool.length >= 5 ? 4 : Math.ceil(20 / pool.length);
+  const counts = new Map<string, number>();
+  const out: Record<string, string> = {};
+  let prevId: string | null = null;
+
+  for (let ov = 1; ov <= 20; ov++) {
+    const phase = getOverPhaseKey(ov, 20);
+    const eligible = pool.filter((b) => (counts.get(b.id) ?? 0) < maxQuota && b.id !== prevId);
+    const fallbackEligible = eligible.length > 0 ? eligible : pool.filter((b) => (counts.get(b.id) ?? 0) < maxQuota);
+    if (fallbackEligible.length === 0) break;
+
+    const maxSafeRemAfter = Math.ceil((20 - ov) / 2);
+    const urgent = pool.filter((b) => b.id !== prevId && maxQuota - (counts.get(b.id) ?? 0) > maxSafeRemAfter);
+    const consider = urgent.length > 0 ? urgent : fallbackEligible;
+
+    consider.sort((a, b) => {
+      const score = (x: typeof a) => {
+        const rem = maxQuota - (counts.get(x.id) ?? 0);
+        const isSpin = x.bowlingCategory === 'SPIN';
+        let phaseBonus = 0;
+        if (phase === 'PP') phaseBonus = isSpin ? -10 : 18 + x.paceSwing * 0.25;
+        else if (phase === 'MID') phaseBonus = isSpin ? 22 + x.spinTurn * 0.25 : 2;
+        else phaseBonus = isSpin ? -14 : 20 + x.paceDeath * 0.3;
+        return x.bowlingOvr + phaseBonus + rem * 4;
+      };
+      return score(b) - score(a);
+    });
+
+    const chosen = consider[0];
+    out[String(ov)] = chosen.id;
+    counts.set(chosen.id, (counts.get(chosen.id) ?? 0) + 1);
+    prevId = chosen.id;
+  }
+
+  return out;
+}
+
+export async function buildTacticsMessagePayload(teamId: string, opts: BuildTacticsOptions = {}) {
+  const tab: TacticsTabKey = opts.tab || 'MAIN';
+  const activePhase: TacticsPhaseTab = opts.phase || 'PP';
+
+  const team = await prisma.franchiseTeam.findUniqueOrThrow({
+    where: { id: teamId },
+    include: { roster: { include: { player: true } } },
+  });
+  const t: TeamTacticsConfig = parseTeamTactics(team.tacticsJson);
+
+  const storedXiIds = parseJsonIdList(team.playingXiJson);
+  const autoPick = buildAutoPlayingXi(team.roster);
+  const xiIds: string[] = storedXiIds.length >= 11 ? storedXiIds.slice(0, 11) : autoPick.xi.map((p) => p.id);
+  const xiSet = new Set(xiIds);
+  const playerById = new Map(team.roster.map((r) => [r.playerId, r.player]));
+  const xiPlayers = xiIds.map((id) => playerById.get(id)).filter((p): p is NonNullable<typeof p> => Boolean(p));
+  const impactSub = autoPick.impactSubs[0] || null;
+
+  const bowlerCandidates = [...team.roster]
+    .filter(
+      (r) =>
+        xiSet.has(r.playerId)
+          ? r.player.bowlingOvr >= 48 || r.player.primaryRole === 'BOWLER' || r.player.primaryRole === 'ALL_ROUNDER'
+          : r.player.bowlingOvr >= 60 || r.player.primaryRole === 'BOWLER'
+    )
+    .sort((a, b) => {
+      const aXi = xiSet.has(a.playerId) ? 0 : 1;
+      const bXi = xiSet.has(b.playerId) ? 0 : 1;
+      return aXi - bXi || b.player.bowlingOvr - a.player.bowlingOvr;
+    })
+    .slice(0, 15)
+    .map((r) => r.player);
+
+  const navRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(`tacnav:MAIN:${team.id}`).setLabel('Overview').setEmoji('🏏').setStyle(tab === 'MAIN' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(`tacnav:PHASE:${team.id}`).setLabel('Phase Tactics').setEmoji('🗺️').setStyle(tab === 'PHASE' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(`tacnav:BOWLERS:${team.id}`).setLabel('Pace/Spin & Bowler').setEmoji('🎯').setStyle(tab === 'BOWLERS' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(`tacnav:OVERS:${team.id}`).setLabel('Over 1-20 Plan').setEmoji('📅').setStyle(tab === 'OVERS' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(`tacnav:CONDITION:${team.id}`).setLabel('Form & Fitness').setEmoji('🩺').setStyle(tab === 'CONDITION' ? ButtonStyle.Primary : ButtonStyle.Secondary)
+  );
+
+  if (tab === 'PHASE') {
+    const phaseName = activePhase === 'PP' ? 'Powerplay (Overs 1–6)' : activePhase === 'MID' ? 'Middle (Overs 7–15)' : 'Death (Overs 16–20)';
+    const phaseFieldKey = activePhase === 'PP' ? 'powerplayField' : activePhase === 'MID' ? 'middleField' : 'deathField';
+    const phaseLineKey = activePhase === 'PP' ? 'powerplayLine' : activePhase === 'MID' ? 'middleLine' : 'deathLine';
+    const phaseBowlKey = activePhase === 'PP' ? 'powerplayBowl' : activePhase === 'MID' ? 'middleBowl' : 'deathBowl';
+    const curField = t[phaseFieldKey];
+    const curLine = t[phaseLineKey];
+    const curBowl = t[phaseBowlKey];
+
+    const embed = new EmbedBuilder()
+      .setColor(team.colorHex as `#${string}`)
+      .setTitle(`🗺️ Phase Tactics — ${team.emoji} ${team.name} | Editing: ${phaseName}`)
+      .setDescription(
+        `Configure automatic **2D Field Presets, Bowling Lines & Plans** per phase. If you're offline during a match, your team shifts tactics automatically every phase!\n` +
+          `*Default smart tactics already work automatically for casual play.*`
+      )
+      .addFields(
+        {
+          name: '🔥 Powerplay (1–6)',
+          value: `Field: **${FIELD_PRESET_MAP[t.powerplayField].shortTag}**\nLine: **${BOWLING_LINE_MAP[t.powerplayLine].shortTag}**\nPlan: **${t.powerplayBowl}**`,
+          inline: true,
+        },
+        {
+          name: '🧠 Middle (7–15)',
+          value: `Field: **${FIELD_PRESET_MAP[t.middleField].shortTag}**\nLine: **${BOWLING_LINE_MAP[t.middleLine].shortTag}**\nPlan: **${t.middleBowl}**`,
+          inline: true,
+        },
+        {
+          name: '💀 Death (16–20)',
+          value: `Field: **${FIELD_PRESET_MAP[t.deathField].shortTag}**\nLine: **${BOWLING_LINE_MAP[t.deathLine].shortTag}**\nPlan: **${t.deathBowl}**`,
+          inline: true,
+        }
+      );
+
+    const rowPhaseBtns = new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder().setCustomId(`tacphase:PP:${team.id}`).setLabel('Powerplay (1-6)').setEmoji('🔥').setStyle(activePhase === 'PP' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId(`tacphase:MID:${team.id}`).setLabel('Middle (7-15)').setEmoji('🧠').setStyle(activePhase === 'MID' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId(`tacphase:DEATH:${team.id}`).setLabel('Death (16-20)').setEmoji('💀').setStyle(activePhase === 'DEATH' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId(`tacbtn:preview_phase:${team.id}:${activePhase}`).setLabel('2D Field Preview').setEmoji('🗺️').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(`tacbtn:reset_defaults:${team.id}`).setLabel('Smart Defaults').setEmoji('♻️').setStyle(ButtonStyle.Danger)
+    );
+
+    const rowField = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId(`tac:${phaseFieldKey}:${team.id}:${activePhase}`)
+        .setPlaceholder(`${activePhase} Field: ${FIELD_PRESET_MAP[curField].label}`)
+        .addOptions(
+          FIELD_PRESET_ORDER.map((k) => {
+            const def = FIELD_PRESET_MAP[k];
+            return {
+              label: `${def.emoji} ${activePhase} Field: ${def.label}`.slice(0, 95),
+              value: def.key,
+              description: def.summary.slice(0, 95),
+              default: curField === def.key,
+            };
+          })
+        )
+    );
+
+    const rowLine = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId(`tac:${phaseLineKey}:${team.id}:${activePhase}`)
+        .setPlaceholder(`${activePhase} Line: ${BOWLING_LINE_MAP[curLine].label}`)
+        .addOptions(
+          BOWLING_LINE_ORDER.map((k) => {
+            const def = BOWLING_LINE_MAP[k];
+            return {
+              label: `${def.emoji} ${activePhase} Line: ${def.label}`.slice(0, 95),
+              value: def.key,
+              description: def.summary.slice(0, 95),
+              default: curLine === def.key,
+            };
+          })
+        )
+    );
+
+    const rowBowl = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId(`tac:${phaseBowlKey}:${team.id}:${activePhase}`)
+        .setPlaceholder(`${activePhase} Plan: ${curBowl}`)
+        .addOptions(
+          BOWL_PLAN_OPTIONS.map((opt) => ({
+            label: `${opt.emoji} ${activePhase} Plan: ${opt.label}`,
+            value: opt.value,
+            description: opt.desc,
+            default: curBowl === opt.value,
+          }))
+        )
+    );
+
+    return { embeds: [embed], components: [rowPhaseBtns, rowField, rowLine, rowBowl, navRow] };
+  }
+
+  if (tab === 'BOWLERS') {
+    const validTarget =
+      opts.bowlerTarget &&
+      (opts.bowlerTarget === 'PACE' ||
+        opts.bowlerTarget === 'SPIN' ||
+        bowlerCandidates.some((b) => b.id === opts.bowlerTarget))
+        ? opts.bowlerTarget
+        : 'PACE';
+
+    const targetBowler =
+      validTarget !== 'PACE' && validTarget !== 'SPIN' ? bowlerCandidates.find((b) => b.id === validTarget) || null : null;
+
+    const currentTargetField: FieldSettingOption =
+      validTarget === 'PACE'
+        ? t.paceField
+        : validTarget === 'SPIN'
+        ? t.spinField
+        : t.bowlerPlans[validTarget]?.fieldSetting || 'FOLLOW_PHASE';
+
+    const currentTargetLine: BowlingLineOption =
+      validTarget === 'PACE'
+        ? t.paceLine
+        : validTarget === 'SPIN'
+        ? t.spinLine
+        : t.bowlerPlans[validTarget]?.bowlingLine || 'FOLLOW_PHASE';
+
+    const targetTitle =
+      validTarget === 'PACE'
+        ? '⚡ Pace Bowlers Default (Overs 1–15)'
+        : validTarget === 'SPIN'
+        ? '🌀 Spin Bowlers Default (Overs 1–15)'
+        : `🎯 ${targetBowler?.name || 'Bowler'} (${targetBowler?.bowlingCategory || 'BOWL'})`;
+
+    const customListLines = bowlerCandidates.slice(0, 12).map((b) => {
+      const bp = t.bowlerPlans[b.id];
+      const tag = xiSet.has(b.id) ? 'XI' : 'Bench';
+      const styleIcon = b.bowlingCategory === 'SPIN' ? '🌀' : '⚡';
+      if (bp && (bp.fieldSetting !== 'FOLLOW_PHASE' || bp.bowlingLine !== 'FOLLOW_PHASE')) {
+        return `${styleIcon} **${b.name}** (${tag} • ${b.bowlingOvr}): \`${formatFieldOptionShort(bp.fieldSetting || 'FOLLOW_PHASE')}\` • \`${formatLineOptionShort(bp.bowlingLine || 'FOLLOW_PHASE')}\``;
+      }
+      const eff = resolvePlannedOverTactics({ tactics: t, overNumber: b.bowlingCategory === 'SPIN' ? 10 : 3, maxOversPerSide: 20, bowler: b });
+      return `${styleIcon} ${b.name} (${tag} • ${b.bowlingOvr}): *Auto* → \`${FIELD_PRESET_MAP[eff.fieldSetting].shortTag}\` / \`${BOWLING_LINE_MAP[eff.bowlingLine].shortTag}\``;
+    });
+
+    const embed = new EmbedBuilder()
+      .setColor(team.colorHex as `#${string}`)
+      .setTitle(`🎯 Bowler Type & Per-Bowler Field Tactics — ${team.emoji} ${team.code}`)
+      .setDescription(
+        `**Currently Editing:** **${targetTitle}**\n` +
+          `Field: \`${formatFieldOptionShort(currentTargetField)}\` • Line: \`${formatLineOptionShort(currentTargetLine)}\`\n` +
+          `*Priority: Per-Bowler Override > Pace/Spin Type (Overs 1–15) > Phase Plan*\n\n` +
+          `**Type Defaults:**\n` +
+          `• ⚡ Pace Default: \`${formatFieldOptionShort(t.paceField)}\` / \`${formatLineOptionShort(t.paceLine)}\`\n` +
+          `• 🌀 Spin Default: \`${formatFieldOptionShort(t.spinField)}\` / \`${formatLineOptionShort(t.spinLine)}\`\n\n` +
+          `**Squad Bowler Field Plans:**\n` +
+          (customListLines.length > 0 ? customListLines.join('\n') : '*No squad bowlers drafted yet.*')
+      );
+
+    const targetOptions = [
+      {
+        label: '⚡ PACE DEFAULT (All Fast Bowlers • Overs 1–15)',
+        value: 'PACE',
+        description: `Current: ${formatFieldOptionShort(t.paceField)} / ${formatLineOptionShort(t.paceLine)}`.slice(0, 95),
+        default: validTarget === 'PACE',
+      },
+      {
+        label: '🌀 SPIN DEFAULT (All Spinners • Overs 1–15)',
+        value: 'SPIN',
+        description: `Current: ${formatFieldOptionShort(t.spinField)} / ${formatLineOptionShort(t.spinLine)}`.slice(0, 95),
+        default: validTarget === 'SPIN',
+      },
+      ...bowlerCandidates.map((b) => {
+        const bp = t.bowlerPlans[b.id];
+        const status = bp ? `Custom: ${formatFieldOptionShort(bp.fieldSetting || 'FOLLOW_PHASE')}` : 'Auto (Follows Type/Phase)';
+        return {
+          label: `${b.bowlingCategory === 'SPIN' ? '🌀' : '⚡'} ${b.name} (${xiSet.has(b.id) ? 'XI' : 'Bench'} • BWL ${b.bowlingOvr})`.slice(0, 95),
+          value: b.id,
+          description: status.slice(0, 95),
+          default: validTarget === b.id,
+        };
+      }),
+    ];
+
+    const rowPickTarget = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId(`tacsel:bowler:${team.id}`)
+        .setPlaceholder(`Select Pace, Spin, or Individual Bowler`)
+        .addOptions(targetOptions.slice(0, 25))
+    );
+
+    const rowTargetField = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId(`tacbowler:field:${team.id}:${validTarget}`)
+        .setPlaceholder(`Field for Target: ${formatFieldOptionShort(currentTargetField)}`)
+        .addOptions([
+          {
+            label: '📋 Follow Phase Plan (Auto)',
+            value: 'FOLLOW_PHASE',
+            description: 'Inherit Powerplay / Middle / Death phase field automatically',
+            default: currentTargetField === 'FOLLOW_PHASE',
+          },
+          ...FIELD_PRESET_ORDER.map((k) => {
+            const def = FIELD_PRESET_MAP[k];
+            return {
+              label: `${def.emoji} ${def.label}`.slice(0, 95),
+              value: def.key,
+              description: def.summary.slice(0, 95),
+              default: currentTargetField === def.key,
+            };
+          }),
+        ])
+    );
+
+    const rowTargetLine = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId(`tacbowler:line:${team.id}:${validTarget}`)
+        .setPlaceholder(`Line for Target: ${formatLineOptionShort(currentTargetLine)}`)
+        .addOptions([
+          {
+            label: '📋 Follow Phase Plan (Auto)',
+            value: 'FOLLOW_PHASE',
+            description: 'Inherit Powerplay / Middle / Death phase bowling line automatically',
+            default: currentTargetLine === 'FOLLOW_PHASE',
+          },
+          ...BOWLING_LINE_ORDER.map((k) => {
+            const def = BOWLING_LINE_MAP[k];
+            return {
+              label: `${def.emoji} ${def.label}`.slice(0, 95),
+              value: def.key,
+              description: def.summary.slice(0, 95),
+              default: currentTargetLine === def.key,
+            };
+          }),
+        ])
+    );
+
+    const rowTargetBtns = new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder().setCustomId(`tacbtn:preview_bowler:${team.id}:${validTarget}`).setLabel('Preview Target 2D Map').setEmoji('🗺️').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(`tacbtn:clear_bowler:${team.id}:${validTarget}`).setLabel('Reset Target to Auto').setEmoji('🧹').setStyle(ButtonStyle.Secondary)
+    );
+
+    return { embeds: [embed], components: [rowPickTarget, rowTargetField, rowTargetLine, rowTargetBtns, navRow] };
+  }
+
+  if (tab === 'OVERS') {
+    const activeOverBowler =
+      opts.overBowlerId === 'AUTO' || (opts.overBowlerId && bowlerCandidates.some((b) => b.id === opts.overBowlerId))
+        ? opts.overBowlerId
+        : bowlerCandidates[0]?.id || 'AUTO';
+
+    const overCounts = new Map<string, number>();
+    const consecutiveWarnings: string[] = [];
+    for (let ov = 1; ov <= 20; ov++) {
+      const pid = t.overBowlerPlan[String(ov)];
+      if (!pid) continue;
+      overCounts.set(pid, (overCounts.get(pid) ?? 0) + 1);
+      if (ov > 1 && t.overBowlerPlan[String(ov - 1)] === pid) {
+        const nm = playerById.get(pid)?.name || 'Bowler';
+        consecutiveWarnings.push(`Ov ${ov - 1}-${ov} (${nm})`);
+      }
+    }
+    const overQuotaWarnings = Array.from(overCounts.entries())
+      .filter(([, cnt]) => cnt > 4)
+      .map(([pid, cnt]) => `${playerById.get(pid)?.name || 'Bowler'} (${cnt}/4 ov)`);
+
+    const formatPhaseBlock = (start: number, end: number) => {
+      const items: string[] = [];
+      for (let ov = start; ov <= end; ov++) {
+        const pid = t.overBowlerPlan[String(ov)];
+        const b = pid ? playerById.get(pid) : null;
+        items.push(`\`Ov${String(ov).padStart(2, '0')}\`: ${b ? `**${b.name.split(' ').slice(-1)[0]}**` : '*Auto*'}`);
+      }
+      return items.join(' • ');
+    };
+
+    const quotaSummary = bowlerCandidates
+      .slice(0, 7)
+      .map((b) => `• ${b.bowlingCategory === 'SPIN' ? '🌀' : '⚡'} **${b.name}**: **${overCounts.get(b.id) ?? 0}/4** ov`)
+      .join('\n');
+
+    const warningsText = [
+      overQuotaWarnings.length > 0 ? `⚠️ **Quota Exceeded (>4 ov):** ${overQuotaWarnings.join(', ')}` : null,
+      consecutiveWarnings.length > 0 ? `⚠️ **Back-to-Back Overs:** ${consecutiveWarnings.join(', ')}` : null,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const selectedBowlerObj = activeOverBowler === 'AUTO' ? null : playerById.get(activeOverBowler) || null;
+    const embed = new EmbedBuilder()
+      .setColor(team.colorHex as `#${string}`)
+      .setTitle(`📅 Over 1–20 Bowler Planner — ${team.emoji} ${team.code}`)
+      .setDescription(
+        `**Currently Assigning:** ${selectedBowlerObj ? `🎯 **${selectedBowlerObj.name}** *(pick up to 4 overs below)*` : '🤖 **Auto-Captain (Unassign Selected Overs)**'}\n` +
+          `*Any unassigned overs (or unavailable bowlers due to quota/back-to-back) are filled smartly by Auto-Captain.*\n\n` +
+          `🔥 **Powerplay (1–6):**\n${formatPhaseBlock(1, 6)}\n\n` +
+          `🧠 **Middle (7–15):**\n${formatPhaseBlock(7, 15)}\n\n` +
+          `💀 **Death (16–20):**\n${formatPhaseBlock(16, 20)}` +
+          (warningsText ? `\n\n${warningsText}` : '')
+      )
+      .addFields({
+        name: '📊 Bowler Over Allocation',
+        value: quotaSummary || 'No bowlers in squad yet.',
+      });
+
+    const bowlerPickerOptions = [
+      {
+        label: '🤖 Auto-Captain (Clear / Unassign Overs)',
+        value: 'AUTO',
+        description: 'Return chosen overs back to dynamic AI rotation',
+        default: activeOverBowler === 'AUTO',
+      },
+      ...bowlerCandidates.map((b) => ({
+        label: `${b.bowlingCategory === 'SPIN' ? '🌀' : '⚡'} ${b.name} (BWL ${b.bowlingOvr}) — ${overCounts.get(b.id) ?? 0}/4 ov`.slice(0, 95),
+        value: b.id,
+        description: `${xiSet.has(b.id) ? 'Active XI' : 'Bench'} • ${b.bowlingCategory}`.slice(0, 95),
+        default: activeOverBowler === b.id,
+      })),
+    ];
+
+    const rowPickBowler = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId(`tacsel:overbowler:${team.id}`)
+        .setPlaceholder(selectedBowlerObj ? `Assigning: ${selectedBowlerObj.name}` : 'Assigning: Auto-Captain Clear')
+        .addOptions(bowlerPickerOptions.slice(0, 25))
+    );
+
+    const overOptions = Array.from({ length: 20 }, (_, i) => {
+      const ov = i + 1;
+      const phase = getOverPhaseKey(ov, 20);
+      const pid = t.overBowlerPlan[String(ov)];
+      const curName = pid ? playerById.get(pid)?.name || 'Assigned' : 'Auto-Captain';
+      return {
+        label: `Over ${ov} (${phase}) — ${curName}`.slice(0, 95),
+        value: String(ov),
+        description: pid ? `Currently assigned to ${curName}` : 'Unassigned (Auto-Captain selects dynamically)',
+      };
+    });
+
+    const rowAssignOvers = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId(`tacovers:assign:${team.id}:${activeOverBowler}`)
+        .setPlaceholder(
+          selectedBowlerObj
+            ? `Pick 1–4 Overs to give to ${selectedBowlerObj.name}`
+            : 'Pick Overs to reset back to Auto-Captain'
+        )
+        .setMinValues(1)
+        .setMaxValues(activeOverBowler === 'AUTO' ? 20 : 4)
+        .addOptions(overOptions)
+    );
+
+    const rowOverBtns = new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder().setCustomId(`tacbtn:autofill_overs:${team.id}`).setLabel('Auto-Fill Smart 20 Overs').setEmoji('⚡').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(`tacbtn:clear_overs:${team.id}`).setLabel('Clear All Over Plans').setEmoji('🧹').setStyle(ButtonStyle.Secondary)
+    );
+
+    return { embeds: [embed], components: [rowPickBowler, rowAssignOvers, rowOverBtns, navRow] };
+  }
+
+  if (tab === 'CONDITION') {
+    const liveCondSnapshot = getActiveLiveConditionSnapshotForTeam(team.id);
+    const formDisplay = formatTeamFormBadges(team.formJson);
+
+    const xiLines = xiPlayers.map((p, idx) => {
+      const isBowler = p.bowlingOvr >= 50 || p.primaryRole === 'BOWLER' || p.primaryRole === 'ALL_ROUNDER';
+      const liveCond = liveCondSnapshot?.conditionsByPlayerId.get(p.id);
+      const effOvr = p.overallRating + (liveCond?.ovrDelta ?? 0);
+      const condBadge = liveCond
+        ? `${liveCond.emoji} **${liveCond.label}** (${liveCond.ovrDelta >= 0 ? `+${liveCond.ovrDelta}` : liveCond.ovrDelta}) → Eff **${effOvr}**`
+        : `Temp **${p.temperament}** • Range \`${Math.max(40, p.overallRating - 6)}–${Math.min(99, p.overallRating + 5)}\``;
+
+      let planHint = '';
+      if (isBowler) {
+        const eff = resolvePlannedOverTactics({ tactics: t, overNumber: p.bowlingCategory === 'SPIN' ? 10 : 3, maxOversPerSide: 20, bowler: p });
+        const ovs = Object.entries(t.overBowlerPlan)
+          .filter(([, pid]) => pid === p.id)
+          .map(([k]) => `Ov${k}`)
+          .join(',');
+        planHint = ` | ${p.bowlingCategory === 'SPIN' ? '🌀' : '⚡'} \`${FIELD_PRESET_MAP[eff.fieldSetting].shortTag}\`${ovs ? ` (${ovs})` : ''}`;
+      }
+      return `**${idx + 1}. ${p.name}** (${formatPlayerRoleTag(p)} • OVR ${p.overallRating})\n┗ ${condBadge}${planHint}`;
+    });
+
+    const avgXiOvr =
+      xiPlayers.length > 0 ? (xiPlayers.reduce((s, p) => s + p.overallRating, 0) / xiPlayers.length).toFixed(1) : 'N/A';
+
+    const embed = new EmbedBuilder()
+      .setColor(team.colorHex as `#${string}`)
+      .setTitle(`🩺 Team Form & Player Conditions — ${team.emoji} ${team.name}`)
+      .setDescription(
+        `• **Recent Form (Last 5):** ${formDisplay}\n` +
+          `• **Season Record:** **${team.won}W - ${team.lost}L** (${team.points} pts) • **Home Pitch:** \`${team.homePitchType}\` • **XI Avg OVR:** \`${avgXiOvr}\`\n` +
+          `• **5-Tier Matchday Condition Scale:** \`🟢 Very Good (+5)\` • \`🟩 Good (+3)\` • \`🟡 Medium (0)\` • \`🟠 Bad (-3)\` • \`🔴 Very Bad (-6)\`\n` +
+          (liveCondSnapshot
+            ? `🔴 **LIVE MATCH ACTIVE** (\`${liveCondSnapshot.matchRunId}\`) — Showing real-time matchday condition rolls!\n\n`
+            : `📋 *Matchday conditions roll automatically before Ball 1 weighted by Temperament & Role.*\n\n`) +
+          (xiLines.length > 0 ? xiLines.join('\n') : '*No Playing XI configured yet — use `/lineup auto`.*').slice(0, 3200)
+      );
+    const benchLines = team.roster
+      .filter((r) => !xiSet.has(r.playerId) && r.playerId !== impactSub?.id)
+      .slice(0, 8)
+      .map((r) => {
+        const p = r.player;
+        const liveCond = liveCondSnapshot?.conditionsByPlayerId.get(p.id);
+        const effOvr = p.overallRating + (liveCond?.ovrDelta ?? 0);
+        const badge = liveCond ? `${liveCond.emoji} Eff ${effOvr}` : `Temp ${p.temperament}`;
+        return `• **${p.name}** (${formatPlayerRoleTag(p)} • OVR ${p.overallRating} • ${badge})`;
+      });
+    if (impactSub) {
+      embed.addFields({
+        name: '⚡ Impact Sub Standby',
+        value: `**${impactSub.name}** (${formatPlayerRoleTag(impactSub)} • OVR ${impactSub.overallRating} • BAT ${impactSub.battingOvr} / BWL ${impactSub.bowlingOvr})`,
+      });
+    }
+    if (benchLines.length > 0) {
+      embed.addFields({
+        name: '🪑 Bench & Reserves Condition Snapshot',
+        value: benchLines.join('\n').slice(0, 1020),
+      });
+    }
+
+    const rowCondBtns = new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder().setCustomId(`tacbtn:refresh_cond:${team.id}`).setLabel('Refresh Form & Live Conditions').setEmoji('🔄').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId(`tacbtn:reset_defaults:${team.id}`).setLabel('Reset Tactics to Defaults').setEmoji('♻️').setStyle(ButtonStyle.Secondary)
+    );
+
+    return { embeds: [embed], components: [rowCondBtns, navRow] };
+  }
+
+  // Default tab: MAIN (Overview & Batting/Impact)
+  const formDisplay = formatTeamFormBadges(team.formJson);
+  const bowlerPlanCount = Object.keys(t.bowlerPlans).length;
+  const scheduledOversCount = Object.keys(t.overBowlerPlan).length;
 
   const embed = new EmbedBuilder()
     .setColor(team.colorHex as `#${string}`)
     .setTitle(`🧠 Tactical Control Room — ${team.emoji} ${team.name}`)
-    .setDescription('Adjust phase aggression, bowling plans, and Impact Player strategy. Changes apply immediately to your next match!')
+    .setDescription(
+      `Your pre-match tactics run **automatically even when you are offline** — and during live matches you can override **on-the-spot** or click **📋 Follow Pre-Plan** anytime!\n` +
+        `• **Team Form:** ${formDisplay} • **Record:** ${team.won}W-${team.lost}L (${team.points} pts)`
+    )
     .addFields(
       {
-        name: '🏏 Batting Strategy',
+        name: '🏏 Phase Batting & Plans',
         value:
-          `• Powerplay (1–6): **${t.powerplayBat}**\n` +
-          `• Middle Overs (7–15): **${t.middleBat}**\n` +
-          `• Death Overs (16–20): **${t.deathBat}**`,
+          `• **PP (1–6):** Bat \`${t.powerplayBat}\` • Bowl \`${t.powerplayBowl}\`\n` +
+          `• **Mid (7–15):** Bat \`${t.middleBat}\` • Bowl \`${t.middleBowl}\`\n` +
+          `• **Death (16–20):** Bat \`${t.deathBat}\` • Bowl \`${t.deathBowl}\`\n` +
+          `• **Impact Sub:** \`${t.impactSubMode}\``,
         inline: true,
       },
       {
-        name: '🎯 Bowling & Impact Plan',
+        name: '🗺️ Auto Fields, Lines & Schedule',
         value:
-          `• Powerplay: **${t.powerplayBowl}**\n` +
-          `• Middle Overs: **${t.middleBowl}**\n` +
-          `• Death Overs: **${t.deathBowl}**\n` +
-          `• Bowling Line: **${BOWLING_LINE_MAP[t.bowlingLine]?.label || t.bowlingLine}**\n` +
-          `• 2D Field Setup: **${FIELD_PRESET_MAP[t.fieldSetting]?.label || t.fieldSetting}**\n` +
-          `• Impact Sub: **${t.impactSubMode}**`,
+          `• **PP Field:** \`${FIELD_PRESET_MAP[t.powerplayField].shortTag}\` + \`${BOWLING_LINE_MAP[t.powerplayLine].shortTag}\`\n` +
+          `• **Mid Field:** \`${FIELD_PRESET_MAP[t.middleField].shortTag}\` + \`${BOWLING_LINE_MAP[t.middleLine].shortTag}\`\n` +
+          `• **Death Field:** \`${FIELD_PRESET_MAP[t.deathField].shortTag}\` + \`${BOWLING_LINE_MAP[t.deathLine].shortTag}\`\n` +
+          `• **Pace / Spin:** \`${formatFieldOptionShort(t.paceField)}\` / \`${formatFieldOptionShort(t.spinField)}\`\n` +
+          `• **Custom:** \`${bowlerPlanCount} Bowler(s)\` • \`${scheduledOversCount}/20 Overs\``,
         inline: true,
       }
     );
 
-  const rowBatPP = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
-    new StringSelectMenuBuilder()
-      .setCustomId(`tac:powerplayBat:${team.id}`)
-      .setPlaceholder(`Powerplay Batting: ${t.powerplayBat}`)
-      .addOptions([
-        { label: 'PP Batting: Ultra Aggressive', value: 'ULTRA_AGGRESSIVE' },
-        { label: 'PP Batting: Aggressive', value: 'AGGRESSIVE' },
-        { label: 'PP Batting: Balanced', value: 'BALANCED' },
-        { label: 'PP Batting: Anchor', value: 'ANCHOR' },
-      ])
-  );
-
-  const rowBatDeath = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
-    new StringSelectMenuBuilder()
-      .setCustomId(`tac:deathBat:${team.id}`)
-      .setPlaceholder(`Death Batting: ${t.deathBat}`)
-      .addOptions([
-        { label: 'Death Batting: Ultra Aggressive', value: 'ULTRA_AGGRESSIVE' },
-        { label: 'Death Batting: Aggressive', value: 'AGGRESSIVE' },
-        { label: 'Death Batting: Balanced', value: 'BALANCED' },
-        { label: 'Death Batting: Anchor', value: 'ANCHOR' },
-      ])
-  );
+  const rowBatPP = buildBattingTempoRow(team.id, 'powerplayBat', 'PP', t.powerplayBat);
+  const rowBatMid = buildBattingTempoRow(team.id, 'middleBat', 'Mid', t.middleBat);
+  const rowBatDeath = buildBattingTempoRow(team.id, 'deathBat', 'Death', t.deathBat);
 
   const rowImpact = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
     new StringSelectMenuBuilder()
       .setCustomId(`tac:impactSubMode:${team.id}`)
       .setPlaceholder(`Impact Sub Rule: ${t.impactSubMode}`)
       .addOptions([
-        { label: 'Impact Sub: Smart Auto', value: 'AUTO', description: 'Adapts dynamically to chase/collapse/defend' },
-        { label: 'Impact Sub: Bat Deep', value: 'BAT_DEEP', description: 'Always prioritize extra batter sub' },
-        { label: 'Impact Sub: Extra Bowler', value: 'EXTRA_BOWLER', description: 'Always prioritize specialist 6th bowler' },
+        { label: 'Impact Sub: Smart Auto', value: 'AUTO', description: 'Adapts dynamically to chase/collapse/defend', default: t.impactSubMode === 'AUTO' },
+        { label: 'Impact Sub: Bat Deep', value: 'BAT_DEEP', description: 'Always prioritize extra batter sub', default: t.impactSubMode === 'BAT_DEEP' },
+        { label: 'Impact Sub: Extra Bowler', value: 'EXTRA_BOWLER', description: 'Always prioritize specialist 6th bowler', default: t.impactSubMode === 'EXTRA_BOWLER' },
       ])
   );
 
-  const rowBowlLine = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
-    new StringSelectMenuBuilder()
-      .setCustomId(`tac:bowlingLine:${team.id}`)
-      .setPlaceholder(`Bowling Line: ${BOWLING_LINE_MAP[t.bowlingLine]?.label || t.bowlingLine}`)
-      .addOptions(
-        BOWLING_LINE_ORDER.map((k) => {
-          const def = BOWLING_LINE_MAP[k];
-          return { label: `${def.emoji} ${def.label}`, value: def.key, description: def.summary.slice(0, 95) };
-        })
-      )
-  );
-
-  const rowField = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
-    new StringSelectMenuBuilder()
-      .setCustomId(`tac:fieldSetting:${team.id}`)
-      .setPlaceholder(`2D Field Setup: ${FIELD_PRESET_MAP[t.fieldSetting]?.label || t.fieldSetting}`)
-      .addOptions(
-        FIELD_PRESET_ORDER.map((k) => {
-          const def = FIELD_PRESET_MAP[k];
-          return { label: `${def.emoji} ${def.label}`, value: def.key, description: def.summary.slice(0, 95) };
-        })
-      )
-  );
-
-  return { embeds: [embed], components: [rowBatPP, rowBatDeath, rowBowlLine, rowField, rowImpact] };
+  return { embeds: [embed], components: [rowBatPP, rowBatMid, rowBatDeath, rowImpact, navRow] };
 }
 
 export async function cmdTactics(src: CommandSource): Promise<void> {

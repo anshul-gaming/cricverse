@@ -4,11 +4,24 @@ import { resolveTeamCode } from '../config/teams.js';
 import { findPlayerByQuery } from './playerService.js';
 import { resolveUserTeam } from './registrationService.js';
 import type { CricketPlayer, FranchiseTeam, TeamRosterPlayer } from '../../generated/prisma/client/client.js';
-import type { FieldPresetKey, BowlingLinePlan } from '../config/fieldPresets.js';
+import {
+  BOWLING_LINE_MAP,
+  FIELD_PRESET_MAP,
+  type BowlingLinePlan,
+  type FieldPresetKey,
+} from '../config/fieldPresets.js';
 
 export type PhaseBattingAggression = 'ANCHOR' | 'BALANCED' | 'AGGRESSIVE' | 'ULTRA_AGGRESSIVE';
 export type PhaseBowlingPlan = 'CONTAIN' | 'BALANCED' | 'WICKET_HUNT' | 'SPIN_CHOKE' | 'YORKER_DEATH';
 export type ImpactSubMode = 'AUTO' | 'BAT_DEEP' | 'EXTRA_BOWLER';
+export type FieldSettingOption = FieldPresetKey | 'FOLLOW_PHASE';
+export type BowlingLineOption = BowlingLinePlan | 'FOLLOW_PHASE';
+export type MatchPhaseKey = 'PP' | 'MID' | 'DEATH';
+
+export interface BowlerTacticalPlan {
+  fieldSetting?: FieldSettingOption;
+  bowlingLine?: BowlingLineOption;
+}
 
 export interface TeamTacticsConfig {
   powerplayBat: PhaseBattingAggression;
@@ -19,6 +32,18 @@ export interface TeamTacticsConfig {
   deathBowl: PhaseBowlingPlan;
   fieldSetting: FieldPresetKey;
   bowlingLine: BowlingLinePlan;
+  powerplayField: FieldPresetKey;
+  middleField: FieldPresetKey;
+  deathField: FieldPresetKey;
+  powerplayLine: BowlingLinePlan;
+  middleLine: BowlingLinePlan;
+  deathLine: BowlingLinePlan;
+  paceField: FieldSettingOption;
+  paceLine: BowlingLineOption;
+  spinField: FieldSettingOption;
+  spinLine: BowlingLineOption;
+  bowlerPlans: Record<string, BowlerTacticalPlan>;
+  overBowlerPlan: Record<string, string>;
   impactSubMode: ImpactSubMode;
 }
 
@@ -31,12 +56,133 @@ export const DEFAULT_TACTICS: TeamTacticsConfig = {
   deathBowl: 'YORKER_DEATH',
   fieldSetting: 'STANDARD',
   bowlingLine: 'MIXED_CHANNEL',
+  powerplayField: 'ATTACKING_SLIPS',
+  middleField: 'STANDARD',
+  deathField: 'DEATH_SPREAD',
+  powerplayLine: 'FOURTH_STUMP_OFFSIDE',
+  middleLine: 'MIXED_CHANNEL',
+  deathLine: 'WIDE_YORKERS',
+  paceField: 'FOLLOW_PHASE',
+  paceLine: 'FOLLOW_PHASE',
+  spinField: 'SPIN_IN_OUT',
+  spinLine: 'STUMP_TO_STUMP',
+  bowlerPlans: {},
+  overBowlerPlan: {},
   impactSubMode: 'AUTO',
 };
+
+function isValidFieldPreset(v: unknown): v is FieldPresetKey {
+  return typeof v === 'string' && v in FIELD_PRESET_MAP;
+}
+
+function isValidBowlingLine(v: unknown): v is BowlingLinePlan {
+  return typeof v === 'string' && v in BOWLING_LINE_MAP;
+}
+
+function sanitizeFieldOption(v: unknown, fallback: FieldSettingOption): FieldSettingOption {
+  if (v === 'FOLLOW_PHASE') return 'FOLLOW_PHASE';
+  return isValidFieldPreset(v) ? v : fallback;
+}
+
+function sanitizeLineOption(v: unknown, fallback: BowlingLineOption): BowlingLineOption {
+  if (v === 'FOLLOW_PHASE') return 'FOLLOW_PHASE';
+  return isValidBowlingLine(v) ? v : fallback;
+}
+
+function sanitizeBowlerPlans(raw: unknown): Record<string, BowlerTacticalPlan> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, BowlerTacticalPlan> = {};
+  for (const [playerId, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (!playerId || !val || typeof val !== 'object') continue;
+    const rec = val as Record<string, unknown>;
+    const f = sanitizeFieldOption(rec.fieldSetting, 'FOLLOW_PHASE');
+    const l = sanitizeLineOption(rec.bowlingLine, 'FOLLOW_PHASE');
+    if (f === 'FOLLOW_PHASE' && l === 'FOLLOW_PHASE') continue;
+    out[playerId] = { fieldSetting: f, bowlingLine: l };
+  }
+  return out;
+}
+
+function sanitizeOverBowlerPlan(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, string> = {};
+  for (const [ovKey, playerId] of Object.entries(raw as Record<string, unknown>)) {
+    const ov = Number(ovKey);
+    if (!Number.isInteger(ov) || ov < 1 || ov > 20) continue;
+    if (typeof playerId === 'string' && playerId.trim().length > 0) {
+      out[String(ov)] = playerId.trim();
+    }
+  }
+  return out;
+}
+
+export function getOverPhaseKey(overNumber: number, maxOversPerSide = 20): MatchPhaseKey {
+  const ppEnd = Math.max(1, Math.round(maxOversPerSide * 0.3));
+  const midEnd = Math.max(ppEnd + 1, Math.round(maxOversPerSide * 0.75));
+  if (overNumber <= ppEnd) return 'PP';
+  if (overNumber <= midEnd) return 'MID';
+  return 'DEATH';
+}
+
+export interface ResolvedOverTactics {
+  phase: MatchPhaseKey;
+  fieldSetting: FieldPresetKey;
+  bowlingLine: BowlingLinePlan;
+  fieldSource: 'PER_BOWLER' | 'BOWLER_TYPE' | 'PHASE';
+  lineSource: 'PER_BOWLER' | 'BOWLER_TYPE' | 'PHASE';
+}
+
+/**
+ * Resolves pre-match field & bowling-line plans for a given over and bowler:
+ * Priority: Individual Bowler Plan > Pace/Spin Default (Overs 1-15) > Phase Plan (PP/Mid/Death).
+ */
+export function resolvePlannedOverTactics(opts: {
+  tactics: TeamTacticsConfig;
+  overNumber: number;
+  maxOversPerSide: number;
+  bowler?: { id: string; bowlingCategory?: string | null } | null;
+}): ResolvedOverTactics {
+  const { tactics, overNumber, maxOversPerSide, bowler } = opts;
+  const phase = getOverPhaseKey(overNumber, maxOversPerSide);
+
+  const phaseField: FieldPresetKey =
+    phase === 'PP' ? tactics.powerplayField : phase === 'MID' ? tactics.middleField : tactics.deathField;
+  const phaseLine: BowlingLinePlan =
+    phase === 'PP' ? tactics.powerplayLine : phase === 'MID' ? tactics.middleLine : tactics.deathLine;
+
+  const bowlerPlan = bowler?.id ? tactics.bowlerPlans?.[bowler.id] : undefined;
+  const isSpin = bowler?.bowlingCategory === 'SPIN';
+  const typeFieldOpt: FieldSettingOption = isSpin ? tactics.spinField : tactics.paceField;
+  const typeLineOpt: BowlingLineOption = isSpin ? tactics.spinLine : tactics.paceLine;
+
+  let fieldSetting: FieldPresetKey = phaseField;
+  let fieldSource: ResolvedOverTactics['fieldSource'] = 'PHASE';
+  if (bowlerPlan?.fieldSetting && bowlerPlan.fieldSetting !== 'FOLLOW_PHASE') {
+    fieldSetting = bowlerPlan.fieldSetting;
+    fieldSource = 'PER_BOWLER';
+  } else if (phase !== 'DEATH' && typeFieldOpt && typeFieldOpt !== 'FOLLOW_PHASE') {
+    fieldSetting = typeFieldOpt;
+    fieldSource = 'BOWLER_TYPE';
+  }
+
+  let bowlingLine: BowlingLinePlan = phaseLine;
+  let lineSource: ResolvedOverTactics['lineSource'] = 'PHASE';
+  if (bowlerPlan?.bowlingLine && bowlerPlan.bowlingLine !== 'FOLLOW_PHASE') {
+    bowlingLine = bowlerPlan.bowlingLine;
+    lineSource = 'PER_BOWLER';
+  } else if (phase !== 'DEATH' && typeLineOpt && typeLineOpt !== 'FOLLOW_PHASE') {
+    bowlingLine = typeLineOpt;
+    lineSource = 'BOWLER_TYPE';
+  }
+
+  return { phase, fieldSetting, bowlingLine, fieldSource, lineSource };
+}
 
 export function parseTeamTactics(rawJson: string | null | undefined): TeamTacticsConfig {
   try {
     const parsed = rawJson ? JSON.parse(rawJson) : {};
+    const legacyField = isValidFieldPreset(parsed.fieldSetting) ? parsed.fieldSetting : DEFAULT_TACTICS.fieldSetting;
+    const legacyLine = isValidBowlingLine(parsed.bowlingLine) ? parsed.bowlingLine : DEFAULT_TACTICS.bowlingLine;
     return {
       powerplayBat: parsed.powerplayBat || DEFAULT_TACTICS.powerplayBat,
       middleBat: parsed.middleBat || DEFAULT_TACTICS.middleBat,
@@ -44,12 +190,28 @@ export function parseTeamTactics(rawJson: string | null | undefined): TeamTactic
       powerplayBowl: parsed.powerplayBowl || DEFAULT_TACTICS.powerplayBowl,
       middleBowl: parsed.middleBowl || DEFAULT_TACTICS.middleBowl,
       deathBowl: parsed.deathBowl || DEFAULT_TACTICS.deathBowl,
-      fieldSetting: parsed.fieldSetting || DEFAULT_TACTICS.fieldSetting,
-      bowlingLine: parsed.bowlingLine || DEFAULT_TACTICS.bowlingLine,
+      fieldSetting: legacyField,
+      bowlingLine: legacyLine,
+      powerplayField: isValidFieldPreset(parsed.powerplayField) ? parsed.powerplayField : DEFAULT_TACTICS.powerplayField,
+      middleField: isValidFieldPreset(parsed.middleField) ? parsed.middleField : legacyField,
+      deathField: isValidFieldPreset(parsed.deathField) ? parsed.deathField : DEFAULT_TACTICS.deathField,
+      powerplayLine: isValidBowlingLine(parsed.powerplayLine) ? parsed.powerplayLine : DEFAULT_TACTICS.powerplayLine,
+      middleLine: isValidBowlingLine(parsed.middleLine) ? parsed.middleLine : legacyLine,
+      deathLine: isValidBowlingLine(parsed.deathLine) ? parsed.deathLine : DEFAULT_TACTICS.deathLine,
+      paceField: sanitizeFieldOption(parsed.paceField, DEFAULT_TACTICS.paceField),
+      paceLine: sanitizeLineOption(parsed.paceLine, DEFAULT_TACTICS.paceLine),
+      spinField: sanitizeFieldOption(parsed.spinField, DEFAULT_TACTICS.spinField),
+      spinLine: sanitizeLineOption(parsed.spinLine, DEFAULT_TACTICS.spinLine),
+      bowlerPlans: sanitizeBowlerPlans(parsed.bowlerPlans),
+      overBowlerPlan: sanitizeOverBowlerPlan(parsed.overBowlerPlan),
       impactSubMode: parsed.impactSubMode || DEFAULT_TACTICS.impactSubMode,
     };
   } catch {
-    return { ...DEFAULT_TACTICS };
+    return {
+      ...DEFAULT_TACTICS,
+      bowlerPlans: {},
+      overBowlerPlan: {},
+    };
   }
 }
 
@@ -393,10 +555,63 @@ export async function updateTeamTactics(
 ): Promise<TeamTacticsConfig> {
   const team = await prisma.franchiseTeam.findUniqueOrThrow({ where: { id: teamId } });
   const current = parseTeamTactics(team.tacticsJson);
-  const next: TeamTacticsConfig = { ...current, ...patch };
+  const next = parseTeamTactics(JSON.stringify({ ...current, ...patch }));
   await prisma.franchiseTeam.update({
     where: { id: team.id },
     data: { tacticsJson: JSON.stringify(next) },
   });
   return next;
+}
+
+export async function setBowlerTacticalPlan(
+  teamId: string,
+  playerId: string,
+  patch: Partial<BowlerTacticalPlan>
+): Promise<TeamTacticsConfig> {
+  const team = await prisma.franchiseTeam.findUniqueOrThrow({ where: { id: teamId } });
+  const current = parseTeamTactics(team.tacticsJson);
+  const prev = current.bowlerPlans[playerId] || {};
+  const merged: BowlerTacticalPlan = {
+    fieldSetting: patch.fieldSetting ?? prev.fieldSetting ?? 'FOLLOW_PHASE',
+    bowlingLine: patch.bowlingLine ?? prev.bowlingLine ?? 'FOLLOW_PHASE',
+  };
+  const nextPlans = { ...current.bowlerPlans };
+  if (merged.fieldSetting === 'FOLLOW_PHASE' && merged.bowlingLine === 'FOLLOW_PHASE') {
+    delete nextPlans[playerId];
+  } else {
+    nextPlans[playerId] = merged;
+  }
+  return updateTeamTactics(teamId, { bowlerPlans: nextPlans });
+}
+
+export async function assignBowlerToOvers(
+  teamId: string,
+  playerIdOrAuto: string,
+  overs: number[]
+): Promise<TeamTacticsConfig> {
+  const team = await prisma.franchiseTeam.findUniqueOrThrow({ where: { id: teamId } });
+  const current = parseTeamTactics(team.tacticsJson);
+  const nextMap = { ...current.overBowlerPlan };
+  for (const ov of overs) {
+    if (!Number.isInteger(ov) || ov < 1 || ov > 20) continue;
+    if (playerIdOrAuto === 'AUTO' || playerIdOrAuto === 'CLEAR') {
+      delete nextMap[String(ov)];
+    } else {
+      nextMap[String(ov)] = playerIdOrAuto;
+    }
+  }
+  return updateTeamTactics(teamId, { overBowlerPlan: nextMap });
+}
+
+export async function resetTeamTacticsToDefault(teamId: string): Promise<TeamTacticsConfig> {
+  const fresh: TeamTacticsConfig = {
+    ...DEFAULT_TACTICS,
+    bowlerPlans: {},
+    overBowlerPlan: {},
+  };
+  await prisma.franchiseTeam.update({
+    where: { id: teamId },
+    data: { tacticsJson: JSON.stringify(fresh) },
+  });
+  return fresh;
 }

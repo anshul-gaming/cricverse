@@ -26,7 +26,16 @@ import {
 } from '../services/auctionService.js';
 import { handleLiveMatchInteraction } from '../services/liveMatchConsole.js';
 import { renderFieldSettingMap } from '../renderers/cricketGifRenderer.js';
-import { updateTeamTactics } from '../services/squadService.js';
+import {
+  assignBowlerToOvers,
+  buildAutoPlayingXi,
+  parseJsonIdList,
+  parseTeamTactics,
+  resetTeamTacticsToDefault,
+  resolvePlannedOverTactics,
+  setBowlerTacticalPlan,
+  updateTeamTactics,
+} from '../services/squadService.js';
 import {
   buildTacticsMessagePayload,
   cmdHelp,
@@ -45,6 +54,9 @@ import {
   cmdTactics,
   cmdTeamInfo,
   cmdTeams,
+  computeBalancedOverBowlerPlan,
+  type TacticsPhaseTab,
+  type TacticsTabKey,
 } from '../handlers/leagueHandlers.js';
 import {
   cmdAuctionNext,
@@ -470,6 +482,136 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           return;
         }
       }
+
+      if ((parts[0] === 'tacnav' || parts[0] === 'tacphase' || parts[0] === 'tacbtn') && interaction.guildId) {
+        const sub = parts[1];
+        const teamId = parts[2];
+        const team = await authorizeTacticsInteraction(interaction, teamId);
+        if (!team) return;
+
+        if (parts[0] === 'tacnav') {
+          const payload = await buildTacticsMessagePayload(teamId, { tab: sub as TacticsTabKey });
+          await interaction.update(payload);
+          return;
+        }
+
+        if (parts[0] === 'tacphase') {
+          const payload = await buildTacticsMessagePayload(teamId, { tab: 'PHASE', phase: sub as TacticsPhaseTab });
+          await interaction.update(payload);
+          return;
+        }
+
+        if (sub === 'refresh_cond') {
+          await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'CONDITION' }));
+          return;
+        }
+
+        if (sub === 'reset_defaults') {
+          await resetTeamTacticsToDefault(teamId);
+          await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'PHASE', phase: 'PP' }));
+          await interaction.followUp({
+            content: '♻️ Tactics reset to **Smart IPL Defaults** (auto PP Attack, Spin In-Out, Death Spread + Auto-Captain)!',
+            ephemeral: true,
+          }).catch(() => {});
+          return;
+        }
+
+        if (sub === 'autofill_overs') {
+          const storedXiIds = parseJsonIdList(team.playingXiJson);
+          const autoPick = buildAutoPlayingXi(team.roster);
+          const xiSet = new Set(storedXiIds.length >= 11 ? storedXiIds.slice(0, 11) : autoPick.xi.map((p) => p.id));
+          const xiRoster = team.roster.filter((r) => xiSet.has(r.playerId));
+          const primaryBowlers = xiRoster
+            .filter((r) => r.player.bowlingOvr >= 48 || r.player.primaryRole === 'BOWLER' || r.player.primaryRole === 'ALL_ROUNDER')
+            .sort((a, b) => b.player.bowlingOvr - a.player.bowlingOvr);
+          const fallbackPool =
+            primaryBowlers.length >= 5
+              ? primaryBowlers
+              : [...xiRoster].sort((a, b) => b.player.bowlingOvr - a.player.bowlingOvr);
+          const overBowlerPlan = computeBalancedOverBowlerPlan(fallbackPool.map((r) => r.player));
+          await updateTeamTactics(teamId, { overBowlerPlan });
+          await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'OVERS' }));
+          return;
+        }
+
+        if (sub === 'clear_overs') {
+          await updateTeamTactics(teamId, { overBowlerPlan: {} });
+          await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'OVERS' }));
+          return;
+        }
+
+        if (sub === 'clear_bowler') {
+          const target = parts[3] || 'PACE';
+          if (target === 'PACE') {
+            await updateTeamTactics(teamId, { paceField: 'FOLLOW_PHASE', paceLine: 'FOLLOW_PHASE' });
+          } else if (target === 'SPIN') {
+            await updateTeamTactics(teamId, { spinField: 'FOLLOW_PHASE', spinLine: 'FOLLOW_PHASE' });
+          } else {
+            await setBowlerTacticalPlan(teamId, target, { fieldSetting: 'FOLLOW_PHASE', bowlingLine: 'FOLLOW_PHASE' });
+          }
+          await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'BOWLERS', bowlerTarget: target }));
+          return;
+        }
+
+        if (sub === 'preview_phase' || sub === 'preview_bowler') {
+          const t = parseTeamTactics(team.tacticsJson);
+          let preset: FieldPresetKey = t.middleField;
+          let isPowerplay = false;
+          let overNumber = 10;
+          let subtitle = '';
+          if (sub === 'preview_phase') {
+            const ph = (parts[3] as TacticsPhaseTab) || 'PP';
+            preset = ph === 'PP' ? t.powerplayField : ph === 'MID' ? t.middleField : t.deathField;
+            isPowerplay = ph === 'PP';
+            overNumber = ph === 'PP' ? 3 : ph === 'MID' ? 10 : 18;
+            subtitle = `${ph} Phase Plan`;
+          } else {
+            const target = parts[3] || 'PACE';
+            if (target === 'PACE') {
+              preset = t.paceField === 'FOLLOW_PHASE' ? t.powerplayField : t.paceField;
+              isPowerplay = t.paceField === 'FOLLOW_PHASE';
+              overNumber = 3;
+              subtitle = 'Pace Bowlers Default';
+            } else if (target === 'SPIN') {
+              preset = t.spinField === 'FOLLOW_PHASE' ? t.middleField : t.spinField;
+              subtitle = 'Spin Bowlers Default';
+            } else {
+              const b = team.roster.find((r) => r.playerId === target)?.player;
+              const eff = resolvePlannedOverTactics({
+                tactics: t,
+                overNumber: b?.bowlingCategory === 'SPIN' ? 10 : 3,
+                maxOversPerSide: 20,
+                bowler: b,
+              });
+              preset = eff.fieldSetting;
+              isPowerplay = eff.phase === 'PP';
+              overNumber = isPowerplay ? 3 : 10;
+              subtitle = `${b?.name || 'Bowler'} Plan (${eff.fieldSource})`;
+            }
+          }
+          const mapPng = await renderFieldSettingMap({
+            teamCode: team.code,
+            teamName: team.name,
+            teamColorHex: team.colorHex,
+            preset,
+            overNumber,
+            isPowerplay,
+          }).catch(() => null);
+          if (mapPng) {
+            const fileName = `field_${team.code.toLowerCase()}.png`;
+            const att = new AttachmentBuilder(mapPng, { name: fileName });
+            const mapEmbed = new EmbedBuilder()
+              .setColor(team.colorHex as `#${string}`)
+              .setTitle(`🗺️ ${team.code} 2D Field Map — ${subtitle}`)
+              .setDescription(`Preset: **${FIELD_PRESET_MAP[preset]?.label || preset}**`)
+              .setImage(`attachment://${fileName}`);
+            await interaction.reply({ embeds: [mapEmbed], files: [att], ephemeral: true });
+          } else {
+            await interaction.reply({ content: `🗺️ Active Field: **${FIELD_PRESET_MAP[preset]?.label || preset}**`, ephemeral: true });
+          }
+          return;
+        }
+      }
     }
 
     // ================= SELECT MENU INTERACTIONS =================
@@ -518,33 +660,67 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         return;
       }
 
-      if (parts[0] === 'tac' && interaction.guildId) {
-        const field = parts[1];
+      if ((parts[0] === 'tac' || parts[0] === 'tacsel' || parts[0] === 'tacbowler' || parts[0] === 'tacovers') && interaction.guildId) {
         const teamId = parts[2];
-        const value = interaction.values[0];
-        const { config } = await getOrCreateActiveSeason(interaction.guildId);
-        const team = await prisma.franchiseTeam.findUnique({ where: { id: teamId } });
-        if (!team) {
-          await interaction.reply({ content: '❌ Team not found.', ephemeral: true });
-          return;
-        }
-        const admin = isStaffOrAdmin(interaction as any, config.staffRoleId);
-        const memberRoles = (interaction.member as any)?.roles?.cache;
-        const hasTeamRole = Boolean(team.roleId && memberRoles?.has?.(team.roleId));
-        if (!admin && team.managerId !== interaction.user.id && team.assistantId !== interaction.user.id && !hasTeamRole) {
-          await interaction.reply({ content: '❌ Only this franchise Manager or Assistant Coach can change tactics!', ephemeral: true });
+        const team = await authorizeTacticsInteraction(interaction, teamId);
+        if (!team) return;
+
+        if (parts[0] === 'tacsel') {
+          const kind = parts[1];
+          const val = interaction.values[0];
+          const payload =
+            kind === 'bowler'
+              ? await buildTacticsMessagePayload(teamId, { tab: 'BOWLERS', bowlerTarget: val })
+              : await buildTacticsMessagePayload(teamId, { tab: 'OVERS', overBowlerId: val });
+          await interaction.update(payload);
           return;
         }
 
+        if (parts[0] === 'tacbowler') {
+          const attr = parts[1]; // 'field' | 'line'
+          const target = parts[3] || 'PACE';
+          const val = interaction.values[0];
+          if (target === 'PACE') {
+            await updateTeamTactics(teamId, attr === 'field' ? { paceField: val as any } : { paceLine: val as any });
+          } else if (target === 'SPIN') {
+            await updateTeamTactics(teamId, attr === 'field' ? { spinField: val as any } : { spinLine: val as any });
+          } else {
+            await setBowlerTacticalPlan(
+              teamId,
+              target,
+              attr === 'field' ? { fieldSetting: val as any } : { bowlingLine: val as any }
+            );
+          }
+          await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'BOWLERS', bowlerTarget: target }));
+          return;
+        }
+
+        if (parts[0] === 'tacovers' && parts[1] === 'assign') {
+          const bowlerId = parts[3] || 'AUTO';
+          const overs = interaction.values.map((v) => Number(v)).filter((n) => Number.isInteger(n));
+          await assignBowlerToOvers(teamId, bowlerId, overs);
+          await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'OVERS', overBowlerId: bowlerId }));
+          return;
+        }
+
+        // Standard 'tac:<field>:<teamId>[:phaseTag]'
+        const field = parts[1];
+        const value = interaction.values[0];
+        const phaseTag = parts[3] as TacticsPhaseTab | undefined;
         await updateTeamTactics(teamId, { [field]: value } as any);
-        const refreshed = await buildTacticsMessagePayload(teamId);
+        const refreshed = phaseTag
+          ? await buildTacticsMessagePayload(teamId, { tab: 'PHASE', phase: phaseTag })
+          : await buildTacticsMessagePayload(teamId, { tab: 'MAIN' });
         await interaction.update(refreshed);
-        if (field === 'fieldSetting') {
+        if (field === 'fieldSetting' || field.endsWith('Field')) {
+          const isPP = phaseTag === 'PP';
           const mapPng = await renderFieldSettingMap({
             teamCode: team.code,
             teamName: team.name,
             teamColorHex: team.colorHex,
             preset: value as FieldPresetKey,
+            overNumber: phaseTag === 'PP' ? 3 : phaseTag === 'DEATH' ? 18 : 10,
+            isPowerplay: isPP,
           }).catch(() => null);
           if (mapPng) {
             const fileName = `field_${team.code.toLowerCase()}.png`;
@@ -567,4 +743,27 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
       await replyFn({ content: '❌ Something went wrong while processing that action.' } as any).catch(() => {});
     }
   }
+}
+
+async function authorizeTacticsInteraction(interaction: any, teamId: string) {
+  const { config } = await getOrCreateActiveSeason(interaction.guildId);
+  const team = await prisma.franchiseTeam.findUnique({
+    where: { id: teamId },
+    include: { roster: { include: { player: true } } },
+  });
+  if (!team) {
+    await interaction.reply({ content: '❌ Team not found.', ephemeral: true });
+    return null;
+  }
+  const admin = isStaffOrAdmin(interaction, config.staffRoleId);
+  const memberRoles = interaction.member?.roles?.cache;
+  const hasTeamRole = Boolean(team.roleId && memberRoles?.has?.(team.roleId));
+  if (!admin && team.managerId !== interaction.user.id && team.assistantId !== interaction.user.id && !hasTeamRole) {
+    await interaction.reply({
+      content: '❌ Only this franchise Manager or Assistant Coach can change tactics!',
+      ephemeral: true,
+    });
+    return null;
+  }
+  return team;
 }

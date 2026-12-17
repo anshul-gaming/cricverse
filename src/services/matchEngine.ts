@@ -13,6 +13,7 @@ import {
   buildAutoPlayingXi,
   parseJsonIdList,
   parseTeamTactics,
+  resolvePlannedOverTactics,
   type PhaseBattingAggression,
   type PhaseBowlingPlan,
   type TeamTacticsConfig,
@@ -104,6 +105,7 @@ export interface OverSnapshot {
   ballStrip: string;
   fieldPresetUsed: FieldPresetKey;
   bowlingLineUsed: BowlingLinePlan;
+  tacticsSource?: string;
   isPowerplay: boolean;
   ballAgeBadge: string;
   tacticalSynergyNote: string | null;
@@ -241,7 +243,8 @@ function chooseBowlerForOver(
   preferredBowlerId?: string | null,
   conditionsMap?: Map<string, PlayerConditionEffect>
 ): CricketPlayer {
-  const maxBallsPerBowler = Math.max(6, Math.ceil(maxOversPerSide / 5) * 6);
+  const maxOversPerBowler = Math.max(1, Math.ceil(maxOversPerSide / 5));
+  const maxBallsPerBowler = maxOversPerBowler * 6;
   if (preferredBowlerId) {
     const manual = bowlers.find(
       (b) => b.id === preferredBowlerId && b.id !== lastBowlerId && (ballsBowledById.get(b.id) ?? 0) < maxBallsPerBowler
@@ -249,11 +252,33 @@ function chooseBowlerForOver(
     if (manual) return manual;
   }
 
+  const nextOverReservedId = tactics.overBowlerPlan?.[String(overNumber + 1)] || null;
+  const futureReservedCount = (bowlerId: string) => {
+    let cnt = 0;
+    for (let ov = overNumber + 1; ov <= maxOversPerSide; ov++) {
+      if (tactics.overBowlerPlan?.[String(ov)] === bowlerId) cnt++;
+    }
+    return cnt;
+  };
+
   const eligible = bowlers.filter(
     (b) => (ballsBowledById.get(b.id) ?? 0) < maxBallsPerBowler && b.id !== lastBowlerId
   );
+  const reserveAwareEligible = eligible.filter((b) => {
+    const usedOvers = Math.floor((ballsBowledById.get(b.id) ?? 0) / 6);
+    const hasFreeOver = usedOvers + futureReservedCount(b.id) < maxOversPerBowler;
+    return hasFreeOver && b.id !== nextOverReservedId;
+  });
+  const reserveQuotaOnlyEligible = eligible.filter((b) => {
+    const usedOvers = Math.floor((ballsBowledById.get(b.id) ?? 0) / 6);
+    return usedOvers + futureReservedCount(b.id) < maxOversPerBowler;
+  });
   const pool =
-    eligible.length > 0
+    reserveAwareEligible.length > 0
+      ? reserveAwareEligible
+      : reserveQuotaOnlyEligible.length > 0
+      ? reserveQuotaOnlyEligible
+      : eligible.length > 0
       ? eligible
       : bowlers.filter((b) => (ballsBowledById.get(b.id) ?? 0) < maxBallsPerBowler);
   const finalPool = pool.length > 0 ? pool : bowlers;
@@ -501,6 +526,8 @@ export interface LiveTeamTacticalOverride {
   bowlingLine?: BowlingLinePlan;
   fieldSetting: FieldPresetKey;
   previousFieldSetting: FieldPresetKey;
+  manualFieldHold?: boolean;
+  manualLineHold?: boolean;
   nextBowlerId?: string | null;
   drsReviewsLeft: number;
   timeoutsLeft: number;
@@ -608,6 +635,7 @@ export interface OverRuntimeContext {
   ballTokens: string[];
   fieldPresetUsed: FieldPresetKey;
   bowlingLineUsed: BowlingLinePlan;
+  tacticsSource?: string;
   isPowerplay: boolean;
   ballAgeBadge: string;
   tacticalSynergyNote: string | null;
@@ -886,8 +914,10 @@ export function prepareOverRuntime(
 ): OverRuntimeContext {
   session.controlState.currentOver = over;
   const bowlOv = session.controlState.overridesByTeamId.get(rt.bowlingTeam.id);
-  const preferredId = bowlOv?.nextBowlerId || null;
+  const livePickedId = bowlOv?.nextBowlerId || null;
   if (bowlOv) bowlOv.nextBowlerId = null;
+  const plannedOverBowlerId = rt.bowlSetup.tactics.overBowlerPlan?.[String(over)] || null;
+  const preferredId = livePickedId || plannedOverBowlerId;
 
   const effTactics = { ...rt.bowlSetup.tactics };
   if (bowlOv?.bowlPlan) {
@@ -923,9 +953,38 @@ export function prepareOverRuntime(
 
   const ppOvers = getPowerplayOversCount(session.controlState.maxOversPerSide);
   const isPowerplay = over <= ppOvers;
-  const fieldKey = bowlOv?.fieldSetting || rt.bowlSetup.tactics.fieldSetting || 'STANDARD';
-  const lineKey = bowlOv?.bowlingLine || rt.bowlSetup.tactics.bowlingLine || 'MIXED_CHANNEL';
   const isSpin = bowler.bowlingCategory === 'SPIN';
+  const resolvedPlan = resolvePlannedOverTactics({
+    tactics: rt.bowlSetup.tactics,
+    overNumber: over,
+    maxOversPerSide: session.controlState.maxOversPerSide,
+    bowler,
+  });
+  const prevField = bowlOv?.fieldSetting || rt.bowlSetup.tactics.fieldSetting || 'STANDARD';
+  const fieldKey: FieldPresetKey = bowlOv?.manualFieldHold
+    ? bowlOv.fieldSetting
+    : resolvedPlan.fieldSetting;
+  const lineKey: BowlingLinePlan =
+    bowlOv?.manualLineHold && bowlOv.bowlingLine
+      ? bowlOv.bowlingLine
+      : resolvedPlan.bowlingLine;
+  if (bowlOv) {
+    if (!bowlOv.manualFieldHold) {
+      bowlOv.previousFieldSetting = prevField;
+      bowlOv.fieldSetting = fieldKey;
+    }
+    if (!bowlOv.manualLineHold) {
+      bowlOv.bowlingLine = lineKey;
+    }
+  }
+  const tacticsSource =
+    bowlOv?.manualFieldHold || bowlOv?.manualLineHold
+      ? '✋ On-Spot Override'
+      : resolvedPlan.fieldSource === 'PER_BOWLER' || resolvedPlan.lineSource === 'PER_BOWLER'
+      ? '📋 Pre-Plan (Bowler)'
+      : resolvedPlan.fieldSource === 'BOWLER_TYPE' || resolvedPlan.lineSource === 'BOWLER_TYPE'
+      ? `📋 Pre-Plan (${isSpin ? 'Spin' : 'Pace'})`
+      : `📋 Pre-Plan (${resolvedPlan.phase})`;
   const tacEval = evaluateFieldAndLineTactics(fieldKey, lineKey, isPowerplay, isSpin);
   const ballAge = getBallAgeEffects({
     over,
@@ -948,6 +1007,7 @@ export function prepareOverRuntime(
     ballTokens: [],
     fieldPresetUsed: fieldKey,
     bowlingLineUsed: lineKey,
+    tacticsSource,
     isPowerplay,
     ballAgeBadge: ballAge.badgeText,
     tacticalSynergyNote: tacEval.synergyNote,
@@ -1580,6 +1640,7 @@ export function completeOverRuntime(rt: InningsRuntimeState, overCtx: OverRuntim
     ballStrip: overCtx.ballTokens.map((t) => `[${t}]`).join(' '),
     fieldPresetUsed: overCtx.fieldPresetUsed,
     bowlingLineUsed: overCtx.bowlingLineUsed,
+    tacticsSource: overCtx.tacticsSource,
     isPowerplay: overCtx.isPowerplay,
     ballAgeBadge: overCtx.ballAgeBadge,
     tacticalSynergyNote: overCtx.tacticalSynergyNote,

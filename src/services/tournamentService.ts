@@ -619,7 +619,7 @@ function buildOverLiveEmbed(opts: {
 
   const lines = [
     `🎱 **Ball Strip:** \`${stripNow || '[•]'}\` *(${runsInSlice} run${runsInSlice === 1 ? '' : 's'}, ${wktsInSlice} wkt${wktsInSlice === 1 ? '' : 's'})*`,
-    `🗺️ \`${fieldTag}\` • 🪵 \`${lineTag}\` • \`${ppLabel}\` • ${snap.ballAgeBadge}`,
+    `🗺️ \`${fieldTag}\` • 🪵 \`${lineTag}\` • \`${ppLabel}\` • ${snap.ballAgeBadge}${snap.tacticsSource ? ` • ${snap.tacticsSource}` : ''}`,
     snap.tacticalSynergyNote ? snap.tacticalSynergyNote : null,
     '',
     ...ballsToShow.map(formatLiveBallLine),
@@ -951,6 +951,7 @@ export async function runLiveInteractiveMatch(opts: {
               ballStrip: overCtx.ballTokens.map((t) => `[${t}]`).join(' '),
               fieldPresetUsed: overCtx.fieldPresetUsed,
               bowlingLineUsed: overCtx.bowlingLineUsed,
+              tacticsSource: overCtx.tacticsSource,
               isPowerplay: overCtx.isPowerplay,
               ballAgeBadge: overCtx.ballAgeBadge,
               tacticalSynergyNote: overCtx.tacticalSynergyNote,

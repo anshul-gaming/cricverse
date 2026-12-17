@@ -15,7 +15,11 @@ import { FIELD_PRESET_MAP, FIELD_PRESET_ORDER, BOWLING_LINE_MAP, BOWLING_LINE_OR
 import { renderCricketEventGif, renderFieldSettingMap } from '../renderers/cricketGifRenderer.js';
 import { getPowerplayOversCount, rollDrsDecisionOutcome } from './matchVariance.js';
 import { resolveLineup, type DrsAppealCandidate, type MatchSessionRuntime, type TeamInput } from './matchEngine.js';
-import type { PhaseBattingAggression, PhaseBowlingPlan } from './squadService.js';
+import {
+  resolvePlannedOverTactics,
+  type PhaseBattingAggression,
+  type PhaseBowlingPlan,
+} from './squadService.js';
 
 export interface ActiveLiveMatchEntry {
   session: MatchSessionRuntime;
@@ -44,6 +48,19 @@ export function registerActiveLiveMatch(session: MatchSessionRuntime, channelId:
 
 export function unregisterActiveLiveMatch(matchRunId: string): void {
   activeLiveMatches.delete(matchRunId);
+}
+
+export function getActiveLiveConditionSnapshotForTeam(teamId: string) {
+  for (const entry of activeLiveMatches.values()) {
+    const ctrl = entry.session.controlState;
+    if (ctrl.homeTeam.id === teamId || ctrl.awayTeam.id === teamId) {
+      return {
+        matchRunId: ctrl.matchRunId,
+        conditionsByPlayerId: ctrl.conditionsByPlayerId,
+      };
+    }
+  }
+  return null;
 }
 
 function isAuthorizedCoach(
@@ -213,6 +230,11 @@ export async function postLiveManagerConsole(
       .setCustomId(`lmt:${matchRunId}:BOWL:pickbowler`)
       .setLabel('Pick Next Bowler')
       .setEmoji('🎯')
+      .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId(`lmt:${matchRunId}:SHARED:followplan`)
+      .setLabel('Follow Pre-Plan')
+      .setEmoji('📋')
       .setStyle(ButtonStyle.Secondary)
   );
 
@@ -552,6 +574,49 @@ export async function handleLiveMatchInteraction(
     return true;
   }
 
+  if (action === 'followplan') {
+    const team = resolveControlledTeam(interaction, entry, scopeSide);
+    if (!team) {
+      await interaction.reply({ content: '❌ Only an active Franchise Coach or Admin can switch tactical mode.', flags: MessageFlags.Ephemeral });
+      return true;
+    }
+    const ov = ctrl.overridesByTeamId.get(team.id);
+    if (!ov) {
+      await interaction.reply({ content: '⚠️ Team tactical state unavailable.', flags: MessageFlags.Ephemeral });
+      return true;
+    }
+    const setup = resolveLineup(team);
+    const nextOver = Math.min(ctrl.maxOversPerSide, Math.max(1, (ctrl.currentOver || 0) + 1));
+    const plannedBowlerId = setup.tactics.overBowlerPlan?.[String(nextOver)] || null;
+    const plannedBowler = plannedBowlerId ? setup.xi.find((x) => x.id === plannedBowlerId) || null : null;
+    const resolved = resolvePlannedOverTactics({
+      tactics: setup.tactics,
+      overNumber: nextOver,
+      maxOversPerSide: ctrl.maxOversPerSide,
+      bowler: plannedBowler,
+    });
+
+    ov.manualFieldHold = false;
+    ov.manualLineHold = false;
+    ov.batAggression = undefined;
+    ov.bowlPlan = undefined;
+    ov.nextBowlerId = null;
+    ov.previousFieldSetting = ov.fieldSetting;
+    ov.fieldSetting = resolved.fieldSetting;
+    ov.bowlingLine = resolved.bowlingLine;
+
+    await interaction.reply({
+      content:
+        `📋 **${team.code} switched to Pre-Match Plan Mode!**\n` +
+        `• **Over ${nextOver} (${resolved.phase}) Bowler:** ${plannedBowler ? `**${plannedBowler.name}**` : 'Auto-Captain Rotation'}\n` +
+        `• **Field:** \`${FIELD_PRESET_MAP[resolved.fieldSetting].label}\` *(${resolved.fieldSource})*\n` +
+        `• **Bowling Line:** \`${BOWLING_LINE_MAP[resolved.bowlingLine].label}\` *(${resolved.lineSource})*\n` +
+        `• *On-spot holds cleared — engine will follow your pre-set phase, pace/spin & bowler plan!*`,
+      flags: MessageFlags.Ephemeral,
+    });
+    return true;
+  }
+
   if (action === 'open_field') {
     const team = resolveControlledTeam(interaction, entry, scopeSide);
     if (!team) {
@@ -571,15 +636,28 @@ export async function handleLiveMatchInteraction(
     const fileName = `field_${team.code.toLowerCase()}.png`;
     const att = new AttachmentBuilder(mapPng, { name: fileName });
     const [fieldRow] = buildSharedTacticalSelectRows(ctrl.matchRunId);
+    const fieldBtns = new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder()
+        .setCustomId(`lmt:${ctrl.matchRunId}:${team.id}:followplan`)
+        .setLabel('Follow Pre-Plan')
+        .setEmoji('📋')
+        .setStyle(ButtonStyle.Success),
+      new ButtonBuilder()
+        .setCustomId(`lmt:${ctrl.matchRunId}:${team.id}:pickbowler`)
+        .setLabel('Pick Next Bowler')
+        .setEmoji('🎯')
+        .setStyle(ButtonStyle.Secondary)
+    );
+    const modeTag = ov.manualFieldHold ? '✋ On-Spot Hold Active' : '📋 Following Pre-Match Plan';
     const fieldEmbed = new EmbedBuilder()
       .setColor(team.colorHex as `#${string}`)
       .setTitle(`🗺️ ${team.code} Live 2D Field Setup — ${FIELD_PRESET_MAP[ov.fieldSetting].label}`)
-      .setDescription('Pick a new preset below to animate fielders smoothly into position:')
+      .setDescription(`Mode: **${modeTag}**\nPick a new preset below to move fielders on-the-spot, or click **📋 Follow Pre-Plan**:`)
       .setImage(`attachment://${fileName}`);
     await interaction.reply({
       embeds: [fieldEmbed],
       files: [att],
-      components: [fieldRow],
+      components: [fieldRow, fieldBtns],
       flags: MessageFlags.Ephemeral,
     });
     return true;
@@ -591,10 +669,51 @@ export async function handleLiveMatchInteraction(
       await interaction.reply({ content: '❌ Only an active Franchise Coach or Admin can adjust live tactics.', flags: MessageFlags.Ephemeral });
       return true;
     }
+    const ov = ctrl.overridesByTeamId.get(team.id);
+    const setup = resolveLineup(team);
+    const nextOver = Math.min(ctrl.maxOversPerSide, Math.max(1, (ctrl.currentOver || 0) + 1));
+    const plannedBowlerId = setup.tactics.overBowlerPlan?.[String(nextOver)] || null;
+    const plannedBowler = plannedBowlerId ? setup.xi.find((x) => x.id === plannedBowlerId) || null : null;
+    const resolved = resolvePlannedOverTactics({
+      tactics: setup.tactics,
+      overNumber: nextOver,
+      maxOversPerSide: ctrl.maxOversPerSide,
+      bowler: plannedBowler,
+    });
+    const modeLabel =
+      ov?.manualFieldHold || ov?.manualLineHold || ov?.batAggression || ov?.bowlPlan
+        ? '✋ **On-Spot Hold Active**'
+        : '📋 **Following Pre-Match Plan**';
     const [, lineRow, batRow, bowlRow] = buildSharedTacticalSelectRows(ctrl.matchRunId);
+    const planRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder()
+        .setCustomId(`lmt:${ctrl.matchRunId}:${team.id}:followplan`)
+        .setLabel('Follow Pre-Plan')
+        .setEmoji('📋')
+        .setStyle(ButtonStyle.Success),
+      new ButtonBuilder()
+        .setCustomId(`lmt:${ctrl.matchRunId}:${team.id}:pickbowler`)
+        .setLabel('Pick Next Bowler')
+        .setEmoji('🎯')
+        .setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder()
+        .setCustomId(`lmt:${ctrl.matchRunId}:${team.id}:viewfield`)
+        .setLabel('2D Field Map')
+        .setEmoji('🗺️')
+        .setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder()
+        .setCustomId(`lmt:${ctrl.matchRunId}:SHARED:conditions`)
+        .setLabel('Conditions & Eff OVR')
+        .setEmoji('🩺')
+        .setStyle(ButtonStyle.Secondary)
+    );
     await interaction.reply({
-      content: `🪵 **${team.code} Quick Tactical Deck** (applies from the very next over!):`,
-      components: [lineRow, batRow, bowlRow],
+      content:
+        `🪵 **${team.code} Live Tactical Deck** • ${modeLabel}\n` +
+        `• **Over ${nextOver} (${resolved.phase}) Pre-Plan:** ${plannedBowler ? `🎯 **${plannedBowler.name}**` : '🤖 Auto-Captain'} • ` +
+        `Field \`${FIELD_PRESET_MAP[resolved.fieldSetting].label}\` • Line \`${BOWLING_LINE_MAP[resolved.bowlingLine].label}\`\n` +
+        `• *Override live below, or click **📋 Follow Pre-Plan** to let your saved plan auto-manage:*`,
+      components: [lineRow, batRow, bowlRow, planRow],
       flags: MessageFlags.Ephemeral,
     });
     return true;
@@ -607,6 +726,9 @@ export async function handleLiveMatchInteraction(
       return true;
     }
     const setup = resolveLineup(team);
+    const nextOver = Math.min(ctrl.maxOversPerSide, Math.max(1, (ctrl.currentOver || 0) + 1));
+    const plannedBowlerId = setup.tactics.overBowlerPlan?.[String(nextOver)] || null;
+    const plannedBowler = plannedBowlerId ? setup.xi.find((x) => x.id === plannedBowlerId) || null : null;
     const maxQuota = Math.max(1, Math.ceil(ctrl.maxOversPerSide / 5));
     const options = setup.xi
       .filter((p) => p.bowlingOvr >= 52 || p.primaryRole === 'BOWLER' || p.primaryRole === 'ALL_ROUNDER')
@@ -618,10 +740,11 @@ export async function handleLiveMatchInteraction(
         const isLast = entry.lastBowlerId === p.id;
         const maxed = ovUsed >= maxQuota;
         const status = maxed ? 'MAXED' : isLast ? 'BOWLED LAST OVER' : `${ovUsed}/${maxQuota} ov`;
+        const planTag = plannedBowlerId === p.id ? ' [PRE-PLANNED]' : '';
         return {
-          label: `${cond?.emoji || '🟡'} ${p.name} (Eff BWL ${p.bowlingOvr + (cond?.ovrDelta ?? 0)})`,
+          label: `${cond?.emoji || '🟡'} ${p.name} (Eff BWL ${p.bowlingOvr + (cond?.ovrDelta ?? 0)})${planTag}`.slice(0, 95),
           value: p.id,
-          description: `${p.bowlingCategory} • Condition: ${cond?.label || 'Medium'} • ${status}`,
+          description: `${p.bowlingCategory} • Condition: ${cond?.label || 'Medium'} • ${status}`.slice(0, 95),
         };
       });
 
@@ -633,11 +756,14 @@ export async function handleLiveMatchInteraction(
     const row = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
       new StringSelectMenuBuilder()
         .setCustomId(`lmt:${ctrl.matchRunId}:${team.id}:nextbowler`)
-        .setPlaceholder(`🎯 Assign Over ${(ctrl.currentOver || 0) + 1} Bowler (${team.code})`)
+        .setPlaceholder(`🎯 Assign Over ${nextOver} Bowler (${team.code})`)
         .addOptions(options)
     );
+    const planHint = plannedBowler
+      ? `\n📋 **Pre-Match Plan for Over ${nextOver}:** **${plannedBowler.name}** *(pick below only if changing on-the-spot)*`
+      : `\n📋 **Pre-Match Plan for Over ${nextOver}:** Auto-Captain Selection *(pick below to override on-the-spot)*`;
     await interaction.reply({
-      content: `🎯 Select **${team.code}**'s bowler for the upcoming over *(checks condition & ${maxQuota}-over quota)*:`,
+      content: `🎯 Select **${team.code}**'s bowler for the upcoming over *(checks condition & ${maxQuota}-over quota)*:${planHint}`,
       components: [row],
       flags: MessageFlags.Ephemeral,
     });
@@ -684,6 +810,7 @@ export async function handleLiveMatchInteraction(
       const nextPreset = val as FieldPresetKey;
       ov.previousFieldSetting = prevPreset;
       ov.fieldSetting = nextPreset;
+      ov.manualFieldHold = true;
 
       const isPP = (ctrl.currentOver || 1) <= getPowerplayOversCount(ctrl.maxOversPerSide);
       const lineKey = ov.bowlingLine || 'MIXED_CHANNEL';
@@ -707,7 +834,7 @@ export async function handleLiveMatchInteraction(
       }).catch(() => null);
 
       const notes = [
-        `🗺️ **${team.code}** repositioned 2D Field: **${FIELD_PRESET_MAP[prevPreset].shortTag}** ➔ **${FIELD_PRESET_MAP[nextPreset].label}**`,
+        `🗺️ **${team.code}** repositioned 2D Field: **${FIELD_PRESET_MAP[prevPreset].shortTag}** ➔ **${FIELD_PRESET_MAP[nextPreset].label}** *(✋ On-Spot Hold — click **📋 Follow Pre-Plan** anytime to auto-adapt)*`,
         evalTac.synergyNote ? `${evalTac.synergyNote}` : null,
       ]
         .filter(Boolean)
@@ -730,12 +857,14 @@ export async function handleLiveMatchInteraction(
 
     if (action === 'bowlline') {
       ov.bowlingLine = val as BowlingLinePlan;
+      ov.manualLineHold = true;
       const isPP = (ctrl.currentOver || 1) <= getPowerplayOversCount(ctrl.maxOversPerSide);
       const evalTac = evaluateFieldAndLineTactics(ov.fieldSetting, ov.bowlingLine, isPP, false);
       const def = BOWLING_LINE_MAP[ov.bowlingLine];
       await interaction.reply({
         content:
-          `🪵 **${team.code}** Bowling Line switched to **${def.label}** (${def.summary})` +
+          `🪵 **${team.code}** Bowling Line switched to **${def.label}** (${def.summary})\n` +
+          `*(✋ On-Spot Hold active — click **📋 Follow Pre-Plan** to resume pre-match phase/bowler lines)*` +
           (evalTac.synergyNote ? `\n${evalTac.synergyNote}` : ''),
         flags: MessageFlags.Ephemeral,
       });
@@ -746,7 +875,7 @@ export async function handleLiveMatchInteraction(
       ov.nextBowlerId = val;
       const picked = team.roster.find((r) => r.player.id === val)?.player;
       await interaction.reply({
-        content: `🎯 Locked **${picked?.name || 'Selected Bowler'}** to bowl **Over ${(ctrl.currentOver || 0) + 1}** (if under quota & non-consecutive)!`,
+        content: `🎯 Locked **${picked?.name || 'Selected Bowler'}** to bowl **Over ${(ctrl.currentOver || 0) + 1}** (on-spot override; subsequent overs follow Pre-Match Plan)!`,
         flags: MessageFlags.Ephemeral,
       });
       return true;
@@ -755,7 +884,7 @@ export async function handleLiveMatchInteraction(
     if (action === 'bat') {
       ov.batAggression = val as PhaseBattingAggression;
       await interaction.reply({
-        content: `🏏 **${team.code}** Batting Tempo updated to **${val}** (live for remaining balls/overs!)`,
+        content: `🏏 **${team.code}** Batting Tempo overridden to **${val}** *(click **📋 Follow Pre-Plan** to return to phase defaults)*`,
         flags: MessageFlags.Ephemeral,
       });
       return true;
@@ -764,7 +893,7 @@ export async function handleLiveMatchInteraction(
     if (action === 'bowl') {
       ov.bowlPlan = val as PhaseBowlingPlan;
       await interaction.reply({
-        content: `🎯 **${team.code}** Bowling Plan updated to **${val}** (live from upcoming over!)`,
+        content: `🎯 **${team.code}** Bowling Plan overridden to **${val}** *(click **📋 Follow Pre-Plan** to return to phase defaults)*`,
         flags: MessageFlags.Ephemeral,
       });
       return true;
