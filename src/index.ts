@@ -13,7 +13,7 @@ import { prisma } from './database/prisma.js';
 import { logger } from './utils/logger.js';
 
 async function bootstrap() {
-  logger.info('Initializing Echoes From The Pavilion — IPL Team Manager & Simulator Engine...');
+  logger.info('Initializing CricVerse — IPL Team Manager & Simulator Engine...');
 
   const port = process.env.PORT || 3001;
   const server = http.createServer((_req, res) => {
@@ -21,7 +21,7 @@ async function bootstrap() {
     res.end(
       JSON.stringify({
         status: 'healthy',
-        service: 'Echoes From The Pavilion (IPL Sim)',
+        service: 'CricVerse (IPL Sim)',
         uptime: process.uptime(),
       })
     );

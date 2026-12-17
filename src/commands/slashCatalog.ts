@@ -26,7 +26,7 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
   const cmds = [
     new SlashCommandBuilder()
       .setName('help')
-      .setDescription('View all Echoes From The Pavilion IPL Simulator commands'),
+      .setDescription('View all CricVerse IPL Simulator commands'),
 
     new SlashCommandBuilder()
       .setName('setup')

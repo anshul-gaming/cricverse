@@ -69,7 +69,7 @@ export async function renderIplPlayerStatsCard(opts: {
   ctx.fillStyle = '#fef08a';
   ctx.shadowColor = 'rgba(250, 204, 21, 0.78)';
   ctx.shadowBlur = 14;
-  ctx.fillText('EFTP CRICKET SCOUTING & STATS', width / 2, headY + 34);
+  ctx.fillText('CRICVERSE SCOUTING & STATS', width / 2, headY + 34);
   ctx.shadowBlur = 0;
 
   ctx.font = 'bold 16px Roboto, sans-serif';

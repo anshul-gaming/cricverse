@@ -129,7 +129,7 @@ export async function submitManagerApplication(opts: {
       autoApproved: true,
       application: app,
       team: updatedTeam,
-      message: `🎉 **Welcome to Echoes From The Pavilion!** You are now the official Manager of ${updatedTeam.emoji} **${updatedTeam.name}**!` +
+      message: `🎉 **Welcome to CricVerse!** You are now the official Manager of ${updatedTeam.emoji} **${updatedTeam.name}**!` +
         (updatedTeam.officeChannelId ? ` Your private war room <#${updatedTeam.officeChannelId}> is now unlocked!` : ''),
     };
   }

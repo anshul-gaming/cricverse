@@ -247,7 +247,7 @@ export function buildMatchResultEmbed(opts: {
         value: `**${sim.potmPlayerName}** (${sim.potmSummary})`,
       }
     )
-    .setFooter({ text: 'Echoes From The Pavilion • Ball-by-Ball Match Engine' })
+    .setFooter({ text: 'CricVerse • Ball-by-Ball Match Engine' })
     .setTimestamp();
 }
 
@@ -634,7 +634,7 @@ function buildOverLiveEmbed(opts: {
       `${opts.battingTeamEmoji} INNINGS ${opts.inningsNum} • OVER ${snap.over}${opts.inProgress ? ' (LIVE)' : ''} | ${opts.battingTeamCode} ${scoreNow}/${wktsNow} (${oversText} ov)`
     )
     .setDescription(lines.join('\n').slice(0, 4050))
-    .setFooter({ text: `${opts.matchLabel} • Echoes From The Pavilion Ball-by-Ball Sim` });
+    .setFooter({ text: `${opts.matchLabel} • CricVerse Ball-by-Ball Sim` });
 }
 
 async function renderOverHighlightGif(opts: {
@@ -744,7 +744,7 @@ async function dispatchFullTimeCards(opts: {
   const homeInn = sim.innings1.battingTeamId === homeTeam.id ? sim.innings1 : sim.innings2;
   const awayInn = sim.innings1.battingTeamId === awayTeam.id ? sim.innings1 : sim.innings2;
   const resultPng = await renderIplFixturesOrResultsCard(
-    opts.seasonName || 'ECHOES FROM THE PAVILION',
+    opts.seasonName || 'CRICVERSE',
     opts.matchLabel.toUpperCase(),
     'RESULTS',
     [

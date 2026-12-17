@@ -435,9 +435,9 @@ function resolveShotGeometry(
 
   if (input.kind === 'LBW_APPEAL') {
     if (input.subKind === 'CAUGHT_BEHIND') {
-      return { targetPt: [cx - 2 * xSign, cy - pitchH * 0.55], catchSpotIdx: -1 };
+      return { targetPt: [cx, cy - pitchH * 0.56], catchSpotIdx: -1 };
     }
-    return { targetPt: [cx - 3 * xSign, cy - pitchH * 0.30], catchSpotIdx: -1 };
+    return { targetPt: [cx, cy - pitchH * 0.36], catchSpotIdx: -1 };
   }
 
   // Match exact commentary ShotZoneKey when present so 2D trajectory and text never disagree
@@ -570,74 +570,322 @@ function encodeCricketClipToEncoder(
     ctx.drawImage(ground, 0, FIELD_Y);
 
     if (input.kind === 'DRS_REVIEW') {
-      // Split screen: left = zoom pitch ball tracking, right = UltraEdge + Verdict box
+      // Broadcast TV DRS Split-Screen:
+      // Left = Hawk-Eye 3-Stump Corridor LBW Ball-Tracking OR Bat/Edge UltraEdge Zoom Cam
+      // Right = UltraEdge Waveform + 3-Stage Telemetry + Official Third Umpire Verdict
       ctx.save();
-      ctx.fillStyle = 'rgba(11, 17, 32, 0.72)';
+      ctx.fillStyle = 'rgba(7, 11, 20, 0.80)';
       ctx.fillRect(0, FIELD_Y, GIF_W, FIELD_H);
 
-      // Left pitch close-up panel
-      roundRect(ctx, 18, FIELD_Y + 14, 240, FIELD_H - 28, 10);
-      ctx.fillStyle = '#0f291e';
+      const det = input.drsDetail || {
+        pitching: 'IN LINE',
+        impact: 'IN LINE',
+        wickets: 'HITTING STUMPS',
+        verdict: 'OUT' as const,
+        ultraEdgeSpike: false,
+      };
+      const isCaughtBehind = input.subKind === 'CAUGHT_BEHIND';
+      const isOut = det.verdict === 'OUT';
+      const isUmp = det.verdict === "UMPIRE'S CALL";
+
+      // Left camera viewport panel
+      const px = 18;
+      const py = FIELD_Y + 14;
+      const pw = 242;
+      const ph = FIELD_H - 28;
+      roundRect(ctx, px, py, pw, ph, 10);
+      ctx.fillStyle = '#0c2419';
       ctx.fill();
       ctx.strokeStyle = '#38bdf8';
       ctx.lineWidth = 2;
       ctx.stroke();
 
-      // Perspective pitch trapezoid
-      ctx.fillStyle = '#bfa071';
-      ctx.beginPath();
-      ctx.moveTo(106, FIELD_Y + 34);
-      ctx.lineTo(170, FIELD_Y + 34);
-      ctx.lineTo(202, FIELD_Y + FIELD_H - 36);
-      ctx.lineTo(74, FIELD_Y + FIELD_H - 36);
-      ctx.closePath();
+      // Small viewport header tag
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      roundRect(ctx, px + 8, py + 8, 128, 18, 4);
       ctx.fill();
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = 'bold 9px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(isCaughtBehind ? 'ULTRAEDGE BAT-CAM' : `HAWK-EYE (${input.battingHand === 'LHB' ? 'LHB' : 'RHB'})`, px + 14, py + 17);
 
-      // Stumps target top
-      ctx.fillStyle = '#fde047';
-      for (const sx of [128, 138, 148]) {
-        ctx.fillRect(sx - 2, FIELD_Y + 38, 4, 26);
-      }
+      if (isCaughtBehind) {
+        // Zoomed side-on Bat & Ball passing edge view toward wicketkeeper gloves
+        const stumpsX = px + 60;
+        const stumpTop = py + 72;
+        const stumpBot = py + ph - 36;
+        ctx.fillStyle = '#92734e';
+        ctx.fillRect(px + 8, stumpBot, pw - 16, 18);
 
-      // 3-step ball track points
-      const relPt: [number, number] = [148, FIELD_Y + FIELD_H - 42];
-      const pitchPt: [number, number] = [135, FIELD_Y + 150];
-      const isOut = input.drsDetail?.verdict === 'OUT';
-      const isUmp = input.drsDetail?.verdict === "UMPIRE'S CALL";
-      const impPt: [number, number] = isOut ? [137, FIELD_Y + 88] : isUmp ? [129, FIELD_Y + 88] : [114, FIELD_Y + 88];
-      const wktPt: [number, number] = isOut ? [138, FIELD_Y + 50] : isUmp ? [127, FIELD_Y + 50] : [102, FIELD_Y + 50];
+        // White popping crease + yellow stumps & bails
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(px + 42, stumpBot - 2, 160, 3);
+        ctx.fillStyle = '#fde047';
+        for (const sx of [stumpsX - 5, stumpsX, stumpsX + 5]) {
+          ctx.fillRect(sx - 2, stumpTop, 4, stumpBot - stumpTop);
+        }
+        ctx.fillStyle = '#f59e0b';
+        ctx.fillRect(stumpsX - 7, stumpTop - 3, 14, 4);
 
-      // Draw growing trajectory
-      const prog = Math.min(1, t / 0.72);
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.moveTo(relPt[0], relPt[1]);
-      if (prog < 0.5) {
-        const u = prog * 2;
-        ctx.lineTo(lerp(relPt[0], pitchPt[0], u), lerp(relPt[1], pitchPt[1], u));
-      } else {
-        ctx.lineTo(pitchPt[0], pitchPt[1]);
-        const u = (prog - 0.5) * 2;
-        ctx.lineTo(lerp(pitchPt[0], impPt[0], u), lerp(pitchPt[1], impPt[1], u));
-      }
-      ctx.stroke();
+        // Wooden cricket bat (angled vertical edge facing ball)
+        const batCx = px + 132;
+        const batCy = py + 134;
+        ctx.save();
+        ctx.translate(batCx, batCy);
+        ctx.rotate(-0.18);
+        ctx.fillStyle = '#475569';
+        roundRect(ctx, -4, -56, 8, 34, 2);
+        ctx.fill();
+        ctx.fillStyle = '#e5c185';
+        ctx.strokeStyle = '#92400e';
+        ctx.lineWidth = 1.5;
+        roundRect(ctx, -11, -24, 22, 76, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
 
-      if (t >= 0.48) {
-        // Predictive Hawk-Eye red/green cylinder
+        // Ball approaches from right -> passes bat edge -> flies to keeper on left
+        const ballProg = clamp(t / 0.78, 0, 1);
+        const startX = px + pw - 24;
+        const endX = px + 30;
+        const bx = lerp(startX, endX, ballProg);
+        const gapOffset = det.ultraEdgeSpike ? 10 : 28; // spike touches bat edge; no spike leaves clear air gap
+        const by = lerp(batCy + 28, batCy - 18 + (det.ultraEdgeSpike ? 0 : gapOffset * 0.5), ballProg);
+
+        ctx.strokeStyle = det.ultraEdgeSpike ? '#f59e0b' : '#34d399';
+        ctx.lineWidth = 2.5;
         ctx.setLineDash([4, 3]);
-        ctx.strokeStyle = isOut ? '#ef4444' : isUmp ? '#f59e0b' : '#22c55e';
-        ctx.lineWidth = 5;
-        const projU = clamp((t - 0.48) / 0.28, 0, 1);
         ctx.beginPath();
-        ctx.moveTo(impPt[0], impPt[1]);
-        ctx.lineTo(lerp(impPt[0], wktPt[0], projU), lerp(impPt[1], wktPt[1], projU));
+        ctx.moveTo(startX, batCy + 28);
+        ctx.lineTo(bx, by);
         ctx.stroke();
         ctx.setLineDash([]);
-        ctx.fillStyle = isOut ? '#ef4444' : '#22c55e';
+
+        // Edge contact flash right on the bat edge if spike
+        if (ballProg >= 0.44 && ballProg <= 0.85) {
+          if (det.ultraEdgeSpike) {
+            const sr = lerp(6, 20, clamp((ballProg - 0.44) / 0.3, 0, 1));
+            ctx.strokeStyle = '#ef4444';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.arc(batCx + 6, batCy + 6, sr, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = '#fca5a5';
+            ctx.font = 'bold 11px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('SPIKE ON EDGE!', batCx, py + 44);
+          } else {
+            ctx.fillStyle = '#86efac';
+            ctx.font = 'bold 11px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('CLEAR GAP — NO EDGE', batCx, py + 44);
+          }
+        }
+
+        // Draw cricket ball
+        ctx.fillStyle = '#dc2626';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.arc(impPt[0], impPt[1], 7, 0, Math.PI * 2);
+        ctx.arc(bx, by, 7, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
+      } else {
+        // Broadcast Hawk-Eye LBW Ball-Tracking View (aligned mathematically to the 3 stumps corridor!)
+        const stumpCx = px + pw / 2; // 139
+        const stumpBaseY = py + 76;
+        const stumpTopY = py + 38;
+        const stumpHalfW = 20; // Outer edge of off & leg stumps (-20..+20 => 40px corridor matching ball scale)
+        const creaseY = py + 112; // Batter front pad / popping crease
+        const botY = py + ph - 22;
+        const botHalfW = 40;
+        const pitchTopHalfW = 44;
+        const pitchBotHalfW = 82;
+
+        // Perspective pitch surface
+        ctx.fillStyle = '#bfa071';
+        ctx.beginPath();
+        ctx.moveTo(stumpCx - pitchTopHalfW, stumpBaseY - 12);
+        ctx.lineTo(stumpCx + pitchTopHalfW, stumpBaseY - 12);
+        ctx.lineTo(stumpCx + pitchBotHalfW, botY + 8);
+        ctx.lineTo(stumpCx - pitchBotHalfW, botY + 8);
+        ctx.closePath();
+        ctx.fill();
+
+        // White popping & return creases
+        ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(stumpCx - pitchTopHalfW - 4, creaseY);
+        ctx.lineTo(stumpCx + pitchTopHalfW + 4, creaseY);
+        ctx.stroke();
+
+        // Perspective Hawk-Eye blue IN-LINE tracking corridor (spans exact outer edges of all 3 stumps!)
+        const corridorY = (y: number) => clamp((y - stumpBaseY) / (botY - stumpBaseY), 0, 1);
+        const halfWAt = (y: number) => lerp(stumpHalfW, botHalfW, corridorY(y));
+        const xInCorridor = (y: number, normOffset: number) => stumpCx + normOffset * halfWAt(y);
+
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
+        ctx.beginPath();
+        ctx.moveTo(stumpCx - stumpHalfW, stumpBaseY);
+        ctx.lineTo(stumpCx + stumpHalfW, stumpBaseY);
+        ctx.lineTo(stumpCx + botHalfW, botY);
+        ctx.lineTo(stumpCx - botHalfW, botY);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.65)';
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(stumpCx - stumpHalfW, stumpBaseY);
+        ctx.lineTo(stumpCx - botHalfW, botY);
+        ctx.moveTo(stumpCx + stumpHalfW, stumpBaseY);
+        ctx.lineTo(stumpCx + botHalfW, botY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Draw OFF / LEG corridor guide tags aligned with batting hand (from bowler's end)
+        // RHB: Off = left (-), Leg = right (+); LHB mirrored
+        const offSign = input.battingHand === 'LHB' ? 1 : -1;
+        const legSign = -offSign;
+        ctx.fillStyle = 'rgba(226,232,240,0.65)';
+        ctx.font = 'bold 8px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('OFF', stumpCx + offSign * 56, botY - 8);
+        ctx.fillText('LEG', stumpCx + legSign * 56, botY - 8);
+
+        // Draw the 3 stumps (exact 3-stump width matching corridor -stumpHalfW..+stumpHalfW)
+        const stumpColor =
+          t >= 0.72 && isOut ? '#ef4444' : t >= 0.72 && isUmp ? '#f59e0b' : '#fde047';
+        ctx.fillStyle = stumpColor;
+        for (const sx of [stumpCx - stumpHalfW + 3, stumpCx, stumpCx + stumpHalfW - 3]) {
+          roundRect(ctx, sx - 2.5, stumpTopY, 5, stumpBaseY - stumpTopY, 2);
+          ctx.fill();
+        }
+        // Bails
+        ctx.fillStyle = t >= 0.72 && isOut ? '#fca5a5' : '#f59e0b';
+        ctx.fillRect(stumpCx - stumpHalfW + 1, stumpTopY - 3, stumpHalfW * 2 - 2, 4);
+
+        // Compute realistic ball-tracking coordinates tied 1-to-1 to telemetry text
+        const pitchY = py + 158;
+        const pitchOutsideLeg = det.pitching.includes('OUTSIDE LEG');
+        const pitchOutsideOff = det.pitching.includes('OUTSIDE OFF');
+        const pitchNorm = pitchOutsideLeg
+          ? 1.32 * legSign
+          : pitchOutsideOff
+          ? 1.32 * offSign
+          : 0.16 * offSign;
+
+        const impOutsideOff = det.impact.includes('OUTSIDE OFF');
+        const impOutsideLeg = det.impact.includes('OUTSIDE LEG');
+        const impUmp = det.impact.includes("UMPIRE'S CALL");
+        const impNorm = impOutsideOff
+          ? 1.28 * offSign
+          : impOutsideLeg
+          ? 1.25 * legSign
+          : impUmp
+          ? 0.94 * offSign
+          : isOut
+          ? 0.04 * legSign
+          : 0.12 * offSign;
+
+        const missingOff = det.wickets.includes('OFF');
+        const missingLeg = det.wickets.includes('LEG');
+        const overStumps = det.wickets.includes('OVER');
+        const wktNorm = isOut
+          ? 0.08 * legSign // Straight into middle/leg stump!
+          : isUmp
+          ? 0.94 * offSign // Clipping outside edge of off stump (visible graze!)
+          : missingLeg
+          ? 1.36 * legSign // Narrowly sliding past leg stump
+          : missingOff
+          ? 1.34 * offSign // Narrowly shaving past off stump
+          : 0.06 * offSign; // Over the bails — centered above the stumps!
+
+        const relPt: [number, number] = [xInCorridor(botY, 0.52 * offSign), botY];
+        const pitchPt: [number, number] = [xInCorridor(pitchY, pitchNorm), pitchY];
+        const impPt: [number, number] = [xInCorridor(creaseY, impNorm), creaseY];
+        const wktY = isOut
+          ? stumpBaseY - 18 // Middle height of stumps
+          : isUmp
+          ? stumpTopY + 10 // Clipping upper bail edge
+          : overStumps
+          ? stumpTopY - 10 // Just clearing over the bails!
+          : stumpBaseY - 20; // Narrow miss beside stump height
+        const wktPt: [number, number] = [xInCorridor(stumpBaseY, wktNorm), wktY];
+
+        // Animate release -> pitch -> impact (0..0.52)
+        const preU = clamp(t / 0.52, 0, 1);
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(relPt[0], relPt[1]);
+        if (preU < 0.55) {
+          const u = preU / 0.55;
+          ctx.lineTo(lerp(relPt[0], pitchPt[0], u), lerp(relPt[1], pitchPt[1], u));
+        } else {
+          ctx.lineTo(pitchPt[0], pitchPt[1]);
+          const u = (preU - 0.55) / 0.45;
+          ctx.lineTo(lerp(pitchPt[0], impPt[0], u), lerp(pitchPt[1], impPt[1], u));
+        }
+        ctx.stroke();
+
+        // Bounce ring marker at Pitch point
+        if (preU >= 0.55) {
+          ctx.fillStyle = pitchOutsideLeg ? '#22c55e' : '#ffffff';
+          ctx.strokeStyle = pitchOutsideLeg ? '#15803d' : '#0284c7';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(pitchPt[0], pitchPt[1], 6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        // Predictive Hawk-Eye projection (impact -> wickets, 0.50..0.82)
+        if (t >= 0.50) {
+          const projColor = isOut ? '#ef4444' : isUmp ? '#f59e0b' : '#22c55e';
+          const projU = clamp((t - 0.50) / 0.30, 0, 1);
+          const curWX = lerp(impPt[0], wktPt[0], projU);
+          const curWY = lerp(impPt[1], wktPt[1], projU);
+
+          ctx.strokeStyle = projColor;
+          ctx.lineWidth = 6;
+          ctx.setLineDash([5, 3]);
+          ctx.beginPath();
+          ctx.moveTo(impPt[0], impPt[1]);
+          ctx.lineTo(curWX, curWY);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Impact marker on pad/crease
+          ctx.fillStyle = impOutsideOff ? '#22c55e' : impUmp ? '#f59e0b' : '#ef4444';
+          ctx.beginPath();
+          ctx.arc(impPt[0], impPt[1], 7, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+
+          // Final projected ball at stumps plane
+          ctx.fillStyle = projColor;
+          ctx.beginPath();
+          ctx.arc(curWX, curWY, 7.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+
+          // Label near outcome
+          if (projU >= 0.92) {
+            ctx.fillStyle = projColor;
+            ctx.font = 'bold 9px sans-serif';
+            ctx.textAlign = 'center';
+            const tag = isOut ? 'HITTING!' : isUmp ? 'CLIPPING' : overStumps ? 'HIGH!' : missingLeg ? 'DOWN LEG' : 'MISSING OFF';
+            ctx.fillText(tag, clamp(wktPt[0], px + 36, px + pw - 36), Math.max(py + 29, wktY - 12));
+          }
+        }
       }
 
       // Right TV review panel (UltraEdge + Verdict)
@@ -654,12 +902,12 @@ function encodeCricketClipToEncoder(
       ctx.fillText('ULTRAEDGE & HAWK-EYE TELEMETRY', 292, FIELD_Y + 34);
 
       // Animated snicko wave
-      ctx.strokeStyle = '#34d399';
+      ctx.strokeStyle = det.ultraEdgeSpike ? '#f59e0b' : '#34d399';
       ctx.lineWidth = 2;
       ctx.beginPath();
       for (let x = 292; x <= 524; x += 6) {
         const spike =
-          input.drsDetail?.ultraEdgeSpike && Math.abs(x - 408) < 12
+          det.ultraEdgeSpike && Math.abs(x - 408) < 12
             ? Math.sin((x + f * 3) * 0.9) * 16
             : Math.sin(x + f) * 2.5;
         const wy = FIELD_Y + 68 + spike;
@@ -668,13 +916,6 @@ function encodeCricketClipToEncoder(
       }
       ctx.stroke();
 
-      const det = input.drsDetail || {
-        pitching: 'IN LINE',
-        impact: 'IN LINE',
-        wickets: 'HITTING',
-        verdict: 'OUT',
-        ultraEdgeSpike: false,
-      };
       const rows: Array<[string, string, boolean]> = [
         ['PITCHING', det.pitching, t >= 0.25],
         ['IMPACT', det.impact, t >= 0.48],
@@ -689,7 +930,13 @@ function encodeCricketClipToEncoder(
         ctx.font = 'bold 11px sans-serif';
         ctx.fillText(lbl, 304, ry2 + 13);
         ctx.textAlign = 'right';
-        ctx.fillStyle = show ? (val.includes('OUTSIDE') || val.includes('MISSING') ? '#22c55e' : '#fbbf24') : '#475569';
+        ctx.fillStyle = show
+          ? val.includes('OUTSIDE') || val.includes('MISSING') || val.includes('OVER') || val.includes('FLAT')
+            ? '#22c55e'
+            : val.includes('HITTING') || val.includes('CLEAN')
+            ? '#ef4444'
+            : '#fbbf24'
+          : '#475569';
         ctx.fillText(show ? val : 'TRACKING...', 512, ry2 + 13);
         ctx.textAlign = 'left';
       });

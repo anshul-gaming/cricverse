@@ -1,4 +1,4 @@
-# Echoes From The Pavilion — IPL Team Manager & Simulator Bot 🏏🏆
+# CricVerse — IPL Team Manager & Simulator Bot 🏏🏆
 
 A complete **IPL Franchise Management, Mega Auction, Fantasy, Predictions & 20-Over Cricket Simulator** for Discord (Slash `/` + Prefix `-` commands, Interactive Buttons & Select Menus, Meridian Crown Canvas Cards, and Crash-Safe PostgreSQL Persistence).
 
@@ -19,7 +19,7 @@ A complete **IPL Franchise Management, Mega Auction, Fantasy, Predictions & 20-O
   - `/caps` — **Orange Cap**, **Purple Cap**, **MVP Race**, and **Most Sixes** leaderboard cards with cricketer portraits and team logos.
 - **Manager Registration, Retentions & Live Mega Auction**:
   - `/register` (`-register`), `/admin assign`, `/admin sack`, `/admin assistant` (temporary Assistant Coach).
-  - `/retain`, `/release`, `/retentions` (up to 6 retentions, max 2 overseas), plus `/admin loadeftp` to load the exact EFTP Season 1 Retention List (`₹542.45 Cr` total across retained teams) and `/admin stimulus` to grant bonus purse to teams at or below a balance threshold.
+  - `/retain`, `/release`, `/retentions` (up to 5: 3 Capped IND + 1 Foreigner + 1 Uncapped IND, ₹90 Cr purse, stat-based prices capped at ₹18 Cr, unused slots → RTM Cards), plus `/admin loadeftp` to load the Season 1 preset and `/admin stimulus` to grant bonus purse to teams at or below a balance threshold.
   - **Crash-Safe Live Auction**: interactive bid buttons (`Bid Min`, `+50L`, `+1Cr`, `+2Cr`), `/bid`, **channel-text bidding** (`2cr`, `150l`, `4.5`), anti-sniping timer extensions, `/auction sneakpeek`, accelerated unsold round, and boot-time active lot recovery.
 - **80% Stats / 20% Match Factors 20-Over Engine (`matchEngine.ts` + `matchVariance.ts`)**:
   - **≥80% skill-driven**: 0–100 player matchup attributes, XI batting order, Captain temperament aura, Keeper keeping rating, phase tactics (`PP`, `MID`, `DEATH`), and Impact Player subs drive match results (~84% win rate for a +7 OVR squad gap; ~50% for even squads over 100-match calibration).

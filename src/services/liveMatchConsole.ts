@@ -414,6 +414,7 @@ export async function runInteractiveDrsWindow(opts: {
 
   const gifBuffer = await renderCricketEventGif({
     kind: 'DRS_REVIEW',
+    subKind: candidate.appealType,
     battingCode: batTeam.code,
     battingColor: batTeam.colorHex,
     bowlingCode: bowlTeam.code,
@@ -421,9 +422,10 @@ export async function runInteractiveDrsWindow(opts: {
     scoreText: opts.scoreText,
     oversText: opts.oversText,
     batterName: candidate.batterName,
+    battingHand: candidate.battingHand,
     bowlerName: candidate.bowlerName,
     fieldPreset: opts.fieldPreset,
-    tickerText: `DRS: ${candidate.batterName} | PITCH: ${roll.pitching} | WICKETS: ${roll.wickets} -> ${roll.verdict}`,
+    tickerText: `DRS (${candidate.appealType.replace('_', ' ')}): ${candidate.batterName} | PITCH: ${roll.pitching} | WICKETS: ${roll.wickets} -> ${roll.verdict}`,
     drsDetail: {
       pitching: roll.pitching,
       impact: roll.impact,

@@ -66,7 +66,7 @@ export async function renderIplTableCard(
   ctx.fillStyle = '#fef08a';
   ctx.shadowColor = 'rgba(250, 204, 21, 0.75)';
   ctx.shadowBlur = 12;
-  ctx.fillText('ECHOES FROM THE PAVILION', width / 2, headY + 33);
+  ctx.fillText('CRICVERSE', width / 2, headY + 33);
   ctx.shadowBlur = 0;
 
   ctx.font = 'bold 15px Roboto, sans-serif';
@@ -240,7 +240,7 @@ export async function renderIplFixturesOrResultsCard(
 
   ctx.font = 'bold 14px Roboto, sans-serif';
   ctx.fillStyle = '#facc15';
-  ctx.fillText(`${seasonName.toUpperCase()}  •  ECHOES FROM THE PAVILION`, width / 2, headY + 65);
+  ctx.fillText(`${seasonName.toUpperCase()}  •  CRICVERSE`, width / 2, headY + 65);
 
   const badgeW = 132;
   const badgeH = 32;

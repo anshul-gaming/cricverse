@@ -374,16 +374,16 @@ export async function syncEftpServerStructure(opts: {
     color: '#F59E0B',
     hoist: true,
     mentionable: true,
-    reason: 'EFTP IPL Franchise Coaches & Managers Role',
+    reason: 'CricVerse IPL Franchise Coaches & Managers Role',
   });
 
   const pingRole = await ensureRole(guild, {
     name: '📢 Matchday Pings',
-    keywords: ['matchday pings', 'eftp pings'],
+    keywords: ['matchday pings', 'cricverse pings', 'eftp pings'],
     color: '#38BDF8',
     hoist: false,
     mentionable: true,
-    reason: 'EFTP Match & Auction Notification Role',
+    reason: 'CricVerse Match & Auction Notification Role',
   });
 
   const staffRoles = guild.roles.cache.filter((r) =>
@@ -409,7 +409,7 @@ export async function syncEftpServerStructure(opts: {
           color: (def?.colorHex || team.colorHex) as `#${string}`,
           hoist: false,
           mentionable: true,
-          reason: `EFTP IPL Franchise Role (${team.code})`,
+          reason: `CricVerse IPL Franchise Role (${team.code})`,
         })) ?? undefined;
     } else if (role.name !== desiredRoleName) {
       await role.edit({ name: desiredRoleName, color: (def?.colorHex || team.colorHex) as `#${string}` }).catch(() => {});
@@ -441,7 +441,7 @@ export async function syncEftpServerStructure(opts: {
       ? [{ id: botId, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ManageChannels, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.AttachFiles] }]
       : []),
   ]);
-  const communityCat = await ensureCategory(guild, '💬 PAVILION COMMUNITY', 'community');
+  const communityCat = await ensureCategory(guild, '💬 CRICVERSE COMMUNITY', 'community');
   const voiceCat = await ensureCategory(guild, '🔊 VOICE CHANNELS', 'voice');
 
   // Preserve & tidy Staff category channels
@@ -477,28 +477,28 @@ export async function syncEftpServerStructure(opts: {
     name: '『👋』welcome',
     slugMatch: 'welcome',
     parentId: infoCat.id,
-    topic: 'Welcome to Echoes From The Pavilion — IPL Team Manager & Auction Simulator.',
+    topic: 'Welcome to CricVerse — IPL Team Manager & Auction Simulator.',
     overwrites: readOnlyOverwrites,
   });
   const announcements = await ensureTextChannel(guild, {
     name: '『📢』announcements',
     slugMatch: 'announcements',
     parentId: infoCat.id,
-    topic: 'Official Echoes From The Pavilion league notices, retention deadlines & mega auction calls.',
+    topic: 'Official CricVerse league notices, retention deadlines & mega auction calls.',
     overwrites: readOnlyOverwrites,
   });
   const rules = await ensureTextChannel(guild, {
     name: '『📜』rules',
     slugMatch: 'rules',
     parentId: infoCat.id,
-    topic: 'Official EFTP IPL League rules: Retentions, Playing XI Overseas limit & Fair Play.',
+    topic: 'Official CricVerse IPL League rules: Retentions, Playing XI Overseas limit & Fair Play.',
     overwrites: readOnlyOverwrites,
   });
   const howToPlay = await ensureTextChannel(guild, {
     name: '『❓』how-to-play',
     slugMatch: ['how-to-play', 'faq'],
     parentId: infoCat.id,
-    topic: 'Complete EFTP IPL Simulator command guide & war room instructions.',
+    topic: 'Complete CricVerse IPL Simulator command guide & war room instructions.',
     overwrites: readOnlyOverwrites,
   });
 
@@ -593,7 +593,7 @@ export async function syncEftpServerStructure(opts: {
     name: '『⚙️』bot-commands',
     slugMatch: 'bot-commands',
     parentId: communityCat.id,
-    topic: 'Run public EFTP commands here (/help, /player, /team, /standings, /fantasy). Note: /lineup & /tactics stay private!',
+    topic: 'Run public CricVerse commands here (/help, /player, /team, /standings, /fantasy). Note: /lineup & /tactics stay private!',
   });
   await ensureTextChannel(guild, {
     name: '『📸』highlights-and-clips',
@@ -688,7 +688,7 @@ export async function syncEftpServerStructure(opts: {
             `• \`/tactics\` — Configure Powerplay/Middle/Death plans, 2D Field Setup & Bowling Line\n\n` +
             `**Home Venue:** ${team.homeVenue} (${team.homePitchType})`
         )
-        .setFooter({ text: `Role-Locked: @${teamRole.name} • Echoes From The Pavilion` });
+        .setFooter({ text: `Role-Locked: @${teamRole.name} • CricVerse` });
       await ch.send({ embeds: [warEmbed] }).catch(() => {});
     }
   }
@@ -707,7 +707,7 @@ export async function syncEftpServerStructure(opts: {
     },
   });
 
-  // 5. Populate Fresh EFTP Info Boards (clear old LeagueMaster messages cleanly when requested)
+  // 5. Populate Fresh CricVerse Info Boards (clear old LeagueMaster/legacy messages cleanly when requested)
   if (opts.repostInfoBoards ?? true) {
     await Promise.all([
       clearBotAndLegacyMessages(welcome, botId),
@@ -720,7 +720,7 @@ export async function syncEftpServerStructure(opts: {
 
     const welcomeEmbed = new EmbedBuilder()
       .setColor('#F59E0B')
-      .setTitle('🏟️ WELCOME TO ECHOES FROM THE PAVILION (EFTP)')
+      .setTitle('🏟️ WELCOME TO CRICVERSE')
       .setDescription(
         `You don't just watch the IPL here — **YOU RUN IT!** 💪\n\n` +
           `10 Managers take full control of India's biggest franchises from Mega Retention & Live Crores Auction all the way to ball-by-ball tactical matchdays.\n\n` +
@@ -730,12 +730,12 @@ export async function syncEftpServerStructure(opts: {
           `• Apply for an open franchise in <#${registration.id}>\n` +
           `• Pick up ${pingRole ? `<@&${pingRole.id}>` : '**Matchday Pings**'} for auction & live broadcast alerts!`
       )
-      .setFooter({ text: 'ECHOES FROM THE PAVILION — WHERE LEGENDS ARE MADE!' });
+      .setFooter({ text: 'CRICVERSE — IPL TEAM MANAGER & AUCTION SIMULATOR' });
     await welcome.send({ embeds: [welcomeEmbed] }).catch(() => {});
 
     const rulesEmbed = new EmbedBuilder()
       .setColor('#22C55E')
-      .setTitle('📜 EFTP IPL LEAGUE & WAR ROOM RULES')
+      .setTitle('📜 CRICVERSE IPL LEAGUE & WAR ROOM RULES')
       .addFields(
         {
           name: '1. Franchise Ownership & Privacy',
@@ -763,12 +763,12 @@ export async function syncEftpServerStructure(opts: {
             '• Stay active for Mega Auctions and matchday lineups. Inactive managers may get an Assistant Coach or be replaced by Commissioners.',
         }
       )
-      .setFooter({ text: 'Echoes From The Pavilion • Official Rulebook' });
+      .setFooter({ text: 'CricVerse • Official Rulebook' });
     await rules.send({ embeds: [rulesEmbed] }).catch(() => {});
 
     const guideEmbed = new EmbedBuilder()
       .setColor('#38BDF8')
-      .setTitle('📘 HOW TO PLAY — EFTP MANAGER MANUAL')
+      .setTitle('📘 HOW TO PLAY — CRICVERSE MANAGER MANUAL')
       .addFields(
         {
           name: '📝 Phase 1: Claim Franchise & Retain Core',
@@ -805,7 +805,7 @@ export async function syncEftpServerStructure(opts: {
 
     const regEmbed = new EmbedBuilder()
       .setColor('#F59E0B')
-      .setTitle('📢 IPL TEAM MANAGER REGISTRATION | ECHOES FROM THE PAVILION')
+      .setTitle('📢 IPL TEAM MANAGER REGISTRATION | CRICVERSE')
       .setDescription(
         `**${season.name}** franchise slots are open! Approving a manager grants **${coachRole ? `<@&${coachRole.id}>` : 'Coach'}**, your official Franchise Role, and unlocks your **private Team War Room**.\n\n` +
           `Click **📝 Apply as Team Manager** below or run \`/register <team>\`.`
@@ -814,7 +814,7 @@ export async function syncEftpServerStructure(opts: {
         name: '10 IPL Franchises',
         value: IPL_FRANCHISES.map((f) => `${f.emoji} **${f.code}** — ${f.name} (*${f.homeVenue.split(',')[0]}*)`).join('\n'),
       })
-      .setFooter({ text: 'ECHOES FROM THE PAVILION — WHERE LEGENDS ARE MADE!' });
+      .setFooter({ text: 'CRICVERSE — IPL TEAM MANAGER & AUCTION SIMULATOR' });
 
     const regRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
@@ -827,19 +827,19 @@ export async function syncEftpServerStructure(opts: {
 
     const announceEmbed = new EmbedBuilder()
       .setColor('#F59E0B')
-      .setTitle('📢 ECHOES FROM THE PAVILION — IPL MEGA SEASON')
+      .setTitle('📢 CRICVERSE — IPL MEGA SEASON')
       .setDescription(
-        `Welcome Managers & Fans! The server is now rebuilt cleanly for **Echoes From The Pavilion (${season.name})**.\n\n` +
+        `Welcome Managers & Fans! The server is now rebuilt cleanly for **CricVerse (${season.name})**.\n\n` +
           `• **Claim Your Franchise:** Head to <#${registration.id}> (` + '`/register`' + `)\n` +
           `• **Secret Tactics & Lineups:** Every franchise now has its own **role-locked War Room** under **🔒 TEAM WAR ROOMS** — rival managers cannot view your XI or tactics!\n` +
           `• **Mega Auction Floor:** <#${auction.id}> • **Live Broadcast Arena:** <#${matchArena.id}>`
       )
-      .setFooter({ text: 'ECHOES FROM THE PAVILION — WHERE LEGENDS ARE MADE!' });
+      .setFooter({ text: 'CRICVERSE — IPL TEAM MANAGER & AUCTION SIMULATOR' });
     await announcements.send({ embeds: [announceEmbed] }).catch(() => {});
 
     const supportEmbed = new EmbedBuilder()
       .setColor('#38BDF8')
-      .setTitle('🎫 EFTP League Helpdesk')
+      .setTitle('🎫 CricVerse League Helpdesk')
       .setDescription(
         `Need help with franchise registrations, assistant coach assignments, purse checks, or match issues?\n\n` +
           `Tag <@&${staffRoleRef?.id || coachRole?.id || ''}> or ping an Admin cleanly in this channel and include your franchise code (**MI, CSK, RCB, KKR, SRH, DC, RR, PBKS, LSG, GT**).`

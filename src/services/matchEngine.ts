@@ -552,6 +552,7 @@ export interface DrsAppealCandidate {
   appealType: 'LBW' | 'CAUGHT_BEHIND';
   umpireInitial: 'OUT' | 'NOT OUT';
   batterName: string;
+  battingHand?: string;
   bowlerName: string;
   catcherOrKeeperName?: string;
 }
@@ -1314,6 +1315,7 @@ export function executeNextDelivery(
           appealType: wicketKind === 'LBW' ? 'LBW' : 'CAUGHT_BEHIND',
           umpireInitial: 'OUT',
           batterName: striker.name,
+          battingHand: striker.battingHand,
           bowlerName: bowler.name,
         }
       : null;
@@ -1391,6 +1393,7 @@ export function executeNextDelivery(
           appealType: !isSpin && Math.random() < 0.42 ? 'CAUGHT_BEHIND' : 'LBW',
           umpireInitial: 'NOT OUT',
           batterName: striker.name,
+          battingHand: striker.battingHand,
           bowlerName: bowler.name,
           catcherOrKeeperName: rt.bowlSetup.keeper?.name || rt.bowlingSquad[0]?.name,
         }

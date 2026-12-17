@@ -23,6 +23,6 @@ export class CricVerseClient extends Client {
       return;
     }
     await this.login(botToken);
-    logger.info('Echoes From The Pavilion (CricVerse IPL Sim) logged in successfully.');
+    logger.info('CricVerse IPL Sim logged in successfully.');
   }
 }

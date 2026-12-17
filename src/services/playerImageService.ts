@@ -7,7 +7,7 @@ const IMAGE_CACHE = new Map<string, Image>();
 const IN_FLIGHT_LOAD = new Map<string, Promise<Image | null>>();
 
 const PLAYERS_DIR = path.resolve(process.cwd(), 'assets', 'players');
-const USER_AGENT = 'CricVerseEFTP/2.0 (https://github.com/anshul-gaming/cricverse; contact@eftp.local)';
+const USER_AGENT = 'CricVerse/2.0 (https://github.com/anshul-gaming/cricverse; bot@cricverse.local)';
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36';
 

@@ -282,7 +282,7 @@ export async function buildLiveLotEmbed(
         value: historyText,
       }
     )
-    .setFooter({ text: `Echoes From The Pavilion • Lot ID: ${lot.id.slice(-8)}` })
+    .setFooter({ text: `CricVerse • Lot ID: ${lot.id.slice(-8)}` })
     .setTimestamp();
 
   const files: AttachmentBuilder[] = [];

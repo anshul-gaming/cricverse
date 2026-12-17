@@ -103,7 +103,7 @@ export async function cmdAdminLoadEftp(src: CommandSource): Promise<void> {
   const res = await applyEftpSeason1Retentions(state.season.id);
   await replySource(
     src,
-    `✅ Loaded **EFTP Season 1 Retention List** (${res.appliedCount} players retained across 9 teams, Total Purse Used: **${formatLakhs(res.totalPurseUsedLakhs)}**)!` +
+    `✅ Loaded **CricVerse Season 1 Retention List** (${res.appliedCount} players retained across 9 teams, Total Purse Used: **${formatLakhs(res.totalPurseUsedLakhs)}**)!` +
       (res.missingPlayers.length > 0 ? `\n⚠️ Missing: ${res.missingPlayers.join(', ')}` : '\nUse `/retentions` to view the full board!')
   );
 }

@@ -71,7 +71,7 @@ import {
 export async function cmdHelp(src: CommandSource): Promise<void> {
   const embed = new EmbedBuilder()
     .setColor('#F59E0B')
-    .setTitle('🏏 Echoes From The Pavilion — IPL Team Manager Simulator')
+    .setTitle('🏏 CricVerse — IPL Team Manager Simulator')
     .setDescription('All commands work with **Slash (`/`)** or **Prefix (`-`)**!')
     .addFields(
       {
@@ -119,7 +119,7 @@ export async function cmdHelp(src: CommandSource): Promise<void> {
           '• `/admin assign` • `/admin sack` • `/admin assistant` • `/admin purse` • `/admin autofillsquads`',
       }
     )
-    .setFooter({ text: 'Echoes From The Pavilion — Where Legends Are Made!' });
+    .setFooter({ text: 'CricVerse — Where Legends Are Made!' });
 
   await replySource(src, { embeds: [embed] });
 }
@@ -155,7 +155,7 @@ export async function cmdSetup(src: CommandSource): Promise<void> {
     embeds: [
       new EmbedBuilder()
         .setColor('#22C55E')
-        .setTitle('✅ EFTP IPL Server & Role-Gated War Rooms Synced!')
+        .setTitle('✅ CricVerse IPL Server & Role-Gated War Rooms Synced!')
         .setDescription(
           `• Welcome & Rules: <#${res.channels.welcome.id}> • <#${res.channels.rules.id}>\n` +
             `• Registration: <#${res.channels.registration.id}>\n` +
@@ -581,7 +581,7 @@ export async function cmdTeamInfo(src: CommandSource, teamArg?: string): Promise
   const cardBuf = await renderTeamInfoCard({
     code: team.code,
     name: team.name,
-    motto: def?.motto || 'Echoes From The Pavilion',
+    motto: def?.motto || 'CricVerse',
     titlesCount: def?.titlesCount ?? 0,
     homeVenue: team.homeVenue,
     venueCapacity: def?.venueCapacity ?? 40000,

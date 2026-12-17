@@ -214,19 +214,26 @@ export function rollDrsDecisionOutcome(
     else verdict = 'NOT OUT';
   }
 
-  const pitching = Math.random() < 0.08 && verdict === 'NOT OUT' ? 'OUTSIDE LEG' : 'IN LINE';
+  const pitching = Math.random() < 0.09 && verdict === 'NOT OUT' ? 'OUTSIDE LEG' : 'IN LINE';
   const impact =
-    verdict === 'NOT OUT' && pitching === 'IN LINE' && Math.random() < 0.4
+    verdict === 'NOT OUT' && pitching === 'IN LINE' && Math.random() < 0.35
       ? 'OUTSIDE OFF'
       : verdict === "UMPIRE'S CALL" && Math.random() < 0.35
       ? "UMPIRE'S CALL"
       : 'IN LINE';
+  const missKinds = ['MISSING OFF', 'OVER STUMPS', 'MISSING LEG'] as const;
+  const missLabel =
+    pitching === 'OUTSIDE LEG'
+      ? 'MISSING LEG'
+      : impact === 'OUTSIDE OFF'
+      ? 'MISSING OFF'
+      : missKinds[Math.floor(Math.random() * missKinds.length)];
   const wickets =
     verdict === 'OUT'
       ? 'HITTING STUMPS'
       : verdict === "UMPIRE'S CALL"
       ? "UMPIRE'S CALL"
-      : 'MISSING STUMPS';
+      : missLabel;
 
   const finalEffectiveOut =
     verdict === 'OUT' || (verdict === "UMPIRE'S CALL" && umpireInitialDecision === 'OUT');
