@@ -1,203 +1,478 @@
-import { Message } from 'discord.js';
-import { handleProfileCommand, handleSetDescCommand, handleLeaderboardCommand } from '../commands/playerCommands.js';
-import { handleTravelCommand, handleLocationsCommand, handleShowroomCommand, handleVehicleBuyCommand } from '../commands/travelCommands.js';
-import { handleTrainCommand, handleSpTrainCommand, handleRecoveryCommand } from '../commands/trainingCommands.js';
-import { handleAdvertCommand, handleCoachingCommand, handleMeetGreetCommand, handleChirpCommand } from '../commands/socialCommands.js';
-import { handleDuelCommand, handleMatchCommand, handlePitchReportCommand, handleTossCommand, handleDrsCommand } from '../commands/matchCommands.js';
-import { handleMasteryCommand } from '../commands/masteryCommands.js';
-import { handleBuyCommand, handleIntelCommand } from '../commands/marketCommands.js';
-import { handleAuctionCommand, handleBidCommand, handleRtmCommand, handleClubsCommand } from '../commands/auctionCommands.js';
-import { handleFantasyCommand, handleOddsCommand, handlePredictCommand } from '../commands/fantasyCommands.js';
-import { handleSetupCommand } from '../commands/setupCommand.js';
-import { handleHideCategoryCommand, handleShowCategoryCommand, handleCampusHideToggle } from '../commands/adminCommands.js';
-import { handleHelpCommand } from '../commands/helpCommand.js';
+import type { Message } from 'discord.js';
+import type { PitchType } from '../config/teams.js';
+import { prisma } from '../database/prisma.js';
+import { parseCurrencyToLakhs } from '../utils/formatters.js';
+import { placeAuctionBid } from '../services/auctionService.js';
 import { handleCricVerseGitPull, handleCricVerseGitPullBack } from '../services/gitService.js';
 import { logger } from '../utils/logger.js';
+import {
+  cmdHelp,
+  cmdLineupAuto,
+  cmdLineupLeadership,
+  cmdLineupSet,
+  cmdLineupView,
+  cmdPlayerSearch,
+  cmdPlayerView,
+  cmdRegister,
+  cmdRelease,
+  cmdRetain,
+  cmdRetentionsList,
+  cmdSetup,
+  cmdSquad,
+  cmdTactics,
+  cmdTeamInfo,
+  cmdTeams,
+} from '../handlers/leagueHandlers.js';
+import {
+  cmdAuctionNext,
+  cmdAuctionPause,
+  cmdAuctionSneakPeek,
+  cmdAuctionSold,
+  cmdAuctionStatus,
+  cmdAuctionTimer,
+  cmdAuctionUnsold,
+  cmdBid,
+  cmdCaps,
+  cmdFantasyLb,
+  cmdFantasyMy,
+  cmdFantasyPick,
+  cmdMatchFriendly,
+  cmdMatchScorecard,
+  cmdMatchSim,
+  cmdOdds,
+  cmdPredictPlace,
+  cmdPredictWallet,
+  cmdScheduleGenerate,
+  cmdScheduleList,
+  cmdSchedulePlayoffs,
+  cmdStandings,
+} from '../handlers/auctionAndMatchHandlers.js';
+import {
+  cmdAdminAssign,
+  cmdAdminAssistant,
+  cmdAdminAutoFillSquads,
+  cmdAdminLoadEftp,
+  cmdAdminLockRetentions,
+  cmdAdminMegaAuction,
+  cmdAdminNewSeason,
+  cmdAdminPurse,
+  cmdAdminRegistration,
+  cmdAdminSack,
+  cmdAdminSetLogo,
+  cmdAdminStimulus,
+} from '../handlers/adminHandlers.js';
 
 const PREFIX = '-';
 
-export async function onMessageCreate(message: Message) {
-  if (message.author.bot) return;
+export async function onMessageCreate(message: Message): Promise<void> {
+  if (message.author.bot || !message.guild) return;
 
   const content = message.content.trim();
-  if (!content.startsWith(PREFIX)) return;
+  if (!content.startsWith(PREFIX)) {
+    // Support LeagueMaster-style direct number/currency bidding in an active auction channel!
+    if (/^(\d+(?:\.\d+)?)\s*(?:cr|crores?|l|lakhs?)?$/i.test(content)) {
+      const amountLakhs = parseCurrencyToLakhs(content);
+      if (amountLakhs) {
+        const activeLot = await prisma.auctionLot.findFirst({
+          where: { channelId: message.channelId, status: 'ACTIVE' },
+        });
+        if (activeLot) {
+          const memberRoleIds = message.member ? Array.from(message.member.roles.cache.keys()) : [];
+          const res = await placeAuctionBid({
+            client: message.client,
+            seasonId: activeLot.seasonId,
+            lotId: activeLot.id,
+            userId: message.author.id,
+            isAdmin: false,
+            memberRoleIds,
+            explicitAmountLakhs: amountLakhs,
+          });
+          if (res.success) {
+            await message.react('🔨').catch(() => {});
+          } else {
+            await message.reply(res.message).then((m) => setTimeout(() => m.delete().catch(() => {}), 7000)).catch(() => {});
+          }
+        }
+      }
+    }
+    return;
+  }
 
-  const args = content.slice(PREFIX.length).trim().split(/ +/);
+  const args = content.slice(PREFIX.length).trim().split(/\s+/);
   const cmd = args.shift()?.toLowerCase();
   if (!cmd) return;
 
   try {
     switch (cmd) {
-      // Profile & Leaderboards
-      case 'profile':
-      case 'p':
-        await handleProfileCommand(message, args);
-        break;
-      case 'setdesc':
-      case 'bio':
-        await handleSetDescCommand(message, args);
-        break;
-      case 'lb':
-      case 'leaderboard':
-        await handleLeaderboardCommand(message, args);
-        break;
-
-      // Spatial Campus & Travel
-      case 'locations':
-      case 'locs':
-        await handleLocationsCommand(message);
-        break;
-      case 'travel':
-      case 't':
-        await handleTravelCommand(message, args);
-        break;
-      case 'showroom':
-      case 'vs':
-      case 'dealership':
-        await handleShowroomCommand(message);
-        break;
-      case 'vehiclebuy':
-      case 'buycar':
-        await handleVehicleBuyCommand(message, args);
-        break;
-
-      // Training & Biometrics Lab
-      case 'train':
-        await handleTrainCommand(message, args);
-        break;
-      case 'sptrain':
-        await handleSpTrainCommand(message, args);
-        break;
-      case 'recovery':
-      case 'physio':
-        await handleRecoveryCommand(message);
-        break;
-
-      // Pro Shop & Matchday Equipment
-      case 'buy':
-      case 'shop':
-        await handleBuyCommand(message, args);
-        break;
-      case 'intel':
-      case 'scout':
-        await handleIntelCommand(message);
-        break;
-
-      // Matches & Delivery Mind-Game Duels
-      case 'duel':
-      case 'ball':
-        await handleDuelCommand(message);
-        break;
-      case 'match':
-      case 'play':
-        await handleMatchCommand(message, args);
-        break;
-      case 'pitchreport':
-      case 'pitch':
-        await handlePitchReportCommand(message, args);
-        break;
-      case 'toss':
-      case 'coin':
-        await handleTossCommand(message, args);
-        break;
-      case 'drs':
-      case 'review':
-        await handleDrsCommand(message, args);
-        break;
-
-      // Specialization Trees & Signature Masteries
-      case 'masteries':
-      case 'mastery':
-        await handleMasteryCommand(message, args);
-        break;
-
-      // Franchise Mega Auctions & RTM Cards
-      case 'auction':
-        await handleAuctionCommand(message, args);
-        break;
-      case 'bid':
-        await handleBidCommand(message, args);
-        break;
-      case 'rtm':
-        await handleRtmCommand(message, args);
-        break;
-      case 'clubs':
-      case 'franchises':
-        await handleClubsCommand(message);
-        break;
-
-      // Spectator Fantasy & Live Odds
-      case 'fantasy':
-      case 'f':
-        await handleFantasyCommand(message, args);
-        break;
-      case 'odds':
-        await handleOddsCommand(message, args);
-        break;
-      case 'predict':
-      case 'bet':
-        await handlePredictCommand(message, args);
-        break;
-
-      // Social Media & Economics
-      case 'advert':
-      case 'sponsor':
-        await handleAdvertCommand(message, args);
-        break;
-      case 'coaching':
-      case 'coach':
-        await handleCoachingCommand(message);
-        break;
-      case 'meetgreet':
-      case 'mg':
-        await handleMeetGreetCommand(message);
-        break;
-      case 'chirp':
-      case 'tweet':
-        await handleChirpCommand(message, args);
-        break;
-
-      // Help & Server Setup
-      case 'setup':
-      case 'setupcampus':
-      case 'serversetup':
-        await handleSetupCommand(message);
-        break;
-
-      // Category Visibility & Customization
-      case 'hidecat':
-      case 'hidecategory':
-        await handleHideCategoryCommand(message, args);
-        break;
-      case 'showcat':
-      case 'showcategory':
-        await handleShowCategoryCommand(message, args);
-        break;
-      case 'campushide':
-      case 'spatialmode':
-        await handleCampusHideToggle(message, args);
-        break;
-
       case 'help':
       case 'commands':
-        await handleHelpCommand(message);
-        break;
+        await cmdHelp(message);
+        return;
 
-      // DevOps Hot-Reload
+      case 'setup':
+        await cmdSetup(message);
+        return;
+
+      case 'register':
+      case 'apply': {
+        const teamArg = args.shift();
+        const note = args.join(' ').trim() || undefined;
+        await cmdRegister(message, teamArg, note);
+        return;
+      }
+
+      case 'teams':
+      case 'franchises':
+        await cmdTeams(message);
+        return;
+
+      case 'team':
+      case 'teaminfo':
+        await cmdTeamInfo(message, args[0]);
+        return;
+
+      case 'retain': {
+        if (args.length === 0) {
+          await cmdRetain(message);
+          return;
+        }
+        const maybePrice = args[args.length - 1];
+        const looksLikePrice = /^(\d+(?:\.\d+)?)(cr|crores?|l|lakhs?)$/i.test(maybePrice);
+        if (looksLikePrice && args.length >= 2) {
+          const price = args.pop()!;
+          await cmdRetain(message, args.join(' '), price);
+        } else {
+          await cmdRetain(message, args.join(' '));
+        }
+        return;
+      }
+
+      case 'release':
+        if (args.length === 0) {
+          await message.reply('Usage: `-release <player name>`');
+          return;
+        }
+        await cmdRelease(message, args.join(' '));
+        return;
+
+      case 'retentions':
+      case 'retentionlist':
+        await cmdRetentionsList(message);
+        return;
+
+      case 'player':
+      case 'scout':
+        if (args.length === 0) {
+          await message.reply('Usage: `-player <name>` or `-players [role|query]`');
+          return;
+        }
+        await cmdPlayerView(message, args.join(' '));
+        return;
+
+      case 'players': {
+        const first = args[0]?.toUpperCase();
+        const roleMap: Record<string, string> = {
+          BAT: 'BATTER',
+          BATTER: 'BATTER',
+          BATTERS: 'BATTER',
+          WK: 'WICKETKEEPER',
+          KEEPER: 'WICKETKEEPER',
+          AR: 'ALL_ROUNDER',
+          ALLROUNDER: 'ALL_ROUNDER',
+          BOWL: 'BOWLER',
+          BOWLER: 'BOWLER',
+          BOWLERS: 'BOWLER',
+        };
+        if (first && roleMap[first]) {
+          await cmdPlayerSearch(message, { role: roleMap[first], query: args.slice(1).join(' ') || undefined });
+        } else {
+          await cmdPlayerSearch(message, { query: args.join(' ') || undefined });
+        }
+        return;
+      }
+
+      case 'auction': {
+        const sub = args.shift()?.toLowerCase() || 'status';
+        if (sub === 'next' || sub === 'start') {
+          await cmdAuctionNext(message, args.join(' ') || undefined);
+        } else if (sub === 'status') {
+          await cmdAuctionStatus(message);
+        } else if (sub === 'pause' || sub === 'resume') {
+          await cmdAuctionPause(message);
+        } else if (sub === 'sold') {
+          await cmdAuctionSold(message);
+        } else if (sub === 'unsold') {
+          await cmdAuctionUnsold(message);
+        } else if (sub === 'timer') {
+          const sec = Number(args[0]);
+          if (!Number.isFinite(sec)) {
+            await message.reply('Usage: `-auction timer <seconds>`');
+            return;
+          }
+          await cmdAuctionTimer(message, sec);
+        } else if (sub === 'sneakpeek' || sub === 'peek') {
+          await cmdAuctionSneakPeek(message, args[0]?.toUpperCase());
+        } else {
+          await cmdAuctionStatus(message);
+        }
+        return;
+      }
+
+      case 'sneakpeek':
+        await cmdAuctionSneakPeek(message, args[0]?.toUpperCase());
+        return;
+
+      case 'bid':
+        await cmdBid(message, args[0], args[1]);
+        return;
+
+      case 'squad':
+      case 'roster':
+        await cmdSquad(message, args[0]);
+        return;
+
+      case 'lineup':
+      case 'xi': {
+        const sub = args[0]?.toLowerCase();
+        if (!sub) {
+          await cmdLineupView(message);
+        } else if (sub === 'auto') {
+          await cmdLineupAuto(message, args[1]);
+        } else if (sub === 'set') {
+          await cmdLineupSet(message, args.slice(1).join(' '));
+        } else if (sub === 'captain' || sub === 'c') {
+          await cmdLineupLeadership(message, 'CAPTAIN', args.slice(1).join(' '));
+        } else if (sub === 'vc' || sub === 'vicecaptain') {
+          await cmdLineupLeadership(message, 'VICE_CAPTAIN', args.slice(1).join(' '));
+        } else if (sub === 'wk' || sub === 'keeper') {
+          await cmdLineupLeadership(message, 'WICKETKEEPER', args.slice(1).join(' '));
+        } else {
+          await cmdLineupView(message, args[0]);
+        }
+        return;
+      }
+
+      case 'captain':
+        await cmdLineupLeadership(message, 'CAPTAIN', args.join(' '));
+        return;
+      case 'vc':
+      case 'vicecaptain':
+        await cmdLineupLeadership(message, 'VICE_CAPTAIN', args.join(' '));
+        return;
+      case 'keeper':
+        await cmdLineupLeadership(message, 'WICKETKEEPER', args.join(' '));
+        return;
+
+      case 'tactics':
+        await cmdTactics(message);
+        return;
+
+      case 'schedule': {
+        const sub = args[0]?.toLowerCase();
+        if (sub === 'generate' || sub === 'gen') {
+          const fmt = args[1]?.toUpperCase() === 'DOUBLE' ? 'DOUBLE' : 'SINGLE';
+          await cmdScheduleGenerate(message, fmt);
+        } else if (sub === 'playoffs') {
+          await cmdSchedulePlayoffs(message);
+        } else if (sub === 'results') {
+          await cmdScheduleList(message, 'RESULTS');
+        } else {
+          await cmdScheduleList(message, 'FIXTURES');
+        }
+        return;
+      }
+
+      case 'fixtures':
+        await cmdScheduleList(message, 'FIXTURES');
+        return;
+
+      case 'results':
+        await cmdScheduleList(message, 'RESULTS');
+        return;
+
+      case 'playoffs':
+        await cmdSchedulePlayoffs(message);
+        return;
+
+      case 'sim':
+      case 'match': {
+        const fast = args.some((a) => a.toLowerCase() === 'fast');
+        const numArg = args.find((a) => /^\d+$/.test(a));
+        await cmdMatchSim(message, {
+          mode: fast ? 'FAST' : 'LIVE',
+          matchNumber: numArg ? Number(numArg) : undefined,
+        });
+        return;
+      }
+
+      case 'friendly': {
+        if (args.length < 2) {
+          await message.reply('Usage: `-friendly <team1> <team2> [fast]` (e.g. `-friendly mi csk`)');
+          return;
+        }
+        const fast = args.some((a) => a.toLowerCase() === 'fast');
+        const pitch = args.find((a) =>
+          ['FLAT_HIGHWAY', 'PACE_BOUNCE', 'SPIN_TURNER', 'BALANCED'].includes(a.toUpperCase())
+        ) as PitchType | undefined;
+        await cmdMatchFriendly(message, {
+          home: args[0],
+          away: args[1],
+          pitch: pitch ? (pitch.toUpperCase() as PitchType) : undefined,
+          mode: fast ? 'FAST' : 'LIVE',
+        });
+        return;
+      }
+
+      case 'scorecard': {
+        const num = Number(args[0]);
+        if (!Number.isFinite(num)) {
+          await message.reply('Usage: `-scorecard <match_number>`');
+          return;
+        }
+        await cmdMatchScorecard(message, num);
+        return;
+      }
+
+      case 'standings':
+      case 'table':
+      case 'pt':
+        await cmdStandings(message);
+        return;
+
+      case 'caps':
+        await cmdCaps(
+          message,
+          args[0]?.toLowerCase() === 'purple'
+            ? 'PURPLE'
+            : args[0]?.toLowerCase() === 'mvp'
+            ? 'MVP'
+            : args[0]?.toLowerCase() === 'sixes'
+            ? 'SIXES'
+            : 'ORANGE'
+        );
+        return;
+      case 'orange':
+        await cmdCaps(message, 'ORANGE');
+        return;
+      case 'purple':
+        await cmdCaps(message, 'PURPLE');
+        return;
+      case 'mvp':
+        await cmdCaps(message, 'MVP');
+        return;
+
+      case 'fantasy': {
+        const sub = args[0]?.toLowerCase();
+        if (sub === 'pick' || sub === 'set') {
+          await cmdFantasyPick(message, args.slice(1).join(' '));
+        } else if (sub === 'lb' || sub === 'leaderboard') {
+          await cmdFantasyLb(message);
+        } else {
+          await cmdFantasyMy(message);
+        }
+        return;
+      }
+
+      case 'odds':
+        await cmdOdds(message, args[0] && /^\d+$/.test(args[0]) ? Number(args[0]) : undefined);
+        return;
+
+      case 'predict':
+      case 'bet': {
+        const sub = args[0]?.toLowerCase();
+        if (!sub || sub === 'wallet' || sub === 'bal' || sub === 'mybets') {
+          await cmdPredictWallet(message);
+        } else if (/^\d+$/.test(sub) && args.length >= 3) {
+          const stake = args[args.length - 1];
+          const pick = args.slice(1, -1).join(' ');
+          await cmdPredictPlace(message, Number(sub), pick, stake);
+        } else {
+          await message.reply('Usage: `-bet <match#> <team|player> <stake>` (e.g. `-bet 1 MI 10k`) or `-bet wallet`');
+        }
+        return;
+      }
+
+      case 'wallet':
+      case 'mybets':
+        await cmdPredictWallet(message);
+        return;
+
+      case 'admin': {
+        const sub = args.shift()?.toLowerCase();
+        if (sub === 'megaauction') {
+          await cmdAdminMegaAuction(message, {});
+        } else if (sub === 'loadeftp') {
+          await cmdAdminLoadEftp(message);
+        } else if (sub === 'lockretentions') {
+          await cmdAdminLockRetentions(message, args[0] !== 'false' && args[0] !== 'off');
+        } else if (sub === 'registration') {
+          await cmdAdminRegistration(message, args[0] !== 'close' && args[0] !== 'false');
+        } else if (sub === 'assign') {
+          const team = args[0];
+          const targetId = message.mentions.users.first()?.id || args[1]?.replace(/[<@!>]/g, '');
+          if (!team || !targetId) {
+            await message.reply('Usage: `-admin assign <team> @user`');
+            return;
+          }
+          await cmdAdminAssign(message, team, targetId);
+        } else if (sub === 'sack') {
+          if (!args[0]) {
+            await message.reply('Usage: `-admin sack <team>`');
+            return;
+          }
+          await cmdAdminSack(message, args[0]);
+        } else if (sub === 'assistant') {
+          const team = args[0];
+          const targetId = message.mentions.users.first()?.id || args[1]?.replace(/[<@!>]/g, '') || null;
+          if (!team) {
+            await message.reply('Usage: `-admin assistant <team> [@user]`');
+            return;
+          }
+          await cmdAdminAssistant(message, team, targetId);
+        } else if (sub === 'purse') {
+          if (!args[0] || !args[1]) {
+            await message.reply('Usage: `-admin purse <team> <+5cr|-2cr>`');
+            return;
+          }
+          await cmdAdminPurse(message, args[0], args[1]);
+        } else if (sub === 'stimulus') {
+          if (!args[0]) {
+            await message.reply('Usage: `-admin stimulus <5cr|10cr> [65cr]`');
+            return;
+          }
+          await cmdAdminStimulus(message, args[0], args[1]);
+        } else if (sub === 'autofillsquads') {
+          await cmdAdminAutoFillSquads(message);
+        } else if (sub === 'newseason') {
+          const type = args[0]?.toUpperCase() === 'MINI' ? 'MINI' : 'MEGA';
+          await cmdAdminNewSeason(message, type, true);
+        } else if (sub === 'setlogo') {
+          if (!args[0]) {
+            await message.reply('Usage: `-admin setlogo <team> [url]`');
+            return;
+          }
+          await cmdAdminSetLogo(message, args[0], args[1] || null);
+        } else {
+          await cmdHelp(message);
+        }
+        return;
+      }
+
       case 'gitpull':
       case 'pull':
         await handleCricVerseGitPull(message, args);
-        break;
+        return;
+
       case 'gitpullback':
       case 'rollback':
         await handleCricVerseGitPullBack(message);
-        break;
+        return;
 
       default:
-        break;
+        return;
     }
   } catch (error) {
-    logger.error({ error, cmd }, 'Error executing CricVerse command');
-    await message.reply('❌ An unexpected error occurred while executing this command.').catch(() => {});
+    logger.error({ error, cmd }, 'Error executing prefix command');
+    await message.reply('❌ Unexpected error running that command.').catch(() => {});
   }
 }

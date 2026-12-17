@@ -1,0 +1,1007 @@
+import { createRequire } from 'node:module';
+import { createCanvas, type Canvas, type SKRSContext2D } from '@napi-rs/canvas';
+import {
+  FIELD_PRESET_MAP,
+  WAGON_WHEEL_TARGETS,
+  isSpotOutsideCircle,
+  resolveEffectiveFieldSpots,
+  type FieldPresetKey,
+  type ShotZoneKey,
+} from '../config/fieldPresets.js';
+import { cleanCanvasText, ensureRendererFonts, roundRect, truncateText } from './canvasHelpers.js';
+
+ensureRendererFonts();
+
+const req = createRequire(import.meta.url);
+const { GIFEncoder, quantize, applyPalette } = req('gifenc') as {
+  GIFEncoder: () => {
+    writeFrame: (index: Uint8Array, width: number, height: number, opts?: any) => void;
+    finish: () => void;
+    bytes: () => Uint8Array;
+  };
+  quantize: (rgba: Uint8ClampedArray | Uint8Array, maxColors: number) => number[][];
+  applyPalette: (rgba: Uint8ClampedArray | Uint8Array, palette: number[][]) => Uint8Array;
+};
+
+const GIF_W = 560;
+const GIF_H = 360;
+const TOP_BAR_H = 44;
+const BOT_BAR_H = 42;
+const FIELD_Y = TOP_BAR_H;
+const FIELD_H = GIF_H - TOP_BAR_H - BOT_BAR_H; // 274
+
+const MAP_W = 560;
+const MAP_H = 420;
+
+let cachedGroundGif: Canvas | null = null;
+let sharedGifCanvas: Canvas | null = null;
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * clamp(t, 0, 1);
+}
+
+function drawCricketGroundLayer(w: number, h: number): Canvas {
+  const c = createCanvas(w, h);
+  const ctx = c.getContext('2d');
+
+  // Deep stadium apron
+  ctx.fillStyle = '#04391f';
+  ctx.fillRect(0, 0, w, h);
+
+  const cx = w / 2;
+  const cy = h / 2;
+  const rx = w * 0.44;
+  const ry = h * 0.45;
+
+  // Mowed outfield clip
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+  ctx.clip();
+
+  const stripes = 10;
+  const stripeW = (rx * 2) / stripes;
+  for (let i = 0; i < stripes; i++) {
+    ctx.fillStyle = i % 2 === 0 ? '#15803d' : '#166534';
+    ctx.fillRect(cx - rx + i * stripeW, cy - ry, stripeW + 1, ry * 2);
+  }
+
+  // Concentric cut accent
+  ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx * 0.72, ry * 0.72, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  // Boundary rope
+  ctx.save();
+  ctx.strokeStyle = '#f8fafc';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.setLineDash([7, 6]);
+  ctx.strokeStyle = '#f59e0b';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx + 4, ry + 4, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // 30-yard Powerplay oval
+  ctx.setLineDash([5, 5]);
+  ctx.strokeStyle = 'rgba(255,255,255,0.72)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx * 0.52, ry * 0.54, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Center 22-yard turf pitch
+  const pitchW = 24;
+  const pitchH = ry * 0.48;
+  roundRect(ctx, cx - pitchW / 2, cy - pitchH / 2, pitchW, pitchH, 3);
+  ctx.fillStyle = '#c8a97e';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  // Batting creases (top = striker end at cy - pitchH * 0.38, bottom = bowler end at cy + pitchH * 0.38)
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 1.4;
+  const creaseTopY = cy - pitchH * 0.36;
+  const creaseBotY = cy + pitchH * 0.36;
+  ctx.beginPath();
+  ctx.moveTo(cx - 15, creaseTopY);
+  ctx.lineTo(cx + 15, creaseTopY);
+  ctx.moveTo(cx - 15, creaseBotY);
+  ctx.lineTo(cx + 15, creaseBotY);
+  ctx.stroke();
+
+  // 3 mini stumps at striker & bowler ends
+  ctx.fillStyle = '#fde047';
+  for (const sy of [creaseTopY - 5, creaseBotY + 3]) {
+    for (const sx of [-4, 0, 4]) {
+      ctx.fillRect(cx + sx - 1, sy, 2, 4);
+    }
+  }
+
+  ctx.restore();
+  return c;
+}
+
+function getGroundLayer(w: number, h: number): Canvas {
+  if (w === GIF_W && h === FIELD_H) {
+    return (cachedGroundGif ??= drawCricketGroundLayer(w, h));
+  }
+  return drawCricketGroundLayer(w, h);
+}
+
+function normToGroundPx(nx: number, ny: number, cx: number, cy: number, rx: number, ry: number): [number, number] {
+  return [cx + nx * rx * 0.94, cy + ny * ry * 0.94];
+}
+
+function drawPlayerDot(
+  ctx: SKRSContext2D,
+  x: number,
+  y: number,
+  fillHex: string,
+  ringHex: string,
+  radius: number,
+  label?: string
+) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  ctx.beginPath();
+  ctx.arc(x + 1, y + 2, radius + 0.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = fillHex;
+  ctx.strokeStyle = ringHex;
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  if (label) {
+    ctx.font = 'bold 8px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    const textW = ctx.measureText(label).width + 6;
+    roundRect(ctx, x - textW / 2, y + radius + 3, textW, 11, 3);
+    ctx.fillStyle = 'rgba(11, 17, 32, 0.85)';
+    ctx.fill();
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText(label, x, y + radius + 4);
+  }
+  ctx.restore();
+}
+
+export async function renderFieldSettingMap(opts: {
+  teamCode: string;
+  teamName: string;
+  teamColorHex: string;
+  preset: FieldPresetKey;
+  overNumber?: number;
+  isPowerplay?: boolean;
+}): Promise<Buffer> {
+  const def = FIELD_PRESET_MAP[opts.preset] || FIELD_PRESET_MAP.STANDARD;
+  const eff = resolveEffectiveFieldSpots(opts.preset, Boolean(opts.isPowerplay));
+  const canvas = createCanvas(MAP_W, MAP_H);
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#0b1120';
+  ctx.fillRect(0, 0, MAP_W, MAP_H);
+
+  // Header
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, MAP_W, 56);
+  roundRect(ctx, 14, 11, 56, 34, 8);
+  ctx.fillStyle = opts.teamColorHex || '#2563eb';
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 15px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(opts.teamCode, 42, 28);
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#fbbf24';
+  ctx.font = 'bold 17px sans-serif';
+  ctx.fillText(cleanCanvasText(`2D FIELD: ${def.label.toUpperCase()}`), 84, 21);
+
+  ctx.fillStyle = '#cbd5e1';
+  ctx.font = '11px sans-serif';
+  const subText = cleanCanvasText(`${opts.teamName}${opts.overNumber ? ` (Over ${opts.overNumber})` : ''} | ${def.summary}`);
+  ctx.fillText(truncateText(ctx, subText, MAP_W - 98), 84, 40);
+
+  // Stadium layer
+  const groundTop = 56;
+  const groundH = MAP_H - groundTop - 36;
+  const ground = drawCricketGroundLayer(MAP_W, groundH);
+  ctx.drawImage(ground, 0, groundTop);
+
+  const cx = MAP_W / 2;
+  const cy = groundTop + groundH / 2;
+  const rx = MAP_W * 0.44;
+  const ry = groundH * 0.45;
+  const pitchH = ry * 0.48;
+
+  // Batters (white dots)
+  drawPlayerDot(ctx, cx - 5, cy - pitchH * 0.32, '#f8fafc', '#0f172a', 5.5, 'BAT*');
+  drawPlayerDot(ctx, cx + 10, cy + pitchH * 0.25, '#e2e8f0', '#334155', 5, 'NS');
+
+  // Keeper & Bowler
+  drawPlayerDot(ctx, cx, cy - pitchH * 0.56, opts.teamColorHex, '#f59e0b', 6.5, 'WK');
+  drawPlayerDot(ctx, cx - 6, cy + pitchH * 0.55, opts.teamColorHex, '#ffffff', 6.5, 'BOWL');
+
+  // 9 Fielders at effective PP/Post-PP preset spots
+  for (const spot of eff.spots) {
+    const [fx, fy] = normToGroundPx(spot.nx, spot.ny, cx, cy, rx, ry);
+    const outer = isSpotOutsideCircle(spot);
+    drawPlayerDot(ctx, fx, fy, opts.teamColorHex, outer ? '#fbbf24' : '#ffffff', 6.5, spot.label);
+  }
+
+  // Footer legend
+  ctx.fillStyle = '#090e1a';
+  ctx.fillRect(0, MAP_H - 36, MAP_W, 36);
+  ctx.fillStyle = eff.clampedByPowerplay ? '#fbbf24' : '#94a3b8';
+  ctx.font = 'bold 11px sans-serif';
+  ctx.textAlign = 'center';
+  const ppTag = opts.isPowerplay
+    ? `PP RULE: ${eff.outerCount}/${eff.maxOuterAllowed} Outer`
+    : `Post-PP: ${eff.outerCount}/${eff.maxOuterAllowed} Outer`;
+  ctx.fillText(
+    cleanCanvasText(
+      `${ppTag}  |  Bndry: ${def.boundaryMult.toFixed(2)}x  |  Six: ${def.sixMult.toFixed(2)}x  |  Wkt: ${def.wicketMult.toFixed(2)}x`
+    ),
+    MAP_W / 2,
+    MAP_H - 18
+  );
+
+  return canvas.toBuffer('image/png');
+}
+
+export type CricketGifKind =
+  | 'SIX'
+  | 'FOUR'
+  | 'WICKET'
+  | 'LBW_APPEAL'
+  | 'DRS_REVIEW'
+  | 'RAIN_DELAY'
+  | 'FIELD_CHANGE';
+
+export interface CricketGifEventInput {
+  kind: CricketGifKind;
+  subKind?: string; // 'BOWLED' | 'CAUGHT' | 'LBW' | 'STUMPED' | 'RUN_OUT' | 'CAUGHT_BEHIND' | 'OUT' | 'NOT_OUT' | 'UMPIRES_CALL'
+  battingCode: string;
+  battingColor: string;
+  bowlingCode: string;
+  bowlingColor: string;
+  scoreText: string; // e.g. "142/3"
+  oversText: string; // e.g. "14.3"
+  batterName: string;
+  bowlerName: string;
+  fieldPreset: FieldPresetKey;
+  fromFieldPreset?: FieldPresetKey;
+  isPowerplay?: boolean;
+  shotZone?: ShotZoneKey;
+  battingHand?: string; // 'LHB' mirrors off/leg horizontally relative to canonical RHB coordinates
+  catchSpotIdx?: number;
+  ballLabel?: string; // e.g. "3.2"
+  tickerText: string;
+  drsDetail?: {
+    pitching: string;
+    impact: string;
+    wickets: string;
+    verdict: 'OUT' | 'NOT OUT' | "UMPIRE'S CALL";
+    ultraEdgeSpike: boolean;
+  };
+}
+
+const BADGE_STYLE_MAP = (input: CricketGifEventInput): { text: string; color: string } => {
+  switch (input.kind) {
+    case 'SIX':
+      return { text: 'MAXIMUM SIX!', color: '#d97706' };
+    case 'FOUR':
+      return { text: 'CRACKING FOUR!', color: '#0284c7' };
+    case 'WICKET':
+      return { text: `WICKET! ${input.subKind || ''}`.trim().slice(0, 16), color: '#dc2626' };
+    case 'LBW_APPEAL':
+      return {
+        text: input.subKind === 'CAUGHT_BEHIND' ? 'EDGE?! APPEAL!' : 'HOWZAT?! LBW!',
+        color: '#7c3aed',
+      };
+    case 'DRS_REVIEW':
+      return { text: 'DRS BALL TRACK', color: '#7c3aed' };
+    case 'RAIN_DELAY':
+      return { text: 'RAIN • COVERS ON', color: '#475569' };
+    case 'FIELD_CHANGE':
+      return { text: '2D FIELD SHIFT', color: '#0284c7' };
+  }
+};
+
+function drawTopGifHeader(
+  ctx: SKRSContext2D,
+  input: CricketGifEventInput,
+  badgeText: string,
+  badgeColor: string
+) {
+  ctx.fillStyle = '#0b1120';
+  ctx.fillRect(0, 0, GIF_W, TOP_BAR_H);
+
+  // Overs pill
+  roundRect(ctx, 10, 9, 54, 26, 6);
+  ctx.fillStyle = '#16a34a';
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 12px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(input.ballLabel || input.oversText, 37, 22);
+
+  // Batting & bowling scorebug
+  roundRect(ctx, 74, 9, 10, 26, 3);
+  ctx.fillStyle = input.battingColor || '#2563eb';
+  ctx.fill();
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 14px sans-serif';
+  ctx.fillText(`${input.battingCode} ${input.scoreText}`, 90, 22);
+
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = 'bold 12px sans-serif';
+  ctx.fillText(`vs ${input.bowlingCode}`, 196, 22);
+
+  // Actors
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = '11px sans-serif';
+  const duelText = cleanCanvasText(
+    `${truncateText(ctx, input.bowlerName.split(' ').slice(-1)[0], 70)} > ${truncateText(ctx, input.batterName.split(' ').slice(-1)[0], 70)}`
+  );
+  ctx.fillText(duelText, 272, 22);
+
+  // Dynamic event badge
+  roundRect(ctx, GIF_W - 142, 8, 132, 28, 7);
+  ctx.fillStyle = badgeColor;
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 12px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(badgeText, GIF_W - 76, 22);
+}
+
+function drawBottomGifTicker(ctx: SKRSContext2D, text: string) {
+  const y = GIF_H - BOT_BAR_H;
+  ctx.fillStyle = '#090e1a';
+  ctx.fillRect(0, y, GIF_W, BOT_BAR_H);
+  ctx.strokeStyle = 'rgba(245,158,11,0.45)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(0, y);
+  ctx.lineTo(GIF_W, y);
+  ctx.stroke();
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 11px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const cleaned = cleanCanvasText(text.replace(/\*\*/g, ''));
+  ctx.fillText(truncateText(ctx, cleaned, GIF_W - 26), GIF_W / 2, y + BOT_BAR_H / 2);
+}
+
+function resolveShotGeometry(
+  input: CricketGifEventInput,
+  spots: readonly { label: string; nx: number; ny: number }[],
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  pitchH: number,
+  xSign: number
+): { targetPt: [number, number]; catchSpotIdx: number; zoneLabel?: string } {
+  const hashSeed = [...(input.batterName + (input.ballLabel || input.oversText))].reduce(
+    (acc, ch) => acc + ch.charCodeAt(0),
+    0
+  );
+
+  if (input.kind === 'WICKET') {
+    if (input.subKind === 'CAUGHT' && spots.length > 0) {
+      const idx =
+        input.catchSpotIdx !== undefined && spots[input.catchSpotIdx]
+          ? input.catchSpotIdx
+          : hashSeed % spots.length;
+      const sp = spots[idx];
+      return {
+        targetPt: normToGroundPx(sp.nx * xSign, sp.ny, cx, cy, rx, ry),
+        catchSpotIdx: idx,
+        zoneLabel: sp.label,
+      };
+    }
+    if (input.subKind === 'STUMPED' || input.subKind === 'RUN_OUT') {
+      return { targetPt: [cx, cy - pitchH * 0.56], catchSpotIdx: -1 };
+    }
+    // BOWLED / LBW crashes right into striker stumps
+    return { targetPt: [cx, cy - pitchH * 0.40], catchSpotIdx: -1 };
+  }
+
+  if (input.kind === 'LBW_APPEAL') {
+    if (input.subKind === 'CAUGHT_BEHIND') {
+      return { targetPt: [cx - 2 * xSign, cy - pitchH * 0.55], catchSpotIdx: -1 };
+    }
+    return { targetPt: [cx - 3 * xSign, cy - pitchH * 0.30], catchSpotIdx: -1 };
+  }
+
+  // Match exact commentary ShotZoneKey when present so 2D trajectory and text never disagree
+  if (input.shotZone && WAGON_WHEEL_TARGETS[input.shotZone]) {
+    const z = WAGON_WHEEL_TARGETS[input.shotZone];
+    const zx = z.nx * xSign;
+    const zy = z.ny;
+    const mag = Math.hypot(zx, zy) || 1;
+    const ux = zx / mag;
+    const uy = zy / mag;
+    const distFactor = input.kind === 'SIX' ? 1.07 : input.kind === 'FOUR' ? 0.99 : 0.62;
+    return {
+      targetPt: [cx + ux * rx * distFactor, cy + uy * ry * distFactor],
+      catchSpotIdx: -1,
+      zoneLabel: z.label,
+    };
+  }
+
+  const shotAngles = [-2.4, -1.9, -1.35, -0.75, 0.85, 1.4, 2.05, 2.55];
+  const shotAngle = shotAngles[hashSeed % shotAngles.length] * xSign;
+  const shotDistFactor = input.kind === 'SIX' ? 1.07 : input.kind === 'FOUR' ? 0.99 : 0.52;
+  return {
+    targetPt: [cx + Math.sin(shotAngle) * rx * shotDistFactor, cy + Math.cos(shotAngle) * ry * shotDistFactor],
+    catchSpotIdx: -1,
+  };
+}
+
+function drawReelTransitionSlate(
+  enc: { writeFrame: (index: Uint8Array, width: number, height: number, opts?: any) => void },
+  ctx: SKRSContext2D,
+  clip: CricketGifEventInput,
+  clipIdx: number,
+  totalClips: number
+) {
+  const badge = BADGE_STYLE_MAP(clip);
+  for (let f = 0; f < 2; f++) {
+    ctx.fillStyle = '#070b14';
+    ctx.fillRect(0, 0, GIF_W, GIF_H);
+
+    roundRect(ctx, 26, 26, GIF_W - 52, GIF_H - 52, 14);
+    ctx.fillStyle = '#0f172a';
+    ctx.fill();
+    ctx.strokeStyle = badge.color;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillText(
+      `HIGHLIGHT ${clipIdx + 1} / ${totalClips}  •  BALL ${clip.ballLabel || clip.oversText}`,
+      GIF_W / 2,
+      86
+    );
+
+    roundRect(ctx, GIF_W / 2 - 118, 118, 236, 44, 10);
+    ctx.fillStyle = badge.color;
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.fillText(badge.text, GIF_W / 2, 140);
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.fillText(
+      cleanCanvasText(`${clip.bowlerName} to ${clip.batterName}`),
+      GIF_W / 2,
+      198
+    );
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '13px sans-serif';
+    ctx.fillText(
+      truncateText(ctx, cleanCanvasText(clip.tickerText.replace(/\*\*/g, '')), GIF_W - 90),
+      GIF_W / 2,
+      236
+    );
+
+    ctx.fillStyle = '#64748b';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.fillText(`${clip.battingCode} ${clip.scoreText} vs ${clip.bowlingCode}`, GIF_W / 2, 286);
+
+    const rgba = ctx.getImageData(0, 0, GIF_W, GIF_H).data;
+    const palette = quantize(rgba, 64);
+    const index = applyPalette(rgba, palette);
+    enc.writeFrame(index, GIF_W, GIF_H, { palette, delay: 160 });
+  }
+}
+
+function encodeCricketClipToEncoder(
+  enc: { writeFrame: (index: Uint8Array, width: number, height: number, opts?: any) => void },
+  ctx: SKRSContext2D,
+  ground: Canvas,
+  input: CricketGifEventInput,
+  frameCount: number,
+  frameDelayMs: number,
+  endDelayMs: number
+) {
+  const effField = resolveEffectiveFieldSpots(input.fieldPreset, Boolean(input.isPowerplay));
+  const fromField = resolveEffectiveFieldSpots(input.fromFieldPreset || 'STANDARD', Boolean(input.isPowerplay));
+  const badge = BADGE_STYLE_MAP(input);
+  const xSign = input.battingHand === 'LHB' ? -1 : 1;
+
+  const cx = GIF_W / 2;
+  const cy = FIELD_Y + FIELD_H / 2;
+  const rx = GIF_W * 0.44;
+  const ry = FIELD_H * 0.45;
+  const pitchH = ry * 0.48;
+  const strikerPos: [number, number] = [cx - 4 * xSign, cy - pitchH * 0.34];
+  const bowlerStart: [number, number] = [cx - 6 * xSign, cy + pitchH * 0.72];
+  const bowlerRelease: [number, number] = [cx - 4 * xSign, cy + pitchH * 0.36];
+
+  const { targetPt, catchSpotIdx } = resolveShotGeometry(
+    input,
+    effField.spots,
+    cx,
+    cy,
+    rx,
+    ry,
+    pitchH,
+    xSign
+  );
+
+  for (let f = 0; f < frameCount; f++) {
+    const t = frameCount <= 1 ? 1 : f / (frameCount - 1);
+    ctx.clearRect(0, 0, GIF_W, GIF_H);
+    drawTopGifHeader(ctx, input, badge.text, badge.color);
+    ctx.drawImage(ground, 0, FIELD_Y);
+
+    if (input.kind === 'DRS_REVIEW') {
+      // Split screen: left = zoom pitch ball tracking, right = UltraEdge + Verdict box
+      ctx.save();
+      ctx.fillStyle = 'rgba(11, 17, 32, 0.72)';
+      ctx.fillRect(0, FIELD_Y, GIF_W, FIELD_H);
+
+      // Left pitch close-up panel
+      roundRect(ctx, 18, FIELD_Y + 14, 240, FIELD_H - 28, 10);
+      ctx.fillStyle = '#0f291e';
+      ctx.fill();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Perspective pitch trapezoid
+      ctx.fillStyle = '#bfa071';
+      ctx.beginPath();
+      ctx.moveTo(106, FIELD_Y + 34);
+      ctx.lineTo(170, FIELD_Y + 34);
+      ctx.lineTo(202, FIELD_Y + FIELD_H - 36);
+      ctx.lineTo(74, FIELD_Y + FIELD_H - 36);
+      ctx.closePath();
+      ctx.fill();
+
+      // Stumps target top
+      ctx.fillStyle = '#fde047';
+      for (const sx of [128, 138, 148]) {
+        ctx.fillRect(sx - 2, FIELD_Y + 38, 4, 26);
+      }
+
+      // 3-step ball track points
+      const relPt: [number, number] = [148, FIELD_Y + FIELD_H - 42];
+      const pitchPt: [number, number] = [135, FIELD_Y + 150];
+      const isOut = input.drsDetail?.verdict === 'OUT';
+      const isUmp = input.drsDetail?.verdict === "UMPIRE'S CALL";
+      const impPt: [number, number] = isOut ? [137, FIELD_Y + 88] : isUmp ? [129, FIELD_Y + 88] : [114, FIELD_Y + 88];
+      const wktPt: [number, number] = isOut ? [138, FIELD_Y + 50] : isUmp ? [127, FIELD_Y + 50] : [102, FIELD_Y + 50];
+
+      // Draw growing trajectory
+      const prog = Math.min(1, t / 0.72);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(relPt[0], relPt[1]);
+      if (prog < 0.5) {
+        const u = prog * 2;
+        ctx.lineTo(lerp(relPt[0], pitchPt[0], u), lerp(relPt[1], pitchPt[1], u));
+      } else {
+        ctx.lineTo(pitchPt[0], pitchPt[1]);
+        const u = (prog - 0.5) * 2;
+        ctx.lineTo(lerp(pitchPt[0], impPt[0], u), lerp(pitchPt[1], impPt[1], u));
+      }
+      ctx.stroke();
+
+      if (t >= 0.48) {
+        // Predictive Hawk-Eye red/green cylinder
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = isOut ? '#ef4444' : isUmp ? '#f59e0b' : '#22c55e';
+        ctx.lineWidth = 5;
+        const projU = clamp((t - 0.48) / 0.28, 0, 1);
+        ctx.beginPath();
+        ctx.moveTo(impPt[0], impPt[1]);
+        ctx.lineTo(lerp(impPt[0], wktPt[0], projU), lerp(impPt[1], wktPt[1], projU));
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = isOut ? '#ef4444' : '#22c55e';
+        ctx.beginPath();
+        ctx.arc(impPt[0], impPt[1], 7, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Right TV review panel (UltraEdge + Verdict)
+      roundRect(ctx, 274, FIELD_Y + 14, 268, FIELD_H - 28, 10);
+      ctx.fillStyle = '#0f172a';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(148,163,184,0.45)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('ULTRAEDGE & HAWK-EYE TELEMETRY', 292, FIELD_Y + 34);
+
+      // Animated snicko wave
+      ctx.strokeStyle = '#34d399';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let x = 292; x <= 524; x += 6) {
+        const spike =
+          input.drsDetail?.ultraEdgeSpike && Math.abs(x - 408) < 12
+            ? Math.sin((x + f * 3) * 0.9) * 16
+            : Math.sin(x + f) * 2.5;
+        const wy = FIELD_Y + 68 + spike;
+        if (x === 292) ctx.moveTo(x, wy);
+        else ctx.lineTo(x, wy);
+      }
+      ctx.stroke();
+
+      const det = input.drsDetail || {
+        pitching: 'IN LINE',
+        impact: 'IN LINE',
+        wickets: 'HITTING',
+        verdict: 'OUT',
+        ultraEdgeSpike: false,
+      };
+      const rows: Array<[string, string, boolean]> = [
+        ['PITCHING', det.pitching, t >= 0.25],
+        ['IMPACT', det.impact, t >= 0.48],
+        ['WICKETS', det.wickets, t >= 0.70],
+      ];
+      rows.forEach(([lbl, val, show], idx) => {
+        const ry2 = FIELD_Y + 104 + idx * 34;
+        roundRect(ctx, 292, ry2, 232, 26, 6);
+        ctx.fillStyle = '#1e293b';
+        ctx.fill();
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.fillText(lbl, 304, ry2 + 13);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = show ? (val.includes('OUTSIDE') || val.includes('MISSING') ? '#22c55e' : '#fbbf24') : '#475569';
+        ctx.fillText(show ? val : 'TRACKING...', 512, ry2 + 13);
+        ctx.textAlign = 'left';
+      });
+
+      if (t >= 0.72) {
+        const verdictColor = det.verdict === 'OUT' ? '#dc2626' : det.verdict === "UMPIRE'S CALL" ? '#d97706' : '#16a34a';
+        roundRect(ctx, 292, FIELD_Y + 212, 232, 34, 8);
+        ctx.fillStyle = verdictColor;
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 16px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`DECISION: ${det.verdict}`, 408, FIELD_Y + 229);
+      }
+      ctx.restore();
+    } else if (input.kind === 'RAIN_DELAY') {
+      // Covers sliding over center pitch + storm rain streaks
+      const coverU = clamp(t * 1.4, 0, 1);
+      const coverW = 36;
+      const maxCoverH = pitchH + 14;
+      const curH = maxCoverH * coverU;
+      ctx.fillStyle = 'rgba(37, 99, 235, 0.85)';
+      ctx.fillRect(cx - coverW / 2, cy - maxCoverH / 2, coverW, curH);
+      ctx.strokeStyle = '#93c5fd';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(cx - coverW / 2, cy - maxCoverH / 2, coverW, curH);
+
+      // Rain streaks
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.55)';
+      ctx.lineWidth = 1.4;
+      for (let i = 0; i < 48; i++) {
+        const rx2 = (i * 53 + f * 17) % GIF_W;
+        const ry2 = FIELD_Y + ((i * 37 + f * 29) % FIELD_H);
+        ctx.beginPath();
+        ctx.moveTo(rx2, ry2);
+        ctx.lineTo(rx2 - 5, ry2 + 12);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
+      ctx.fillRect(0, FIELD_Y, GIF_W, FIELD_H);
+
+      roundRect(ctx, cx - 125, FIELD_Y + 18, 250, 32, 8);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+      ctx.fill();
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = 'bold 14px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('RAIN DELAY — DLS CHECK', cx, FIELD_Y + 34);
+    } else if (input.kind === 'FIELD_CHANGE') {
+      // Animated 2D transition showing each fielder smoothly walking to new preset coordinate
+      const easeU = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+      drawPlayerDot(ctx, cx, cy - pitchH * 0.56, input.bowlingColor || '#dc2626', '#f59e0b', 5.5, 'WK');
+      drawPlayerDot(ctx, cx - 6 * xSign, cy + pitchH * 0.48, input.bowlingColor || '#dc2626', '#ffffff', 5.5, 'BOWL');
+      drawPlayerDot(ctx, strikerPos[0], strikerPos[1], input.battingColor || '#2563eb', '#fbbf24', 6, 'BAT*');
+      drawPlayerDot(ctx, cx + 10 * xSign, cy + pitchH * 0.25, input.battingColor || '#2563eb', '#e2e8f0', 5);
+
+      for (let i = 0; i < effField.spots.length; i++) {
+        const spTo = effField.spots[i];
+        const spFrom = fromField.spots[i] || spTo;
+        const [x0, y0] = normToGroundPx(spFrom.nx * xSign, spFrom.ny, cx, cy, rx, ry);
+        const [x1, y1] = normToGroundPx(spTo.nx * xSign, spTo.ny, cx, cy, rx, ry);
+        const moved = Math.hypot(x1 - x0, y1 - y0) > 12;
+
+        if (moved) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
+          ctx.lineWidth = 1.8;
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.moveTo(x0, y0);
+          ctx.lineTo(x1, y1);
+          ctx.stroke();
+
+          ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+          ctx.setLineDash([]);
+          ctx.beginPath();
+          ctx.arc(x0, y0, 4.5, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        const curX = lerp(x0, x1, easeU);
+        const curY = lerp(y0, y1, easeU);
+        const lbl = t >= 0.45 ? spTo.label : spFrom.label;
+        drawPlayerDot(ctx, curX, curY, input.bowlingColor || '#dc2626', moved ? '#fbbf24' : '#ffffff', 6, lbl);
+      }
+    } else if (input.kind === 'LBW_APPEAL') {
+      // Bowler runs up (0..0.30), ball hits pad or keeper glove (0.30..0.58), tense HOWZAT appeal (0.58..1.0)
+      const bowlT = clamp(t / 0.30, 0, 1);
+      const bx = lerp(bowlerStart[0], bowlerRelease[0], bowlT);
+      const by = lerp(bowlerStart[1], bowlerRelease[1], bowlT);
+
+      effField.spots.forEach((sp) => {
+        const [fx0, fy0] = normToGroundPx(sp.nx * xSign, sp.ny, cx, cy, rx, ry);
+        drawPlayerDot(ctx, fx0, fy0, input.bowlingColor || '#dc2626', '#ffffff', 5.2);
+      });
+
+      drawPlayerDot(ctx, cx, cy - pitchH * 0.56, input.bowlingColor || '#dc2626', '#f59e0b', 5.8);
+      drawPlayerDot(ctx, cx + 10 * xSign, cy + pitchH * 0.25, input.battingColor || '#2563eb', '#e2e8f0', 5);
+      drawPlayerDot(ctx, bx, by, input.bowlingColor || '#dc2626', '#a855f7', 6);
+      drawPlayerDot(ctx, strikerPos[0], strikerPos[1], input.battingColor || '#2563eb', '#fbbf24', 6.5);
+
+      let ballX = bx;
+      let ballY = by;
+      if (t >= 0.30) {
+        const u = clamp((t - 0.30) / 0.28, 0, 1);
+        ballX = lerp(bowlerRelease[0], targetPt[0], u);
+        ballY = lerp(bowlerRelease[1], targetPt[1], u);
+
+        // Pitching & seam track line
+        ctx.save();
+        ctx.strokeStyle = '#a855f7';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(bowlerRelease[0], bowlerRelease[1]);
+        ctx.lineTo(ballX, ballY);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.save();
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#7c3aed';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(ballX, ballY, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      if (t >= 0.58) {
+        const pulse = (t - 0.58) / 0.42;
+        const burstR = lerp(8, 28, pulse);
+        ctx.save();
+        ctx.strokeStyle = '#a855f7';
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.arc(targetPt[0], targetPt[1], burstR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        const popX = clamp(targetPt[0] - 46, 8, GIF_W - 100);
+        const popY = clamp(targetPt[1] - 32, FIELD_Y + 8, FIELD_Y + FIELD_H - 26);
+        roundRect(ctx, popX, popY, 92, 22, 6);
+        ctx.fillStyle = '#7c3aed';
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(input.subKind === 'CAUGHT_BEHIND' ? 'EDGE?! APPEAL!' : 'HOWZAT?!', popX + 46, popY + 11);
+        ctx.restore();
+      }
+    } else {
+      // Standard match play: Bowler runs up (0..0.28), release -> bat (0.28..0.48), shot/wicket (0.48..1.0)
+      const bowlT = clamp(t / 0.28, 0, 1);
+      const bx = lerp(bowlerStart[0], bowlerRelease[0], bowlT);
+      const by = lerp(bowlerStart[1], bowlerRelease[1], bowlT);
+
+      // Draw fielders (using mirrored off/leg for LHB and highlighting active catcher on CAUGHT)
+      effField.spots.forEach((sp, idx) => {
+        const [fx0, fy0] = normToGroundPx(sp.nx * xSign, sp.ny, cx, cy, rx, ry);
+        let fx = fx0;
+        let fy = fy0;
+        const isCatcher = input.kind === 'WICKET' && input.subKind === 'CAUGHT' && idx === catchSpotIdx;
+        if (isCatcher && t > 0.52) {
+          const cu = clamp((t - 0.52) / 0.36, 0, 1);
+          fx = lerp(fx0, targetPt[0], cu * 0.45);
+          fy = lerp(fy0, targetPt[1], cu * 0.45);
+        } else if (input.kind === 'FOUR' && t > 0.55) {
+          const dist = Math.hypot(fx0 - targetPt[0], fy0 - targetPt[1]);
+          if (dist < 110) {
+            const cu = clamp((t - 0.55) / 0.4, 0, 1);
+            fx = lerp(fx0, targetPt[0], cu * 0.45);
+            fy = lerp(fy0, targetPt[1], cu * 0.45);
+          }
+        }
+        drawPlayerDot(
+          ctx,
+          fx,
+          fy,
+          input.bowlingColor || '#dc2626',
+          isCatcher ? '#fbbf24' : '#ffffff',
+          isCatcher ? 6.5 : 5.5,
+          isCatcher ? sp.label : undefined
+        );
+      });
+
+      // Keeper & non-striker & striker & bowler
+      drawPlayerDot(ctx, cx, cy - pitchH * 0.56, input.bowlingColor || '#dc2626', '#f59e0b', 5.5);
+      drawPlayerDot(ctx, cx + 10 * xSign, cy + pitchH * 0.25, input.battingColor || '#2563eb', '#e2e8f0', 5);
+      drawPlayerDot(ctx, bx, by, input.bowlingColor || '#dc2626', '#ffffff', 6);
+      drawPlayerDot(ctx, strikerPos[0], strikerPos[1], input.battingColor || '#2563eb', '#fbbf24', 6.5);
+
+      // Compute ball position
+      let ballX = bx;
+      let ballY = by;
+      let ballRadius = 4;
+
+      if (t >= 0.28 && t < 0.48) {
+        const u = (t - 0.28) / 0.2;
+        ballX = lerp(bowlerRelease[0], strikerPos[0], u);
+        ballY = lerp(bowlerRelease[1], strikerPos[1], u);
+      } else if (t >= 0.48) {
+        const u = (t - 0.48) / 0.52;
+        ballX = lerp(strikerPos[0], targetPt[0], u);
+        ballY = lerp(strikerPos[1], targetPt[1], u);
+        if (input.kind === 'SIX') {
+          ballRadius = 4 + Math.sin(u * Math.PI) * 3.8;
+        }
+
+        // Comet shot trail
+        ctx.save();
+        ctx.strokeStyle = input.kind === 'WICKET' ? '#ef4444' : input.kind === 'SIX' ? '#fbbf24' : '#38bdf8';
+        ctx.lineWidth = input.kind === 'SIX' ? 3 : 2;
+        ctx.setLineDash(input.kind === 'SIX' ? [] : [4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(strikerPos[0], strikerPos[1]);
+        ctx.lineTo(ballX, ballY);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Draw crisp cricket ball
+      ctx.save();
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(ballX, ballY, ballRadius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // Climax starburst / stumps shatter
+      if (t >= 0.78) {
+        const burstR = lerp(8, 22, (t - 0.78) / 0.22);
+        ctx.save();
+        ctx.strokeStyle = input.kind === 'WICKET' ? '#ef4444' : '#fbbf24';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(targetPt[0], targetPt[1], burstR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        const popLabel = input.kind === 'SIX' ? '6!' : input.kind === 'FOUR' ? '4!' : 'OUT!';
+        const popX = clamp(targetPt[0] - 24, 8, GIF_W - 56);
+        const popY = clamp(targetPt[1] - 32, FIELD_Y + 6, FIELD_Y + FIELD_H - 26);
+        roundRect(ctx, popX, popY, 48, 20, 5);
+        ctx.fillStyle = input.kind === 'WICKET' ? '#dc2626' : input.kind === 'SIX' ? '#d97706' : '#0284c7';
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(popLabel, popX + 24, popY + 10);
+        ctx.restore();
+      }
+    }
+
+    drawBottomGifTicker(ctx, input.tickerText);
+
+    const rgba = ctx.getImageData(0, 0, GIF_W, GIF_H).data;
+    const palette = quantize(rgba, 128);
+    const index = applyPalette(rgba, palette);
+    const delay = f === frameCount - 1 ? endDelayMs : frameDelayMs;
+    enc.writeFrame(index, GIF_W, GIF_H, { palette, delay });
+  }
+}
+
+export async function renderCricketEventGif(input: CricketGifEventInput): Promise<Buffer> {
+  const canvas = (sharedGifCanvas ??= createCanvas(GIF_W, GIF_H));
+  const ctx = canvas.getContext('2d');
+  const ground = getGroundLayer(GIF_W, FIELD_H);
+
+  const enc = GIFEncoder();
+  encodeCricketClipToEncoder(enc, ctx, ground, input, 18, 85, 850);
+  enc.finish();
+  return Buffer.from(enc.bytes());
+}
+
+/**
+ * Stitches all major highlights of an over (boundaries, sixes, wickets, LBW/edge appeals)
+ * sequentially into a single animated GIF reel with crisp transition slates between clips.
+ */
+export async function renderOverHighlightReelGif(clips: CricketGifEventInput[]): Promise<Buffer> {
+  if (clips.length <= 1) {
+    return renderCricketEventGif(clips[0]);
+  }
+
+  const canvas = (sharedGifCanvas ??= createCanvas(GIF_W, GIF_H));
+  const ctx = canvas.getContext('2d');
+  const ground = getGroundLayer(GIF_W, FIELD_H);
+
+  const enc = GIFEncoder();
+  const capped = clips.slice(0, 6);
+  const clipFrames = capped.length >= 4 ? 12 : 14;
+
+  for (let i = 0; i < capped.length; i++) {
+    if (i > 0) {
+      drawReelTransitionSlate(enc, ctx, capped[i], i, capped.length);
+    }
+    const isLastClip = i === capped.length - 1;
+    encodeCricketClipToEncoder(
+      enc,
+      ctx,
+      ground,
+      capped[i],
+      clipFrames,
+      80,
+      isLastClip ? 850 : 540
+    );
+  }
+
+  enc.finish();
+  return Buffer.from(enc.bytes());
+}

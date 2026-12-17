@@ -1,0 +1,823 @@
+import { AttachmentBuilder, EmbedBuilder } from 'discord.js';
+import { prisma } from '../database/prisma.js';
+import { AUCTION_SET_LABELS } from '../config/constants.js';
+import type { PitchType } from '../config/teams.js';
+import {
+  formatLakhs,
+  formatOversFromBalls,
+  parseCurrencyToLakhs,
+} from '../utils/formatters.js';
+import {
+  deferIfSlash,
+  getSourceGuildId,
+  getSourceUser,
+  isStaffOrAdmin,
+  replySource,
+  type CommandSource,
+} from '../utils/discordHelpers.js';
+import { getOrCreateActiveSeason } from '../services/seasonService.js';
+import {
+  buildAuctionPoolForSeason,
+  getAuctionSetSneakPeek,
+  placeAuctionBid,
+  settleActiveLot,
+  startNextQueuedLot,
+  togglePauseAuction,
+} from '../services/auctionService.js';
+import {
+  generatePlayoffsForSeason,
+  generateSeasonSchedule,
+  getSeasonLeaderboards,
+  getSeasonStandings,
+  runScheduledOrFriendlyMatch,
+} from '../services/tournamentService.js';
+import {
+  renderIplFixturesOrResultsCard,
+  renderIplTableCard,
+} from '../renderers/tableAndFixturesRenderer.js';
+import { renderCapsLeaderboardCard } from '../renderers/statsAndPlayerRenderer.js';
+import {
+  getActiveFantasyMatchday,
+  getFantasyLeaderboard,
+  getUserFantasyEntries,
+  pickFantasyFive,
+} from '../services/fantasyService.js';
+import {
+  computeMatchWinOdds,
+  getOrCreatePredictionWallet,
+  parseCoinStake,
+  placeMatchPrediction,
+} from '../services/predictionService.js';
+import type { InningsResult, TeamInput } from '../services/matchEngine.js';
+
+export async function cmdAuctionNext(src: CommandSource, playerQuery?: string, setFilter?: string): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId || !src.channelId) return;
+  const { config, season } = await getOrCreateActiveSeason(guildId);
+  if (!isStaffOrAdmin(src, config.staffRoleId)) {
+    await replySource(src, '❌ Only Admins / Auctioneers can advance auction lots.');
+    return;
+  }
+
+  await deferIfSlash(src, true);
+  const res = await startNextQueuedLot({
+    client: src.client,
+    seasonId: season.id,
+    guildId,
+    channelId: src.channelId,
+    specificPlayerQuery: playerQuery,
+    setFilter,
+  });
+  await replySource(src, { content: res.message, ephemeral: true });
+}
+
+export async function cmdAuctionStatus(src: CommandSource): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const { season, teams } = await getOrCreateActiveSeason(guildId);
+
+  const [state, activeLot, queuedCount, soldCount, unsoldCount, counts] = await Promise.all([
+    prisma.auctionState.findUnique({ where: { seasonId: season.id } }),
+    prisma.auctionLot.findFirst({
+      where: { seasonId: season.id, status: 'ACTIVE' },
+      include: { player: true, highestTeam: true },
+    }),
+    prisma.auctionLot.count({ where: { seasonId: season.id, status: 'QUEUED' } }),
+    prisma.auctionLot.count({ where: { seasonId: season.id, status: 'SOLD' } }),
+    prisma.auctionLot.count({ where: { seasonId: season.id, status: 'UNSOLD' } }),
+    prisma.teamRosterPlayer.groupBy({ by: ['teamId'], where: { seasonId: season.id }, _count: true }),
+  ]);
+
+  const countMap = new Map(counts.map((c) => [c.teamId, c._count]));
+  const purseLines = teams
+    .map((t) => {
+      const rem = t.totalPurseLakhs - t.spentLakhs;
+      const cnt = countMap.get(t.id) ?? 0;
+      const rtmPart = season.rtmEnabled ? ` | 🪪 RTM: **${t.rtmCardsLeft}**` : '';
+      return `${t.emoji} **${t.code}** — Purse: **${formatLakhs(rem)}** | Squad: **${cnt}/${season.maxSquadSize}**${rtmPart}`;
+    })
+    .join('\n');
+
+  const activeText = activeLot
+    ? `**${activeLot.player.name}** • Bid: **${formatLakhs(activeLot.currentBidLakhs || activeLot.basePriceLakhs)}** ${activeLot.highestTeam ? `(${activeLot.highestTeam.emoji} ${activeLot.highestTeam.code})` : '(Open)'}`
+    : '*No lot currently on the block*';
+
+  const embed = new EmbedBuilder()
+    .setColor('#F59E0B')
+    .setTitle(`🔨 Auction Status — ${season.name}`)
+    .addFields(
+      { name: 'State', value: `**${state?.status || 'IDLE'}** • Timer: **${state?.autoTimerSeconds || 25}s**`, inline: true },
+      { name: 'Pool Counts', value: `Queued: **${queuedCount}** • Sold: **${soldCount}** • Unsold: **${unsoldCount}**`, inline: true },
+      { name: 'Active Lot', value: activeText },
+      { name: '💰 Team Purses', value: purseLines }
+    );
+
+  await replySource(src, { embeds: [embed] });
+}
+
+export async function cmdAuctionPause(src: CommandSource): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const { config, season } = await getOrCreateActiveSeason(guildId);
+  if (!isStaffOrAdmin(src, config.staffRoleId)) {
+    await replySource(src, '❌ Only Admins / Auctioneers can pause or resume the auction.');
+    return;
+  }
+  const res = await togglePauseAuction(src.client, season.id);
+  await replySource(src, res.message);
+}
+
+export async function cmdAuctionSold(src: CommandSource): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const { config, season } = await getOrCreateActiveSeason(guildId);
+  if (!isStaffOrAdmin(src, config.staffRoleId)) {
+    await replySource(src, '❌ Only Admins / Auctioneers can force gavel sale.');
+    return;
+  }
+  const lot = await prisma.auctionLot.findFirst({ where: { seasonId: season.id, status: 'ACTIVE' } });
+  if (!lot) {
+    await replySource(src, '❌ No active auction lot.');
+    return;
+  }
+  const res = await settleActiveLot(src.client, season.id, lot.id, 'ADMIN_SOLD');
+  await replySource(src, { content: res.message, ephemeral: true });
+}
+
+export async function cmdAuctionUnsold(src: CommandSource): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const { config, season } = await getOrCreateActiveSeason(guildId);
+  if (!isStaffOrAdmin(src, config.staffRoleId)) {
+    await replySource(src, '❌ Only Admins / Auctioneers can pass lots or reopen unsold pool.');
+    return;
+  }
+  const activeLot = await prisma.auctionLot.findFirst({ where: { seasonId: season.id, status: 'ACTIVE' } });
+  if (activeLot) {
+    const res = await settleActiveLot(src.client, season.id, activeLot.id, 'ADMIN_UNSOLD');
+    await replySource(src, { content: res.message, ephemeral: true });
+    return;
+  }
+
+  const requeued = await buildAuctionPoolForSeason(season.id, true);
+  await replySource(
+    src,
+    requeued > 0
+      ? `♻️ Re-queued **${requeued} unsold players** for the Accelerated Unsold Round! Use \`/auction next\` to begin.`
+      : 'ℹ️ There are currently no unsold players to re-queue.'
+  );
+}
+
+export async function cmdAuctionTimer(src: CommandSource, seconds: number): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const { config, season } = await getOrCreateActiveSeason(guildId);
+  if (!isStaffOrAdmin(src, config.staffRoleId)) {
+    await replySource(src, '❌ Admin permission required.');
+    return;
+  }
+  const clamped = Math.max(10, Math.min(120, seconds));
+  await prisma.auctionState.upsert({
+    where: { seasonId: season.id },
+    update: { autoTimerSeconds: clamped },
+    create: { seasonId: season.id, guildId, autoTimerSeconds: clamped },
+  });
+  await replySource(src, `⏱️ Auction countdown timer set to **${clamped} seconds**.`);
+}
+
+export async function cmdBid(src: CommandSource, amountArg?: string, teamArg?: string): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const user = getSourceUser(src);
+  const { config, season } = await getOrCreateActiveSeason(guildId);
+  const admin = isStaffOrAdmin(src, config.staffRoleId);
+
+  let explicitAmountLakhs: number | undefined;
+  if (amountArg) {
+    const parsed = parseCurrencyToLakhs(amountArg);
+    if (!parsed) {
+      await replySource(src, `❌ Invalid bid amount \`${amountArg}\`. Examples: \`2cr\`, \`150l\`, \`4.5cr\`.`);
+      return;
+    }
+    explicitAmountLakhs = parsed;
+  }
+
+  const roleIds =
+    src.member && 'roles' in src.member && src.member.roles && 'cache' in src.member.roles
+      ? Array.from(src.member.roles.cache.keys())
+      : [];
+
+  const res = await placeAuctionBid({
+    client: src.client,
+    seasonId: season.id,
+    userId: user.id,
+    isAdmin: admin,
+    memberRoleIds: roleIds,
+    teamOverride: teamArg,
+    explicitAmountLakhs,
+  });
+  await replySource(src, { content: res.message, ephemeral: !res.success });
+}
+
+export async function cmdScheduleGenerate(src: CommandSource, format: 'SINGLE' | 'DOUBLE' = 'SINGLE'): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const { config, season } = await getOrCreateActiveSeason(guildId);
+  if (!isStaffOrAdmin(src, config.staffRoleId)) {
+    await replySource(src, '❌ Only Admins can generate the league schedule.');
+    return;
+  }
+  const res = await generateSeasonSchedule(season.id, guildId, format);
+  await replySource(src, res.message);
+}
+
+export async function cmdScheduleList(src: CommandSource, mode: 'FIXTURES' | 'RESULTS' = 'FIXTURES'): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  await deferIfSlash(src, false);
+  const { season } = await getOrCreateActiveSeason(guildId);
+
+  const [upcoming, completed] = await Promise.all([
+    prisma.matchFixture.findMany({
+      where: { seasonId: season.id, status: 'SCHEDULED' },
+      include: { homeTeam: true, awayTeam: true },
+      orderBy: { matchNumber: 'asc' },
+      take: 10,
+    }),
+    prisma.matchFixture.findMany({
+      where: { seasonId: season.id, status: 'COMPLETED' },
+      include: { homeTeam: true, awayTeam: true },
+      orderBy: { matchNumber: 'desc' },
+      take: 10,
+    }),
+  ]);
+
+  const targetList = mode === 'RESULTS' ? completed : upcoming;
+  const png =
+    targetList.length > 0
+      ? await renderIplFixturesOrResultsCard(
+          season.name,
+          mode === 'RESULTS' ? 'OFFICIAL MATCH RESULTS' : 'UPCOMING IPL FIXTURES',
+          mode,
+          targetList.map((f) => ({
+            matchNumber: f.matchNumber,
+            stage: f.stage,
+            status: f.status,
+            homeCode: f.homeTeam.code,
+            homeName: f.homeTeam.name,
+            homeLogoUrl: f.homeTeam.logoUrl,
+            homeRuns: f.homeRuns,
+            homeWickets: f.homeWickets,
+            awayCode: f.awayTeam.code,
+            awayName: f.awayTeam.name,
+            awayLogoUrl: f.awayTeam.logoUrl,
+            awayRuns: f.awayRuns,
+            awayWickets: f.awayWickets,
+            venue: f.venue,
+            winMargin: f.winMargin,
+          }))
+        ).catch(() => null)
+      : null;
+
+  const upText =
+    upcoming.length > 0
+      ? upcoming
+          .slice(0, 8)
+          .map(
+            (f) =>
+              `**#${f.matchNumber}** [${f.stage}] ${f.homeTeam.emoji} **${f.homeTeam.code}** vs ${f.awayTeam.emoji} **${f.awayTeam.code}** — *${f.venue}*`
+          )
+          .join('\n')
+      : '*No upcoming fixtures scheduled.*';
+
+  const doneText =
+    completed.length > 0
+      ? completed
+          .slice(0, 6)
+          .map(
+            (f) =>
+              `**#${f.matchNumber}** ${f.homeTeam.code} ${f.homeRuns}/${f.homeWickets} vs ${f.awayTeam.code} ${f.awayRuns}/${f.awayWickets} — *${f.winMargin}*`
+          )
+          .join('\n')
+      : '*No matches completed yet.*';
+
+  const embed = new EmbedBuilder()
+    .setColor('#38BDF8')
+    .setTitle(`📅 IPL ${mode === 'RESULTS' ? 'Results' : 'Schedule'} — ${season.name}`)
+    .addFields(
+      { name: '⏭️ Upcoming Fixtures', value: upText },
+      { name: '✅ Recent Results', value: doneText }
+    );
+
+  if (png) {
+    const att = new AttachmentBuilder(png, { name: `ipl_${mode.toLowerCase()}.png` });
+    embed.setImage(`attachment://ipl_${mode.toLowerCase()}.png`);
+    await replySource(src, { embeds: [embed], files: [att] });
+  } else {
+    await replySource(src, { embeds: [embed] });
+  }
+}
+
+export async function cmdSchedulePlayoffs(src: CommandSource): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const { config, season } = await getOrCreateActiveSeason(guildId);
+  if (!isStaffOrAdmin(src, config.staffRoleId)) {
+    await replySource(src, '❌ Admin permission required.');
+    return;
+  }
+  const res = await generatePlayoffsForSeason(season.id, guildId);
+  await replySource(src, res.message);
+}
+
+export async function cmdMatchSim(
+  src: CommandSource,
+  opts: { mode?: 'FAST' | 'LIVE'; matchNumber?: number }
+): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const { config, season } = await getOrCreateActiveSeason(guildId);
+  if (!isStaffOrAdmin(src, config.staffRoleId)) {
+    await replySource(src, '❌ Only Admins / Match Moderators can simulate official league matches. Managers can test anytime with `/match friendly`!');
+    return;
+  }
+
+  await deferIfSlash(src, false);
+
+  let fixtureId: string | undefined;
+  if (opts.matchNumber) {
+    const f = await prisma.matchFixture.findUnique({
+      where: { seasonId_matchNumber: { seasonId: season.id, matchNumber: opts.matchNumber } },
+    });
+    if (!f) {
+      await replySource(src, `❌ Match #${opts.matchNumber} not found in this season.`);
+      return;
+    }
+    fixtureId = f.id;
+  }
+
+  const liveMode = opts.mode !== 'FAST';
+  const res = await runScheduledOrFriendlyMatch({
+    client: src.client,
+    seasonId: season.id,
+    fixtureId,
+    liveMode,
+    channelId: src.channelId || undefined,
+  });
+
+  if (!res.success || !res.embed) {
+    await replySource(src, res.message);
+    return;
+  }
+  if (liveMode) {
+    await replySource(src, '✅ Live over-by-over match broadcast finished!');
+  } else {
+    await replySource(src, { embeds: [res.embed] });
+  }
+}
+
+export async function cmdMatchFriendly(
+  src: CommandSource,
+  opts: { home: string; away: string; pitch?: PitchType; mode?: 'FAST' | 'LIVE' }
+): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  await deferIfSlash(src, false);
+
+  const { season } = await getOrCreateActiveSeason(guildId);
+  const liveMode = opts.mode !== 'FAST';
+  const res = await runScheduledOrFriendlyMatch({
+    client: src.client,
+    seasonId: season.id,
+    homeCode: opts.home,
+    awayCode: opts.away,
+    pitchOverride: opts.pitch,
+    liveMode,
+    channelId: src.channelId || undefined,
+  });
+
+  if (!res.success || !res.embed) {
+    await replySource(src, res.message);
+    return;
+  }
+  if (liveMode) {
+    await replySource(src, '✅ Live over-by-over exhibition broadcast finished!');
+  } else {
+    await replySource(src, { embeds: [res.embed] });
+  }
+}
+
+export async function cmdMatchScorecard(src: CommandSource, matchNumber: number): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const { season } = await getOrCreateActiveSeason(guildId);
+
+  const fixture = await prisma.matchFixture.findUnique({
+    where: { seasonId_matchNumber: { seasonId: season.id, matchNumber } },
+    include: { homeTeam: true, awayTeam: true },
+  });
+  if (!fixture || fixture.status !== 'COMPLETED' || !fixture.scorecardJson) {
+    await replySource(src, `❌ Completed scorecard for Match #${matchNumber} not found.`);
+    return;
+  }
+
+  const parsed = JSON.parse(fixture.scorecardJson) as {
+    innings1: InningsResult;
+    innings2: InningsResult;
+    superOverNote?: string | null;
+  };
+
+  const formatInn = (inn: InningsResult) => {
+    const batLines = inn.battingCard
+      .map(
+        (b) =>
+          `${b.name.padEnd(18).slice(0, 18)} ${String(b.runs).padStart(3)}(${String(b.balls).padStart(2)}) ${b.out ? '' : '*'}`
+      )
+      .join('\n');
+    const bowlLines = inn.bowlingCard
+      .map(
+        (bw) =>
+          `${bw.name.padEnd(18).slice(0, 18)} ${formatOversFromBalls(bw.balls).padStart(4)}-${bw.maidens}-${String(bw.runsConceded).padStart(3)}-${bw.wickets}`
+      )
+      .join('\n');
+    return `\`\`\`\n${batLines}\n---\n${bowlLines}\n\`\`\``;
+  };
+
+  const embed = new EmbedBuilder()
+    .setColor('#22C55E')
+    .setTitle(`📊 Scorecard #${fixture.matchNumber} | ${fixture.homeTeam.code} vs ${fixture.awayTeam.code}`)
+    .setDescription(`🏆 **${fixture.winMargin}**${parsed.superOverNote ? `\n${parsed.superOverNote}` : ''}`)
+    .addFields(
+      {
+        name: `${parsed.innings1.battingTeamCode}: ${parsed.innings1.runs}/${parsed.innings1.wickets} (${parsed.innings1.oversDisplay})`,
+        value: formatInn(parsed.innings1).slice(0, 1020),
+      },
+      {
+        name: `${parsed.innings2.battingTeamCode}: ${parsed.innings2.runs}/${parsed.innings2.wickets} (${parsed.innings2.oversDisplay})`,
+        value: formatInn(parsed.innings2).slice(0, 1020),
+      }
+    );
+
+  await replySource(src, { embeds: [embed] });
+}
+
+export async function cmdStandings(src: CommandSource): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  await deferIfSlash(src, false);
+
+  const { season } = await getOrCreateActiveSeason(guildId);
+  const rows = await getSeasonStandings(season.id);
+
+  const png = await renderIplTableCard(season.name, rows).catch(() => null);
+
+  const tableLines = rows.map((r, i) => {
+    const pos = String(i + 1).padStart(2, ' ');
+    const q = i < 4 ? '🟢' : '⚪';
+    return `${q} \`${pos}\` ${r.emoji} **${r.code.padEnd(4)}** | P:${r.played} W:${r.won} L:${r.lost} | **${r.points} pts** | NRR: \`${r.nrrLabel}\` | ${r.formLabel}`;
+  });
+
+  const embed = new EmbedBuilder()
+    .setColor('#F59E0B')
+    .setTitle(`🏆 IPL Points Table — ${season.name}`)
+    .setDescription(tableLines.join('\n'))
+    .setFooter({ text: '🟢 Top 4 qualify for IPL Playoffs (Qualifier 1 & Eliminator)' });
+
+  if (png) {
+    const att = new AttachmentBuilder(png, { name: 'ipl_standings.png' });
+    embed.setImage('attachment://ipl_standings.png');
+    await replySource(src, { embeds: [embed], files: [att] });
+  } else {
+    await replySource(src, { embeds: [embed] });
+  }
+}
+
+export async function cmdCaps(
+  src: CommandSource,
+  category: 'ORANGE' | 'PURPLE' | 'MVP' | 'SIXES' = 'ORANGE'
+): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  await deferIfSlash(src, false);
+
+  const { season } = await getOrCreateActiveSeason(guildId);
+  const { orangeCap, purpleCap, mvpRace, mostSixes } = await getSeasonLeaderboards(season.id);
+
+  const orangeText =
+    orangeCap.length > 0
+      ? orangeCap
+          .slice(0, 5)
+          .map((s, i) => {
+            const sr = s.ballsFaced > 0 ? ((s.runs / s.ballsFaced) * 100).toFixed(1) : '0.0';
+            return `${i + 1}. **${s.player.name}** (${s.team.code}) — **${s.runs}** runs (SR ${sr})`;
+          })
+          .join('\n')
+      : '*No runs recorded yet.*';
+
+  const purpleText =
+    purpleCap.length > 0
+      ? purpleCap
+          .slice(0, 5)
+          .map((s, i) => {
+            const econ = s.ballsBowled > 0 ? (s.runsConceded / (s.ballsBowled / 6)).toFixed(2) : '0.00';
+            return `${i + 1}. **${s.player.name}** (${s.team.code}) — **${s.wickets}** wkts (Econ ${econ})`;
+          })
+          .join('\n')
+      : '*No wickets recorded yet.*';
+
+  const mvpText =
+    mvpRace.length > 0
+      ? mvpRace
+          .slice(0, 5)
+          .map((s, i) => `${i + 1}. **${s.player.name}** (${s.team.code}) — **${Math.round(s.mvpPoints)} pts**`)
+          .join('\n')
+      : '*No MVP points yet.*';
+
+  const sixText =
+    mostSixes.length > 0
+      ? mostSixes
+          .slice(0, 5)
+          .map((s, i) => `${i + 1}. **${s.player.name}** (${s.team.code}) — **${s.sixes}** sixes`)
+          .join('\n')
+      : '*No sixes hit yet.*';
+
+  const cardSpec =
+    category === 'PURPLE'
+      ? {
+          title: 'PURPLE CAP RACE',
+          badge: 'WICKETS',
+          rows: purpleCap.map((s, i) => ({
+            rank: i + 1,
+            playerName: s.player.name,
+            teamCode: s.team.code,
+            valueLabel: `${s.wickets} WKTS`,
+          })),
+        }
+      : category === 'MVP'
+      ? {
+          title: 'IPL MVP STANDINGS',
+          badge: 'MVP PTS',
+          rows: mvpRace.map((s, i) => ({
+            rank: i + 1,
+            playerName: s.player.name,
+            teamCode: s.team.code,
+            valueLabel: `${Math.round(s.mvpPoints)} PTS`,
+          })),
+        }
+      : category === 'SIXES'
+      ? {
+          title: 'MAXIMUM SIXES LEADERBOARD',
+          badge: 'SIXES',
+          rows: mostSixes.map((s, i) => ({
+            rank: i + 1,
+            playerName: s.player.name,
+            teamCode: s.team.code,
+            valueLabel: `${s.sixes} SIXES`,
+          })),
+        }
+      : {
+          title: 'ORANGE CAP RACE',
+          badge: 'RUNS',
+          rows: orangeCap.map((s, i) => ({
+            rank: i + 1,
+            playerName: s.player.name,
+            teamCode: s.team.code,
+            valueLabel: `${s.runs} RUNS`,
+          })),
+        };
+
+  const png =
+    cardSpec.rows.length > 0
+      ? await renderCapsLeaderboardCard(season.name, cardSpec.title, cardSpec.badge, cardSpec.rows).catch(() => null)
+      : null;
+
+  const embed = new EmbedBuilder()
+    .setColor('#EA580C')
+    .setTitle(`🧢 Season Leaders & Caps — ${season.name}`)
+    .addFields(
+      { name: '🧡 Orange Cap (Runs)', value: orangeText, inline: true },
+      { name: '💜 Purple Cap (Wickets)', value: purpleText, inline: true },
+      { name: '⭐ MVP Race', value: mvpText, inline: true },
+      { name: '💥 Most Sixes', value: sixText, inline: true }
+    );
+
+  if (png) {
+    const att = new AttachmentBuilder(png, { name: `caps_${category.toLowerCase()}.png` });
+    embed.setImage(`attachment://caps_${category.toLowerCase()}.png`);
+    await replySource(src, { embeds: [embed], files: [att] });
+  } else {
+    await replySource(src, { embeds: [embed] });
+  }
+}
+
+export async function cmdAuctionSneakPeek(src: CommandSource, setFilter?: string): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const { season } = await getOrCreateActiveSeason(guildId);
+  const { totalRemaining, preview } = await getAuctionSetSneakPeek(season.id, setFilter);
+
+  if (preview.length === 0) {
+    await replySource(src, 'ℹ️ No queued players remain in that auction set.');
+    return;
+  }
+
+  const lines = preview.map(
+    (l) =>
+      `• **${l.player.name}** (${l.player.isOverseas ? '✈️' : '🇮🇳'} ${l.player.retentionCategory}) — OVR **${l.player.overallRating}** • Base **${formatLakhs(l.basePriceLakhs)}**`
+  );
+
+  const embed = new EmbedBuilder()
+    .setColor('#9B59B6')
+    .setTitle(`👀 Auction Sneak Peek (${setFilter ? AUCTION_SET_LABELS[setFilter] || setFilter : 'All Queued Sets'})`)
+    .setDescription(
+      `**${totalRemaining} players** waiting in queue. Random sample coming up:\n\n${lines.join('\n')}`
+    );
+
+  await replySource(src, { embeds: [embed] });
+}
+
+export async function cmdFantasyPick(src: CommandSource, playersCsv: string): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const user = getSourceUser(src);
+  const { season } = await getOrCreateActiveSeason(guildId);
+  const list = playersCsv.split(',').map((s) => s.trim()).filter(Boolean);
+  const res = await pickFantasyFive({
+    seasonId: season.id,
+    guildId,
+    userId: user.id,
+    playerQueries: list,
+  });
+  await replySource(src, res.message);
+}
+
+export async function cmdFantasyMy(src: CommandSource): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const user = getSourceUser(src);
+  const { season } = await getOrCreateActiveSeason(guildId);
+  const [activeMd, entries] = await Promise.all([
+    getActiveFantasyMatchday(season.id),
+    getUserFantasyEntries(season.id, user.id),
+  ]);
+
+  if (entries.length === 0) {
+    await replySource(
+      src,
+      `ℹ️ You haven't picked a **Fantasy 5** yet for **Matchday ${activeMd}**!\nUse \`/fantasy pick players:Virat Kohli, Jasprit Bumrah, Rashid Khan, Hardik Pandya, Rinku Singh\` (first 3 Starters with #1 as 2x Captain, last 2 Bench at 50%).`
+    );
+    return;
+  }
+
+  const playerIds = new Set<string>();
+  for (const e of entries) {
+    try {
+      JSON.parse(e.startersJson).forEach((id: string) => playerIds.add(id));
+      JSON.parse(e.benchJson).forEach((id: string) => playerIds.add(id));
+    } catch {}
+  }
+  const players = await prisma.cricketPlayer.findMany({ where: { id: { in: Array.from(playerIds) } } });
+  const nameMap = new Map(players.map((p) => [p.id, p.name]));
+
+  let grandTotal = 0;
+  const fields = entries.map((e) => {
+    grandTotal += e.totalPoints;
+    const starters = (JSON.parse(e.startersJson) as string[]).map((id) =>
+      id === e.captainPlayerId ? `**${nameMap.get(id) || id} (C 2x)**` : nameMap.get(id) || id
+    );
+    const bench = (JSON.parse(e.benchJson) as string[]).map((id) => nameMap.get(id) || id);
+    return {
+      name: `Matchday ${e.matchday} — ${e.totalPoints.toFixed(1)} pts`,
+      value: `⚔️ ${starters.join(', ')}\n🪑 ${bench.join(', ')}`,
+    };
+  });
+
+  const embed = new EmbedBuilder()
+    .setColor('#22C55E')
+    .setTitle(`🌟 Fantasy 5 Profile — ${user.username}`)
+    .setDescription(`**Combined Season Score:** **${grandTotal.toFixed(1)} pts** • Active Matchday: **${activeMd}**`)
+    .addFields(fields.slice(-5));
+
+  await replySource(src, { embeds: [embed] });
+}
+
+export async function cmdFantasyLb(src: CommandSource): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const { season } = await getOrCreateActiveSeason(guildId);
+  const rows = await getFantasyLeaderboard(season.id);
+  if (rows.length === 0) {
+    await replySource(src, 'ℹ️ No Fantasy 5 squads entered yet this season.');
+    return;
+  }
+
+  const lines = rows.map(
+    (r, i) => `${i + 1}. <@${r.userId}> — **${r.totalPoints.toFixed(1)} pts** (${r.matchdays} MD)`
+  );
+  const embed = new EmbedBuilder()
+    .setColor('#F59E0B')
+    .setTitle(`🌟 IPL Fantasy 5 Standings — ${season.name}`)
+    .setDescription(lines.join('\n'));
+  await replySource(src, { embeds: [embed] });
+}
+
+export async function cmdOdds(src: CommandSource, matchNumber?: number): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const { season } = await getOrCreateActiveSeason(guildId);
+
+  const fixtures = await prisma.matchFixture.findMany({
+    where: {
+      seasonId: season.id,
+      status: 'SCHEDULED',
+      ...(matchNumber ? { matchNumber } : {}),
+    },
+    include: {
+      homeTeam: { include: { roster: { include: { player: true } } } },
+      awayTeam: { include: { roster: { include: { player: true } } } },
+    },
+    orderBy: { matchNumber: 'asc' },
+    take: 5,
+  });
+
+  if (fixtures.length === 0) {
+    await replySource(src, 'ℹ️ No upcoming scheduled matches found for odds.');
+    return;
+  }
+
+  const lines = fixtures.map((f) => {
+    const o = computeMatchWinOdds(f.homeTeam as TeamInput, f.awayTeam as TeamInput);
+    return (
+      `**Match #${f.matchNumber}:** ${f.homeTeam.emoji} **${f.homeTeam.code}** (\`${o.homeOdds}x\` • ${o.homeWinPct}%) vs ` +
+      `${f.awayTeam.emoji} **${f.awayTeam.code}** (\`${o.awayOdds}x\` • ${o.awayWinPct}%) • MVP \`${o.mvpOdds}x\``
+    );
+  });
+
+  const embed = new EmbedBuilder()
+    .setColor('#38BDF8')
+    .setTitle(`📊 Pre-Match Odds & Win Probabilities — ${season.name}`)
+    .setDescription(lines.join('\n'))
+    .setFooter({ text: 'Predict with /predict <match#> <team|player> <coins> (or -bet)' });
+
+  await replySource(src, { embeds: [embed] });
+}
+
+export async function cmdPredictPlace(
+  src: CommandSource,
+  matchNumber: number,
+  pickInput: string,
+  stakeRaw: string
+): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const user = getSourceUser(src);
+  const stake = parseCoinStake(stakeRaw);
+  if (!stake) {
+    await replySource(src, `❌ Invalid coin stake \`${stakeRaw}\`. Examples: \`5k\`, \`25k\`, \`10000\`.`);
+    return;
+  }
+  const { season } = await getOrCreateActiveSeason(guildId);
+  const res = await placeMatchPrediction({
+    seasonId: season.id,
+    guildId,
+    userId: user.id,
+    matchNumber,
+    pickInput,
+    stakeCoins: stake,
+  });
+  await replySource(src, res.message);
+}
+
+export async function cmdPredictWallet(src: CommandSource): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const user = getSourceUser(src);
+  const wallet = await getOrCreatePredictionWallet(guildId, user.id);
+  const recent = await prisma.matchPrediction.findMany({
+    where: { guildId, userId: user.id },
+    orderBy: { createdAt: 'desc' },
+    take: 6,
+  });
+
+  const slips =
+    recent.length > 0
+      ? recent
+          .map(
+            (p) =>
+              `• **${p.pickLabel}** — ${Number(p.stake).toLocaleString()} @ \`${p.odds}x\` → **${p.status}**` +
+              (p.status === 'WON' ? ` (+${Number(p.payout).toLocaleString()})` : '')
+          )
+          .join('\n')
+      : '*No predictions placed yet.*';
+
+  const embed = new EmbedBuilder()
+    .setColor('#22C55E')
+    .setTitle(`🪙 Prediction Wallet — ${user.username}`)
+    .setDescription(
+      `• **Balance:** **${wallet.balance.toLocaleString()}** coins\n` +
+        `• **Lifetime Won:** ${wallet.totalWon.toLocaleString()} | **Lost:** ${wallet.totalLost.toLocaleString()}\n\n` +
+        `**Recent Slips:**\n${slips}`
+    );
+
+  await replySource(src, { embeds: [embed] });
+}

@@ -1,0 +1,402 @@
+import { prisma } from '../database/prisma.js';
+import { MAX_XI_OVERSEAS } from '../config/constants.js';
+import { resolveTeamCode } from '../config/teams.js';
+import { findPlayerByQuery } from './playerService.js';
+import { resolveUserTeam } from './registrationService.js';
+import type { CricketPlayer, FranchiseTeam, TeamRosterPlayer } from '../../generated/prisma/client/client.js';
+import type { FieldPresetKey, BowlingLinePlan } from '../config/fieldPresets.js';
+
+export type PhaseBattingAggression = 'ANCHOR' | 'BALANCED' | 'AGGRESSIVE' | 'ULTRA_AGGRESSIVE';
+export type PhaseBowlingPlan = 'CONTAIN' | 'BALANCED' | 'WICKET_HUNT' | 'SPIN_CHOKE' | 'YORKER_DEATH';
+export type ImpactSubMode = 'AUTO' | 'BAT_DEEP' | 'EXTRA_BOWLER';
+
+export interface TeamTacticsConfig {
+  powerplayBat: PhaseBattingAggression;
+  middleBat: PhaseBattingAggression;
+  deathBat: PhaseBattingAggression;
+  powerplayBowl: PhaseBowlingPlan;
+  middleBowl: PhaseBowlingPlan;
+  deathBowl: PhaseBowlingPlan;
+  fieldSetting: FieldPresetKey;
+  bowlingLine: BowlingLinePlan;
+  impactSubMode: ImpactSubMode;
+}
+
+export const DEFAULT_TACTICS: TeamTacticsConfig = {
+  powerplayBat: 'AGGRESSIVE',
+  middleBat: 'BALANCED',
+  deathBat: 'ULTRA_AGGRESSIVE',
+  powerplayBowl: 'WICKET_HUNT',
+  middleBowl: 'BALANCED',
+  deathBowl: 'YORKER_DEATH',
+  fieldSetting: 'STANDARD',
+  bowlingLine: 'MIXED_CHANNEL',
+  impactSubMode: 'AUTO',
+};
+
+export function parseTeamTactics(rawJson: string | null | undefined): TeamTacticsConfig {
+  try {
+    const parsed = rawJson ? JSON.parse(rawJson) : {};
+    return {
+      powerplayBat: parsed.powerplayBat || DEFAULT_TACTICS.powerplayBat,
+      middleBat: parsed.middleBat || DEFAULT_TACTICS.middleBat,
+      deathBat: parsed.deathBat || DEFAULT_TACTICS.deathBat,
+      powerplayBowl: parsed.powerplayBowl || DEFAULT_TACTICS.powerplayBowl,
+      middleBowl: parsed.middleBowl || DEFAULT_TACTICS.middleBowl,
+      deathBowl: parsed.deathBowl || DEFAULT_TACTICS.deathBowl,
+      fieldSetting: parsed.fieldSetting || DEFAULT_TACTICS.fieldSetting,
+      bowlingLine: parsed.bowlingLine || DEFAULT_TACTICS.bowlingLine,
+      impactSubMode: parsed.impactSubMode || DEFAULT_TACTICS.impactSubMode,
+    };
+  } catch {
+    return { ...DEFAULT_TACTICS };
+  }
+}
+
+export function parseJsonIdList(raw: string | null | undefined): string[] {
+  try {
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export type RosterWithPlayer = TeamRosterPlayer & { player: CricketPlayer };
+
+function battingOrderScore(p: CricketPlayer): number {
+  const orderBase: Record<string, number> = {
+    OPENER: 100,
+    TOP_ORDER: 85,
+    MIDDLE_ORDER: 65,
+    FINISHER: 45,
+    LOWER_ORDER: 15,
+  };
+  return (orderBase[p.battingOrderHint] ?? 50) * 10 + p.battingOvr;
+}
+
+export function buildAutoPlayingXi(roster: RosterWithPlayer[]): {
+  xi: CricketPlayer[];
+  impactSubs: CricketPlayer[];
+  captainId: string | null;
+  viceCaptainId: string | null;
+  wicketkeeperId: string | null;
+} {
+  const players = roster.map((r) => r.player);
+  const picked = new Set<string>();
+  const xi: CricketPlayer[] = [];
+  let overseasCount = 0;
+
+  const canPick = (p: CricketPlayer): boolean => {
+    if (picked.has(p.id)) return false;
+    if (p.isOverseas && overseasCount >= MAX_XI_OVERSEAS) return false;
+    return true;
+  };
+
+  const addPick = (p: CricketPlayer) => {
+    picked.add(p.id);
+    if (p.isOverseas) overseasCount++;
+    xi.push(p);
+  };
+
+  // 1. Pick best Wicketkeeper
+  const wks = players
+    .filter((p) => p.primaryRole === 'WICKETKEEPER' || p.keepingOvr >= 72)
+    .sort((a, b) => b.overallRating + b.keepingOvr * 0.25 - (a.overallRating + a.keepingOvr * 0.25));
+  for (const wk of wks) {
+    if (canPick(wk)) {
+      addPick(wk);
+      break;
+    }
+  }
+
+  // 2. Ensure at least 2 openers / top-order batters
+  const topBatters = players
+    .filter((p) => p.battingOrderHint === 'OPENER' || p.battingOrderHint === 'TOP_ORDER')
+    .sort((a, b) => b.battingOvr - a.battingOvr);
+  for (const bat of topBatters) {
+    if (xi.filter((x) => x.battingOrderHint === 'OPENER' || x.battingOrderHint === 'TOP_ORDER').length >= 3) break;
+    if (canPick(bat)) addPick(bat);
+  }
+
+  // 3. Ensure at least 2 fast bowlers and 1 spinner (or all-rounders who bowl)
+  const fastBowlers = players
+    .filter((p) => p.bowlingCategory === 'FAST')
+    .sort((a, b) => b.bowlingOvr + (b.primaryRole === 'BOWLER' ? 8 : 0) - (a.bowlingOvr + (a.primaryRole === 'BOWLER' ? 8 : 0)));
+  for (const fb of fastBowlers) {
+    if (xi.filter((x) => x.bowlingCategory === 'FAST').length >= 3) break;
+    if (canPick(fb)) addPick(fb);
+  }
+
+  const spinners = players
+    .filter((p) => p.bowlingCategory === 'SPIN')
+    .sort((a, b) => b.bowlingOvr + (b.primaryRole === 'BOWLER' ? 8 : 0) - (a.bowlingOvr + (a.primaryRole === 'BOWLER' ? 8 : 0)));
+  for (const sp of spinners) {
+    if (xi.filter((x) => x.bowlingCategory === 'SPIN').length >= 2) break;
+    if (canPick(sp)) addPick(sp);
+  }
+
+  // 4. Fill remaining spots up to 11 by highest OVR while respecting max 4 overseas
+  const remainingByOvr = [...players].sort((a, b) => b.overallRating - a.overallRating);
+  for (const p of remainingByOvr) {
+    if (xi.length >= 11) break;
+    if (canPick(p)) addPick(p);
+  }
+
+  // Fallback if squad has too many overseas players to fit 11 with <= 4 overseas
+  if (xi.length < Math.min(11, players.length)) {
+    for (const p of remainingByOvr) {
+      if (xi.length >= Math.min(11, players.length)) break;
+      if (!picked.has(p.id)) {
+        picked.add(p.id);
+        xi.push(p);
+      }
+    }
+  }
+
+  // Sort batting order cleanly from openers -> finishers -> lower order
+  xi.sort((a, b) => battingOrderScore(b) - battingOrderScore(a));
+
+  const impactSubs = players
+    .filter((p) => !picked.has(p.id))
+    .sort((a, b) => b.overallRating - a.overallRating)
+    .slice(0, 5);
+
+  const byLeadership = [...xi].sort((a, b) => b.temperament + b.overallRating * 0.6 - (a.temperament + a.overallRating * 0.6));
+  const wkPicked =
+    xi.find((p) => p.primaryRole === 'WICKETKEEPER') ||
+    [...xi].sort((a, b) => b.keepingOvr - a.keepingOvr)[0] ||
+    null;
+
+  return {
+    xi,
+    impactSubs,
+    captainId: byLeadership[0]?.id ?? null,
+    viceCaptainId: byLeadership[1]?.id ?? null,
+    wicketkeeperId: wkPicked?.id ?? null,
+  };
+}
+
+export async function getTeamWithSquad(seasonId: string, teamCode: string) {
+  return await prisma.franchiseTeam.findUnique({
+    where: { seasonId_code: { seasonId, code: teamCode } },
+    include: {
+      roster: {
+        include: { player: true },
+        orderBy: [{ priceLakhs: 'desc' }, { createdAt: 'asc' }],
+      },
+    },
+  });
+}
+
+export async function resolveAuthorizedTeam(
+  seasonId: string,
+  userId: string,
+  isAdmin: boolean,
+  teamOverride?: string,
+  memberRoleIds: string[] = []
+): Promise<{ team: (FranchiseTeam & { roster: RosterWithPlayer[] }) | null; error?: string }> {
+  if (teamOverride) {
+    const code = resolveTeamCode(teamOverride);
+    if (!code) return { team: null, error: `❌ Unknown IPL team \`${teamOverride}\`.` };
+    const t = await getTeamWithSquad(seasonId, code);
+    if (!t) return { team: null, error: `❌ Team **${code}** not found.` };
+    const hasTeamRole = Boolean(t.roleId && memberRoleIds.includes(t.roleId));
+    if (!isAdmin && t.managerId !== userId && t.assistantId !== userId && !hasTeamRole) {
+      return {
+        team: null,
+        error: `🔒 **Top Secret!** You don't manage ${t.emoji} **${t.name}** — tactics & lineups are restricted to their franchise room.`,
+      };
+    }
+    return { team: t };
+  }
+
+  const managed = await resolveUserTeam(seasonId, userId, memberRoleIds);
+  if (!managed) {
+    return {
+      team: null,
+      error: '❌ You do not manage an IPL team in this season. Claim a franchise via `/register` or ask an admin for your Franchise Role.',
+    };
+  }
+  const full = await getTeamWithSquad(seasonId, managed.code);
+  return { team: full };
+}
+
+export async function autoConfigurePlayingXi(teamId: string): Promise<{
+  success: boolean;
+  message: string;
+  xiNames?: string[];
+}> {
+  const team = await prisma.franchiseTeam.findUnique({
+    where: { id: teamId },
+    include: { roster: { include: { player: true } } },
+  });
+  if (!team) return { success: false, message: '❌ Team not found.' };
+  if (team.roster.length === 0) {
+    return { success: false, message: `❌ ${team.emoji} **${team.name}** has no players in its squad yet.` };
+  }
+
+  const auto = buildAutoPlayingXi(team.roster);
+  await prisma.franchiseTeam.update({
+    where: { id: team.id },
+    data: {
+      playingXiJson: JSON.stringify(auto.xi.map((p) => p.id)),
+      impactSubsJson: JSON.stringify(auto.impactSubs.map((p) => p.id)),
+      captainPlayerId: team.captainPlayerId && auto.xi.some((p) => p.id === team.captainPlayerId)
+        ? team.captainPlayerId
+        : auto.captainId,
+      viceCaptainPlayerId: team.viceCaptainPlayerId && auto.xi.some((p) => p.id === team.viceCaptainPlayerId)
+        ? team.viceCaptainPlayerId
+        : auto.viceCaptainId,
+      wicketkeeperPlayerId: team.wicketkeeperPlayerId && auto.xi.some((p) => p.id === team.wicketkeeperPlayerId)
+        ? team.wicketkeeperPlayerId
+        : auto.wicketkeeperId,
+    },
+  });
+
+  return {
+    success: true,
+    xiNames: auto.xi.map((p) => p.name),
+    message: `✅ Auto-picked best **Playing ${auto.xi.length}** (+${auto.impactSubs.length} Impact Subs) for ${team.emoji} **${team.name}**!`,
+  };
+}
+
+export async function setPlayingXiFromNames(
+  teamId: string,
+  playerQueries: string[]
+): Promise<{ success: boolean; message: string }> {
+  const team = await prisma.franchiseTeam.findUnique({
+    where: { id: teamId },
+    include: { roster: { include: { player: true } } },
+  });
+  if (!team) return { success: false, message: '❌ Team not found.' };
+
+  const squadById = new Map(team.roster.map((r) => [r.playerId, r.player]));
+  const pickedIds: string[] = [];
+  const pickedPlayers: CricketPlayer[] = [];
+
+  for (const rawName of playerQueries) {
+    const clean = rawName.trim();
+    if (!clean) continue;
+    const matchInSquad = team.roster.find(
+      (r) =>
+        r.player.name.toLowerCase() === clean.toLowerCase() ||
+        r.player.name.toLowerCase().includes(clean.toLowerCase())
+    );
+    let player = matchInSquad?.player || null;
+    if (!player) {
+      const globalP = await findPlayerByQuery(clean);
+      if (globalP && squadById.has(globalP.id)) {
+        player = globalP;
+      }
+    }
+    if (!player) {
+      return {
+        success: false,
+        message: `❌ \`${clean}\` is not in ${team.emoji} **${team.name}**'s squad.`,
+      };
+    }
+    if (pickedIds.includes(player.id)) {
+      return { success: false, message: `❌ **${player.name}** was listed twice.` };
+    }
+    pickedIds.push(player.id);
+    pickedPlayers.push(player);
+  }
+
+  if (pickedPlayers.length !== Math.min(11, team.roster.length)) {
+    return {
+      success: false,
+      message: `❌ Please specify **${Math.min(11, team.roster.length)}** unique players for your Playing XI (received ${pickedPlayers.length}).`,
+    };
+  }
+
+  const overseasCount = pickedPlayers.filter((p) => p.isOverseas).length;
+  if (overseasCount > MAX_XI_OVERSEAS) {
+    return {
+      success: false,
+      message: `❌ IPL Playing XI can have at most **${MAX_XI_OVERSEAS} overseas players** (you picked ${overseasCount}).`,
+    };
+  }
+
+  const pickedSet = new Set(pickedIds);
+  const subs = team.roster
+    .map((r) => r.player)
+    .filter((p) => !pickedSet.has(p.id))
+    .sort((a, b) => b.overallRating - a.overallRating)
+    .slice(0, 5)
+    .map((p) => p.id);
+
+  const wk = pickedPlayers.find((p) => p.primaryRole === 'WICKETKEEPER') || pickedPlayers[0];
+
+  await prisma.franchiseTeam.update({
+    where: { id: team.id },
+    data: {
+      playingXiJson: JSON.stringify(pickedIds),
+      impactSubsJson: JSON.stringify(subs),
+      wicketkeeperPlayerId: pickedSet.has(team.wicketkeeperPlayerId || '') ? team.wicketkeeperPlayerId : wk.id,
+      captainPlayerId: pickedSet.has(team.captainPlayerId || '') ? team.captainPlayerId : pickedIds[0],
+      viceCaptainPlayerId: pickedSet.has(team.viceCaptainPlayerId || '') ? team.viceCaptainPlayerId : pickedIds[1] ?? null,
+    },
+  });
+
+  return {
+    success: true,
+    message: `✅ Saved Playing XI batting order (${overseasCount}/4 Overseas) for ${team.emoji} **${team.name}**!`,
+  };
+}
+
+export async function assignTeamLeadershipRole(
+  teamId: string,
+  role: 'CAPTAIN' | 'VICE_CAPTAIN' | 'WICKETKEEPER',
+  playerQuery: string
+): Promise<{ success: boolean; message: string }> {
+  const team = await prisma.franchiseTeam.findUnique({
+    where: { id: teamId },
+    include: { roster: { include: { player: true } } },
+  });
+  if (!team) return { success: false, message: '❌ Team not found.' };
+
+  const match = team.roster.find(
+    (r) =>
+      r.player.name.toLowerCase() === playerQuery.trim().toLowerCase() ||
+      r.player.name.toLowerCase().includes(playerQuery.trim().toLowerCase())
+  );
+  if (!match) {
+    return {
+      success: false,
+      message: `❌ Could not find \`${playerQuery}\` in ${team.emoji} **${team.name}**'s squad.`,
+    };
+  }
+
+  const data =
+    role === 'CAPTAIN'
+      ? { captainPlayerId: match.playerId }
+      : role === 'VICE_CAPTAIN'
+      ? { viceCaptainPlayerId: match.playerId }
+      : { wicketkeeperPlayerId: match.playerId };
+
+  await prisma.franchiseTeam.update({
+    where: { id: team.id },
+    data,
+  });
+
+  const label = role === 'CAPTAIN' ? 'Captain (C)' : role === 'VICE_CAPTAIN' ? 'Vice-Captain (VC)' : 'Wicketkeeper (WK)';
+  return {
+    success: true,
+    message: `✅ **${match.player.name}** appointed as **${label}** of ${team.emoji} **${team.name}**!`,
+  };
+}
+
+export async function updateTeamTactics(
+  teamId: string,
+  patch: Partial<TeamTacticsConfig>
+): Promise<TeamTacticsConfig> {
+  const team = await prisma.franchiseTeam.findUniqueOrThrow({ where: { id: teamId } });
+  const current = parseTeamTactics(team.tacticsJson);
+  const next: TeamTacticsConfig = { ...current, ...patch };
+  await prisma.franchiseTeam.update({
+    where: { id: team.id },
+    data: { tacticsJson: JSON.stringify(next) },
+  });
+  return next;
+}

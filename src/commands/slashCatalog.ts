@@ -1,0 +1,456 @@
+import crypto from 'node:crypto';
+import {
+  Client,
+  PermissionFlagsBits,
+  REST,
+  Routes,
+  SlashCommandBuilder,
+  type RESTPostAPIChatInputApplicationCommandsJSONBody,
+} from 'discord.js';
+import { IPL_FRANCHISES } from '../config/teams.js';
+import { AUCTION_SET_LABELS, AUCTION_SET_ORDER } from '../config/constants.js';
+import { prisma } from '../database/prisma.js';
+import { logger } from '../utils/logger.js';
+
+const TEAM_CHOICES = IPL_FRANCHISES.map((f) => ({
+  name: `${f.code} — ${f.name}`,
+  value: f.code,
+}));
+
+const SET_CHOICES = AUCTION_SET_ORDER.map((k) => ({
+  name: AUCTION_SET_LABELS[k] || k,
+  value: k,
+}));
+
+export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSONBody[] {
+  const cmds = [
+    new SlashCommandBuilder()
+      .setName('help')
+      .setDescription('View all Echoes From The Pavilion IPL Simulator commands'),
+
+    new SlashCommandBuilder()
+      .setName('setup')
+      .setDescription('Setup IPL channels, manager registration board & franchise roles')
+      .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
+
+    new SlashCommandBuilder()
+      .setName('register')
+      .setDescription('Apply to become Manager of an IPL Franchise')
+      .addStringOption((o) =>
+        o.setName('team').setDescription('Choose an IPL franchise').setRequired(true).addChoices(...TEAM_CHOICES)
+      )
+      .addStringOption((o) =>
+        o.setName('note').setDescription('Why should you manage this franchise?').setRequired(false)
+      ),
+
+    new SlashCommandBuilder()
+      .setName('teams')
+      .setDescription('View all 10 IPL Franchises, managers, squad counts & purses'),
+
+    new SlashCommandBuilder()
+      .setName('team')
+      .setDescription('View rich Franchise Info Card with Logo, Stadium, Purse, Record & Stars')
+      .addStringOption((o) =>
+        o.setName('team').setDescription('Team code (defaults to your franchise)').setRequired(false).addChoices(...TEAM_CHOICES)
+      ),
+
+    new SlashCommandBuilder()
+      .setName('retain')
+      .setDescription('Retain a player for your franchise (or view your retention slots)')
+      .addStringOption((o) => o.setName('player').setDescription('Player name to retain').setRequired(false))
+      .addStringOption((o) =>
+        o.setName('price').setDescription('Optional custom price (e.g. 18cr, 75l)').setRequired(false)
+      )
+      .addStringOption((o) =>
+        o.setName('team').setDescription('Admin override: team code').setRequired(false).addChoices(...TEAM_CHOICES)
+      ),
+
+    new SlashCommandBuilder()
+      .setName('release')
+      .setDescription('Release a retained player back to the auction pool (before lock)')
+      .addStringOption((o) => o.setName('player').setDescription('Player name to release').setRequired(true))
+      .addStringOption((o) =>
+        o.setName('team').setDescription('Admin override: team code').setRequired(false).addChoices(...TEAM_CHOICES)
+      ),
+
+    new SlashCommandBuilder()
+      .setName('retentions')
+      .setDescription('View the full Mega Retention List across all 10 IPL teams'),
+
+    new SlashCommandBuilder()
+      .setName('player')
+      .setDescription('Scout real IPL & international players and their 0-100 ratings')
+      .addSubcommand((sc) =>
+        sc
+          .setName('view')
+          .setDescription('View a player card with full 0-100 batting, bowling, fielding & keeping stats')
+          .addStringOption((o) => o.setName('name').setDescription('Player name').setRequired(true))
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('search')
+          .setDescription('Search & filter the real player database')
+          .addStringOption((o) => o.setName('query').setDescription('Name filter').setRequired(false))
+          .addStringOption((o) =>
+            o
+              .setName('role')
+              .setDescription('Filter by role')
+              .setRequired(false)
+              .addChoices(
+                { name: 'Batters', value: 'BATTER' },
+                { name: 'Wicketkeepers', value: 'WICKETKEEPER' },
+                { name: 'All-Rounders', value: 'ALL_ROUNDER' },
+                { name: 'Bowlers', value: 'BOWLER' }
+              )
+          )
+          .addStringOption((o) =>
+            o
+              .setName('origin')
+              .setDescription('Indian or Overseas')
+              .setRequired(false)
+              .addChoices(
+                { name: 'Indian', value: 'INDIAN' },
+                { name: 'Overseas', value: 'OVERSEAS' }
+              )
+          )
+          .addStringOption((o) =>
+            o.setName('set').setDescription('Auction set').setRequired(false).addChoices(...SET_CHOICES)
+          )
+      ),
+
+    new SlashCommandBuilder()
+      .setName('auction')
+      .setDescription('Manage and view the live IPL Mega Auction')
+      .addSubcommand((sc) =>
+        sc
+          .setName('next')
+          .setDescription('Bring the next player (or a specific player/set) onto the auction block')
+          .addStringOption((o) => o.setName('player').setDescription('Specific player name').setRequired(false))
+          .addStringOption((o) =>
+            o.setName('set').setDescription('Specific auction set').setRequired(false).addChoices(...SET_CHOICES)
+          )
+      )
+      .addSubcommand((sc) => sc.setName('status').setDescription('View live auction status & all 10 team purses'))
+      .addSubcommand((sc) => sc.setName('pause').setDescription('Pause or resume the live auction'))
+      .addSubcommand((sc) => sc.setName('sold').setDescription('Immediately gavel-sell the current lot'))
+      .addSubcommand((sc) => sc.setName('unsold').setDescription('Pass current lot OR requeue all unsold players'))
+      .addSubcommand((sc) =>
+        sc
+          .setName('timer')
+          .setDescription('Set auction gavel countdown timer (seconds)')
+          .addIntegerOption((o) =>
+            o.setName('seconds').setDescription('Timer in seconds (10-120)').setRequired(true).setMinValue(10).setMaxValue(120)
+          )
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('sneakpeek')
+          .setDescription('Preview 5 random upcoming players in the auction queue')
+          .addStringOption((o) =>
+            o.setName('set').setDescription('Filter by auction set').setRequired(false).addChoices(...SET_CHOICES)
+          )
+      ),
+
+    new SlashCommandBuilder()
+      .setName('bid')
+      .setDescription('Place a bid on the active auction lot')
+      .addStringOption((o) => o.setName('amount').setDescription('Bid amount (e.g. 2cr, 150l, 5.5cr)').setRequired(false))
+      .addStringOption((o) =>
+        o.setName('team').setDescription('Admin override: team code').setRequired(false).addChoices(...TEAM_CHOICES)
+      ),
+
+    new SlashCommandBuilder()
+      .setName('squad')
+      .setDescription('Inspect a franchise squad, roles, overseas slots & purse')
+      .addStringOption((o) =>
+        o.setName('team').setDescription('Team code (defaults to your team)').setRequired(false).addChoices(...TEAM_CHOICES)
+      ),
+
+    new SlashCommandBuilder()
+      .setName('lineup')
+      .setDescription('Manage your Playing XI, Impact Subs, Captain, Vice-Captain & Wicketkeeper')
+      .addSubcommand((sc) =>
+        sc
+          .setName('view')
+          .setDescription('View Playing XI & Impact Subs')
+          .addStringOption((o) => o.setName('team').setDescription('Team code').setRequired(false).addChoices(...TEAM_CHOICES))
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('auto')
+          .setDescription('Auto-pick the strongest balanced Playing XI (max 4 overseas)')
+          .addStringOption((o) => o.setName('team').setDescription('Admin override: team').setRequired(false).addChoices(...TEAM_CHOICES))
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('set')
+          .setDescription('Set exact 11-player batting order (comma-separated player names)')
+          .addStringOption((o) => o.setName('players').setDescription('11 comma-separated player names').setRequired(true))
+          .addStringOption((o) => o.setName('team').setDescription('Admin override: team').setRequired(false).addChoices(...TEAM_CHOICES))
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('captain')
+          .setDescription('Appoint team Captain (C)')
+          .addStringOption((o) => o.setName('player').setDescription('Player name').setRequired(true))
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('vicecaptain')
+          .setDescription('Appoint team Vice-Captain (VC)')
+          .addStringOption((o) => o.setName('player').setDescription('Player name').setRequired(true))
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('keeper')
+          .setDescription('Appoint designated Wicketkeeper (WK)')
+          .addStringOption((o) => o.setName('player').setDescription('Player name').setRequired(true))
+      ),
+
+    new SlashCommandBuilder()
+      .setName('tactics')
+      .setDescription('Open interactive tactical control panel for Batting, Bowling & Impact Sub'),
+
+    new SlashCommandBuilder()
+      .setName('schedule')
+      .setDescription('Manage and view IPL Season fixtures & playoffs')
+      .addSubcommand((sc) =>
+        sc
+          .setName('generate')
+          .setDescription('Generate full league schedule for all 10 teams')
+          .addStringOption((o) =>
+            o
+              .setName('format')
+              .setDescription('Round-robin mode')
+              .setRequired(false)
+              .addChoices(
+                { name: 'Single Round-Robin (45 matches)', value: 'SINGLE' },
+                { name: 'Double Round-Robin (90 matches)', value: 'DOUBLE' }
+              )
+          )
+      )
+      .addSubcommand((sc) => sc.setName('list').setDescription('View upcoming fixtures (Golden Crown card)'))
+      .addSubcommand((sc) => sc.setName('results').setDescription('View recent match results (Golden Crown card)'))
+      .addSubcommand((sc) => sc.setName('playoffs').setDescription('Generate IPL Top-4 Playoffs (Qualifier 1 & Eliminator)')),
+
+    new SlashCommandBuilder()
+      .setName('match')
+      .setDescription('Simulate scheduled IPL matches or exhibition friendlies')
+      .addSubcommand((sc) =>
+        sc
+          .setName('sim')
+          .setDescription('Simulate the next scheduled match (or a specific match #)')
+          .addStringOption((o) =>
+            o
+              .setName('mode')
+              .setDescription('Simulation broadcast mode')
+              .setRequired(false)
+              .addChoices(
+                { name: 'Live Over-by-Over & Ball-by-Ball (Default)', value: 'LIVE' },
+                { name: 'Fast Sim (Instant Scorecard)', value: 'FAST' }
+              )
+          )
+          .addIntegerOption((o) => o.setName('number').setDescription('Specific match #').setRequired(false))
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('friendly')
+          .setDescription('Simulate an exhibition T20 match between any two IPL franchises')
+          .addStringOption((o) => o.setName('home').setDescription('Home team').setRequired(true).addChoices(...TEAM_CHOICES))
+          .addStringOption((o) => o.setName('away').setDescription('Away team').setRequired(true).addChoices(...TEAM_CHOICES))
+          .addStringOption((o) =>
+            o
+              .setName('pitch')
+              .setDescription('Pitch condition')
+              .setRequired(false)
+              .addChoices(
+                { name: 'Flat Batting Highway', value: 'FLAT_HIGHWAY' },
+                { name: 'Pace & Bounce Deck', value: 'PACE_BOUNCE' },
+                { name: 'Dry Spin Turner', value: 'SPIN_TURNER' },
+                { name: 'Balanced Surface', value: 'BALANCED' }
+              )
+          )
+          .addStringOption((o) =>
+            o
+              .setName('mode')
+              .setDescription('Broadcast mode')
+              .setRequired(false)
+              .addChoices(
+                { name: 'Live Over-by-Over & Ball-by-Ball (Default)', value: 'LIVE' },
+                { name: 'Fast Sim (Instant)', value: 'FAST' }
+              )
+          )
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('scorecard')
+          .setDescription('View full batting & bowling scorecard of a completed match')
+          .addIntegerOption((o) => o.setName('number').setDescription('Match #').setRequired(true))
+      ),
+
+    new SlashCommandBuilder()
+      .setName('standings')
+      .setDescription('View the IPL Points Table with NRR & recent form'),
+
+    new SlashCommandBuilder()
+      .setName('caps')
+      .setDescription('View Orange Cap, Purple Cap, MVP Race & Most Sixes leaders')
+      .addStringOption((o) =>
+        o
+          .setName('category')
+          .setDescription('Leaderboard card to render')
+          .setRequired(false)
+          .addChoices(
+            { name: 'Orange Cap (Runs)', value: 'ORANGE' },
+            { name: 'Purple Cap (Wickets)', value: 'PURPLE' },
+            { name: 'MVP Race', value: 'MVP' },
+            { name: 'Most Sixes', value: 'SIXES' }
+          )
+      ),
+
+    new SlashCommandBuilder()
+      .setName('fantasy')
+      .setDescription('IPL Fantasy 5 — Pick 3 Starters (2x Captain) + 2 Bench players')
+      .addSubcommand((sc) =>
+        sc
+          .setName('pick')
+          .setDescription('Pick your 5 players (comma-separated, #1 is 2x Captain)')
+          .addStringOption((o) =>
+            o.setName('players').setDescription('5 comma-separated player names').setRequired(true)
+          )
+      )
+      .addSubcommand((sc) => sc.setName('my').setDescription('View your Fantasy 5 squads & points'))
+      .addSubcommand((sc) => sc.setName('lb').setDescription('View Fantasy 5 Season Leaderboard')),
+
+    new SlashCommandBuilder()
+      .setName('odds')
+      .setDescription('View pre-match win probabilities & decimal odds')
+      .addIntegerOption((o) => o.setName('match').setDescription('Match #').setRequired(false)),
+
+    new SlashCommandBuilder()
+      .setName('predict')
+      .setDescription('Place virtual coin predictions on upcoming IPL matches & MVPs')
+      .addSubcommand((sc) =>
+        sc
+          .setName('place')
+          .setDescription('Predict a match winner or MVP')
+          .addIntegerOption((o) => o.setName('match').setDescription('Match #').setRequired(true))
+          .addStringOption((o) => o.setName('pick').setDescription('Team code (MI, CSK) or Player name for MVP').setRequired(true))
+          .addStringOption((o) => o.setName('stake').setDescription('Coins to stake (e.g. 5k, 25k)').setRequired(true))
+      )
+      .addSubcommand((sc) => sc.setName('wallet').setDescription('View your Prediction Wallet balance & active slips')),
+
+    new SlashCommandBuilder()
+      .setName('admin')
+      .setDescription('League Commissioner & Admin Controls')
+      .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+      .addSubcommand((sc) =>
+        sc
+          .setName('megaauction')
+          .setDescription('Configure & announce Mega Auction (with Akash Chopra Take)')
+          .addIntegerOption((o) => o.setName('purse_cr').setDescription('Purse in Crores ₹ (default 90)').setRequired(false))
+          .addIntegerOption((o) => o.setName('max_retentions').setDescription('Max retentions + RTMs (default 5)').setRequired(false))
+          .addIntegerOption((o) => o.setName('max_overseas').setDescription('Max foreigner/overseas retentions (default 1)').setRequired(false))
+          .addBooleanOption((o) => o.setName('icon_picks').setDescription('Enable Icon Picks? (default false)').setRequired(false))
+          .addBooleanOption((o) => o.setName('rtm').setDescription('Enable RTM cards? (default true)').setRequired(false))
+      )
+      .addSubcommand((sc) =>
+        sc.setName('loadeftp').setDescription('Load the EFTP Season 1 Retention List from Discord chat into the active season')
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('lockretentions')
+          .setDescription('Lock or unlock retentions')
+          .addBooleanOption((o) => o.setName('locked').setDescription('Lock retentions?').setRequired(true))
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('registration')
+          .setDescription('Open/close manager registrations or toggle auto-approval')
+          .addBooleanOption((o) => o.setName('open').setDescription('Registration open?').setRequired(true))
+          .addBooleanOption((o) => o.setName('auto_approve').setDescription('Auto-approve applications?').setRequired(false))
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('assign')
+          .setDescription('Assign a Discord user as Manager of a franchise')
+          .addStringOption((o) => o.setName('team').setDescription('Team').setRequired(true).addChoices(...TEAM_CHOICES))
+          .addUserOption((o) => o.setName('user').setDescription('User to assign').setRequired(true))
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('sack')
+          .setDescription('Sack the current manager of a franchise')
+          .addStringOption((o) => o.setName('team').setDescription('Team').setRequired(true).addChoices(...TEAM_CHOICES))
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('assistant')
+          .setDescription('Set or clear temporary Assistant Coach for a franchise')
+          .addStringOption((o) => o.setName('team').setDescription('Team').setRequired(true).addChoices(...TEAM_CHOICES))
+          .addUserOption((o) => o.setName('user').setDescription('User (omit to clear)').setRequired(false))
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('purse')
+          .setDescription('Add or deduct purse balance for a team')
+          .addStringOption((o) => o.setName('team').setDescription('Team').setRequired(true).addChoices(...TEAM_CHOICES))
+          .addStringOption((o) => o.setName('delta').setDescription('Amount e.g. 5cr, -2cr, 50l').setRequired(true))
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('stimulus')
+          .setDescription('Grant bonus purse to teams with remaining balance <= threshold (e.g. +5Cr under 65Cr)')
+          .addStringOption((o) => o.setName('bonus').setDescription('Bonus amount e.g. 5cr or 10cr').setRequired(true))
+          .addStringOption((o) => o.setName('threshold').setDescription('Max remaining balance e.g. 65cr (default 65cr)').setRequired(false))
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('autofillsquads')
+          .setDescription('Auto-fill remaining squad slots up to 15 with available auction players (for quick sim/testing)')
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('newseason')
+          .setDescription('Start a brand new IPL Season')
+          .addStringOption((o) =>
+            o
+              .setName('type')
+              .setDescription('Mega or Mini auction')
+              .setRequired(false)
+              .addChoices({ name: 'Mega Auction', value: 'MEGA' }, { name: 'Mini Auction', value: 'MINI' })
+          )
+          .addBooleanOption((o) => o.setName('carry_managers').setDescription('Keep existing managers?').setRequired(false))
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('setlogo')
+          .setDescription('Customize a franchise logo URL (or reset to bundled official logo)')
+          .addStringOption((o) => o.setName('team').setDescription('Team').setRequired(true).addChoices(...TEAM_CHOICES))
+          .addStringOption((o) => o.setName('url').setDescription('Logo image URL (omit to restore default)').setRequired(false))
+      ),
+  ];
+
+  return cmds.map((c) => c.toJSON());
+}
+
+export async function syncSlashCommandsForGuild(client: Client, guildId: string): Promise<void> {
+  const token = process.env.DISCORD_TOKEN || process.env.CRICVERSE_TOKEN;
+  const appId = client.user?.id || client.application?.id;
+  if (!token || !appId) return;
+
+  const body = buildSlashCommands();
+  const sig = crypto.createHash('sha256').update(JSON.stringify(body)).digest('hex');
+
+  const cfg = await prisma.guildConfig.findUnique({ where: { guildId }, select: { slashSignature: true } }).catch(() => null);
+  if (cfg?.slashSignature === sig) return;
+
+  const rest = new REST({ version: '10' }).setToken(token);
+  await rest.put(Routes.applicationGuildCommands(appId, guildId), { body });
+  await prisma.guildConfig.upsert({
+    where: { guildId },
+    update: { slashSignature: sig },
+    create: { guildId, slashSignature: sig },
+  });
+  logger.info({ guildId, commandCount: body.length }, 'Synchronized guild slash commands');
+}

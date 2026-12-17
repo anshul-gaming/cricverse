@@ -7,238 +7,357 @@ datasource db {
   provider = "postgresql"
 }
 
-model Player {
-  id                    String            @id // Discord User ID
-  username              String            @default("Rookie")
-  discriminator         String?
-  avatar                String?
-  bio                   String?           @default("Rookie cricketer dreaming of the World Cup.")
-  archetype             String            @default("POWER_FINISHER")
-  battingHand           String            @default("RIGHT") // RIGHT, LEFT
-  bowlingStyle          String            @default("RIGHT_ARM_FAST")
-  currentLocation       String            @default("cn") // cn, sl, gp, pc, ps, cp, ld
-  travelUntil           DateTime?
-  stamina               Int               @default(100)
-  maxStamina            Int               @default(100)
-  coins                 BigInt            @default(50000)
-  followers             BigInt            @default(1000)
-  trainingPoints        Int               @default(10)
-  vipTier               Int               @default(0)
-  vipExpiresAt          DateTime?
-  lastTrainedAt         DateTime?
-  lastRecoveryAt        DateTime?
-  lastAdvertAt          DateTime?
-  lastCoachedAt         DateTime?
-  lastMeetGreetAt       DateTime?
-  lastTaxDeductedAt     DateTime?
-  lastRelevancyDecayAt  DateTime?
+model GuildConfig {
+  guildId               String   @id
+  guildName             String?
+  activeSeasonId        String?
+  registrationOpen      Boolean  @default(true)
+  autoApproveApps       Boolean  @default(false)
+  registrationChannelId String?
+  auctionChannelId      String?
+  announcementChannelId String?
+  matchChannelId        String?
+  standingsChannelId    String?
+  coachRoleId           String?
+  staffRoleId           String?
+  slashSignature        String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+}
 
-  // 15 Granular Attributes (1 to 99)
-  power                 Int               @default(50)
-  timing                Int               @default(50)
-  defensiveTech         Int               @default(50)
-  running               Int               @default(50)
-  pace                  Int               @default(50)
-  swing                 Int               @default(50)
-  spin                  Int               @default(50)
-  accuracy              Int               @default(50)
-  catching              Int               @default(50)
-  throwing              Int               @default(50)
-  agility               Int               @default(50)
-  glovework             Int               @default(50)
-  composure             Int               @default(50)
-  fitness               Int               @default(50)
-  cricketIq             Int               @default(50)
-
-  // Career Statistics
-  matchesPlayed         Int               @default(0)
-  runsScored            Int               @default(0)
-  ballsFaced            Int               @default(0)
-  highestScore          Int               @default(0)
-  fifties               Int               @default(0)
-  hundreds              Int               @default(0)
-  fours                 Int               @default(0)
-  sixes                 Int               @default(0)
-  notOuts               Int               @default(0)
-  wicketsTaken          Int               @default(0)
-  ballsBowled           Int               @default(0)
-  runsConceded          Int               @default(0)
-  maidens               Int               @default(0)
-  threeWicketHauls      Int               @default(0)
-  fiveWicketHauls       Int               @default(0)
-  catches               Int               @default(0)
-  stumpings             Int               @default(0)
-  runOuts               Int               @default(0)
-  potmCount             Int               @default(0)
-
-  // Subsystems
-  vehicles              PlayerVehicle[]
-  gear                  PlayerGear[]
-  masteries             PlayerMastery[]
-  posts                 CricTwitPost[]
+model LeagueSeason {
+  id                    String               @id @default(cuid())
+  guildId               String
+  seasonNumber          Int                  @default(1)
+  name                  String               @default("Season 1")
+  auctionType           String               @default("MEGA") // MEGA | MINI
+  megaAuctionEnabled    Boolean              @default(true)
+  iconPicksEnabled      Boolean              @default(false)
+  rtmEnabled            Boolean              @default(true)
+  status                String               @default("REGISTRATION") // REGISTRATION | RETENTION | AUCTION | SEASON | COMPLETED
+  totalPurseLakhs       Int                  @default(9000) // ₹90 Cr
+  maxRetentions         Int                  @default(5)
+  maxOverseasRetentions Int                  @default(1)
+  minSquadSize          Int                  @default(15)
+  maxSquadSize          Int                  @default(25)
+  maxOverseasSquad      Int                  @default(8)
+  retentionLocked       Boolean              @default(false)
+  teams                 FranchiseTeam[]
+  applications          ManagerApplication[]
+  rosterEntries         TeamRosterPlayer[]
+  auctionState          AuctionState?
   auctionLots           AuctionLot[]
+  fixtures              MatchFixture[]
+  playerStats           SeasonPlayerStat[]
+  fantasyEntries        FantasyEntry[]
+  predictions           MatchPrediction[]
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
 
-  // Teams & Club
-  clubId                String?
-  club                  FranchiseClub?    @relation(fields: [clubId], references: [id])
-  nationId              String?
-  nation                NationalTeam?     @relation(fields: [nationId], references: [id])
-
-  createdAt             DateTime          @default(now())
-  updatedAt             DateTime          @updatedAt
-}
-
-model PlayerVehicle {
-  id              String    @id @default(cuid())
-  playerId        String
-  player          Player    @relation(fields: [playerId], references: [id], onDelete: Cascade)
-  vehicleKey      String
-  name            String
-  cooldownMinutes Int
-  purchasedAt     DateTime  @default(now())
-
-  @@index([playerId])
-}
-
-model PlayerGear {
-  id              String    @id @default(cuid())
-  playerId        String
-  player          Player    @relation(fields: [playerId], references: [id], onDelete: Cascade)
-  gearType        String    // BAT, SPIKES, GLOVES
-  name            String
-  statBoost       Int
-  expiresAt       DateTime
-
-  @@index([playerId])
-}
-
-model PlayerMastery {
-  id              String    @id @default(cuid())
-  playerId        String
-  player          Player    @relation(fields: [playerId], references: [id], onDelete: Cascade)
-  masteryKey      String
-  level           Int       @default(1)
-  unlockedAt      DateTime  @default(now())
-
-  @@unique([playerId, masteryKey])
-}
-
-model FranchiseClub {
-  id              String    @id @default(cuid())
-  guildId         String
-  name            String
-  alias           String    @unique
-  emoji           String    @default("🏏")
-  captainId       String?
-  viceCaptainId   String?
-  budget          BigInt    @default(50000000)
-  rtmCards        Int       @default(2)
-  players         Player[]
-  matches         MatchRecord[] @relation("ClubMatches")
-  previousLots    AuctionLot[]  @relation("PreviousClubLots")
-  wonLots         AuctionLot[]  @relation("WinningClubLots")
-}
-
-model NationalTeam {
-  id              String    @id @default(cuid())
-  guildId         String
-  name            String
-  alias           String    @unique
-  flagEmoji       String
-  captainId       String?
-  viceCaptainId   String?
-  players         Player[]
-  matches         MatchRecord[] @relation("NationMatches")
-}
-
-model MatchRecord {
-  id              String         @id @default(cuid())
-  guildId         String
-  format          String         @default("T10")
-  competitionType String         @default("FRANCHISE")
-  pitchType       String         @default("HIGHWAY")
-  dewActive       Boolean        @default(false)
-  homeTeamName    String
-  awayTeamName    String
-  homeScore       Int            @default(0)
-  homeWickets     Int            @default(0)
-  homeOvers       Float          @default(0.0)
-  awayScore       Int            @default(0)
-  awayWickets     Int            @default(0)
-  awayOvers       Float          @default(0.0)
-  winnerTeam      String?
-  winMargin       String?
-  potmUserId      String?
-  telemetryJson   String?        @db.Text
-  createdAt       DateTime       @default(now())
-
-  clubMatchId     String?
-  club            FranchiseClub? @relation("ClubMatches", fields: [clubMatchId], references: [id])
-  nationMatchId   String?
-  nation          NationalTeam?  @relation("NationMatches", fields: [nationMatchId], references: [id])
-}
-
-model CricTwitPost {
-  id              String    @id @default(cuid())
-  guildId         String
-  playerId        String
-  player          Player    @relation(fields: [playerId], references: [id], onDelete: Cascade)
-  content         String
-  likes           Int       @default(0)
-  dislikes        Int       @default(0)
-  createdAt       DateTime  @default(now())
-
-  @@index([guildId, createdAt])
-}
-
-model AuctionLot {
-  id              String         @id @default(cuid())
-  guildId         String         @default("global")
-  playerId        String
-  player          Player         @relation(fields: [playerId], references: [id], onDelete: Cascade)
-  previousClubId  String?
-  previousClub    FranchiseClub? @relation("PreviousClubLots", fields: [previousClubId], references: [id])
-  winningClubId   String?
-  winningClub     FranchiseClub? @relation("WinningClubLots", fields: [winningClubId], references: [id])
-  basePrice       BigInt         @default(2000000)
-  currentBid      BigInt         @default(2000000)
-  isSold          Boolean        @default(false)
-  rtmExercised    Boolean        @default(false)
-  status          String         @default("PENDING") // PENDING, ACTIVE, RTM_WINDOW, SOLD, UNSOLD
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
-
+  @@unique([guildId, seasonNumber])
   @@index([guildId, status])
 }
 
-model FantasyTeam {
-  id                  String    @id @default(cuid())
-  userId              String
-  guildId             String    @default("global")
-  teamName            String
-  selectedPlayerIds   String    // Comma-separated user IDs
-  captainId           String?
-  viceCaptainId       String?
-  totalPoints         Float     @default(0.0)
-  coinsWon            BigInt    @default(0)
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @updatedAt
+model CricketPlayer {
+  id                String             @id @default(cuid())
+  slug              String             @unique
+  name              String
+  country           String
+  isOverseas        Boolean            @default(false)
+  isUncapped        Boolean            @default(false)
+  age               Int                @default(26)
+  defaultTeamCode   String?
+  auctionSet        String             @default("CAPPED_BATTERS")
+  basePriceLakhs    Int                @default(100)
+  primaryRole       String             // BATTER | WICKETKEEPER | ALL_ROUNDER | BOWLER
+  retentionCategory String             // Batters | Wicketkeepers | All-Rounders | Bowlers
+  allRounderType    String             @default("NONE") // NONE | PACE_ALL_ROUNDER | SPIN_ALL_ROUNDER
+  battingHand       String             @default("RHB")  // RHB | LHB
+  battingOrderHint  String             @default("MIDDLE_ORDER") // OPENER | TOP_ORDER | MIDDLE_ORDER | FINISHER | LOWER_ORDER
+  bowlingCategory   String             @default("NONE") // NONE | FAST | SPIN
+  bowlingStyle      String             @default("NONE") // RIGHT_ARM_FAST | LEFT_ARM_FAST | RIGHT_ARM_MEDIUM | LEFT_ARM_MEDIUM | OFF_SPIN | LEG_SPIN | LEFT_ARM_ORTHODOX | LEFT_ARM_CHINAMAN | NONE
 
-  @@unique([userId, guildId])
+  // Granular 0-100 Ratings
+  overallRating     Int
+  battingOvr        Int
+  bowlingOvr        Int
+  fieldingOvr       Int
+  keepingOvr        Int
+  batVsPace         Int
+  batVsSpin         Int
+  batPower          Int
+  batTiming         Int
+  paceSpeed         Int
+  paceSwing         Int
+  paceDeath         Int
+  spinTurn          Int
+  spinControl       Int
+  temperament       Int
+  fitness           Int
+
+  isCustom          Boolean            @default(false)
+  rosterEntries     TeamRosterPlayer[]
+  auctionLots       AuctionLot[]
+  seasonStats       SeasonPlayerStat[]
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  @@index([name])
+  @@index([primaryRole, auctionSet])
+  @@index([defaultTeamCode])
+}
+
+model FranchiseTeam {
+  id                   String             @id @default(cuid())
+  seasonId             String
+  season               LeagueSeason       @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  guildId              String
+  code                 String             // MI, CSK, RCB, KKR, SRH, DC, RR, PBKS, LSG, GT
+  name                 String
+  shortName            String
+  emoji                String
+  colorHex             String
+  logoUrl              String?
+  homeVenue            String
+  homePitchType        String             @default("BALANCED") // FLAT_HIGHWAY | PACE_BOUNCE | SPIN_TURNER | BALANCED
+  managerId            String?
+  assistantId          String?
+  roleId               String?
+  officeChannelId      String?
+  totalPurseLakhs      Int                @default(9000)
+  spentLakhs           Int                @default(0)
+  rtmCardsLeft         Int                @default(5)
+  captainPlayerId      String?
+  viceCaptainPlayerId  String?
+  wicketkeeperPlayerId String?
+  playingXiJson        String             @default("[]")
+  impactSubsJson       String             @default("[]")
+  tacticsJson          String             @default("{}")
+
+  // Season Standings & NRR
+  played               Int                @default(0)
+  won                  Int                @default(0)
+  lost                 Int                @default(0)
+  tied                 Int                @default(0)
+  noResult             Int                @default(0)
+  points               Int                @default(0)
+  runsScored           Int                @default(0)
+  ballsFaced           Int                @default(0)
+  runsConceded         Int                @default(0)
+  ballsBowled          Int                @default(0)
+  formJson             String             @default("[]")
+
+  roster               TeamRosterPlayer[]
+  highestBids          AuctionLot[]       @relation("HighestBidderTeam")
+  homeFixtures         MatchFixture[]     @relation("HomeTeamFixtures")
+  awayFixtures         MatchFixture[]     @relation("AwayTeamFixtures")
+  playerStats          SeasonPlayerStat[]
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  @@unique([seasonId, code])
+  @@index([guildId, managerId])
+}
+
+model ManagerApplication {
+  id           String       @id @default(cuid())
+  seasonId     String
+  season       LeagueSeason @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  guildId      String
+  userId       String
+  username     String
+  teamCode     String
+  pitchNote    String?
+  status       String       @default("PENDING") // PENDING | APPROVED | REJECTED
+  reviewedById String?
+  messageId    String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@index([seasonId, status])
+  @@index([guildId, userId])
+}
+
+model TeamRosterPlayer {
+  id            String        @id @default(cuid())
+  seasonId      String
+  season        LeagueSeason  @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  teamId        String
+  team          FranchiseTeam @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  playerId      String
+  player        CricketPlayer @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  acquiredVia   String        // RETENTION | ICON | AUCTION | RTM | ADMIN
+  priceLakhs    Int
+  retentionSlot Int?
+  createdAt     DateTime      @default(now())
+
+  @@unique([seasonId, playerId])
+  @@index([teamId, acquiredVia])
+}
+
+model AuctionState {
+  id               String       @id @default(cuid())
+  seasonId         String       @unique
+  season           LeagueSeason @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  guildId          String
+  status           String       @default("IDLE") // IDLE | ACTIVE | PAUSED | RTM_WINDOW | COMPLETED
+  channelId        String?
+  currentLotId     String?
+  currentSet       String       @default("MARQUEE_1")
+  autoTimerSeconds Int          @default(25)
+  updatedAt        DateTime     @updatedAt
+}
+
+model AuctionLot {
+  id             String         @id @default(cuid())
+  seasonId       String
+  season         LeagueSeason   @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  playerId       String
+  player         CricketPlayer  @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  auctionSet     String
+  basePriceLakhs Int
+  currentBidLakhs Int           @default(0)
+  highestTeamId  String?
+  highestTeam    FranchiseTeam? @relation("HighestBidderTeam", fields: [highestTeamId], references: [id], onDelete: SetNull)
+  previousTeamId String?
+  status         String         @default("QUEUED") // QUEUED | ACTIVE | RTM_WINDOW | SOLD | UNSOLD
+  bidCount       Int            @default(0)
+  messageId      String?
+  channelId      String?
+  endsAt         DateTime?
+  bidHistoryJson String         @default("[]")
+  soldAt         DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@unique([seasonId, playerId])
+  @@index([seasonId, status, auctionSet])
+}
+
+model MatchFixture {
+  id           String        @id @default(cuid())
+  seasonId     String
+  season       LeagueSeason  @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  guildId      String
+  matchNumber  Int
+  stage        String        @default("LEAGUE") // LEAGUE | QUALIFIER_1 | ELIMINATOR | QUALIFIER_2 | FINAL | FRIENDLY
+  homeTeamId   String
+  homeTeam     FranchiseTeam @relation("HomeTeamFixtures", fields: [homeTeamId], references: [id], onDelete: Cascade)
+  awayTeamId   String
+  awayTeam     FranchiseTeam @relation("AwayTeamFixtures", fields: [awayTeamId], references: [id], onDelete: Cascade)
+  venue        String
+  pitchType    String
+  weather      String        @default("CLEAR_NIGHT") // CLEAR_NIGHT | HUMID_DEW | OVERCAST_SWING | SUNNY_DRY | BREEZY | LIGHT_DRIZZLE
+  dewActive    Boolean       @default(false)
+  status       String        @default("SCHEDULED") // SCHEDULED | LIVE | COMPLETED
+  tossWinnerId String?
+  tossDecision String?       // BAT | BOWL
+  winnerTeamId String?
+  winMargin    String?
+  potmPlayerId String?
+  homeRuns     Int?
+  homeWickets  Int?
+  homeOvers    String?
+  awayRuns     Int?
+  awayWickets  Int?
+  awayOvers    String?
+  scorecardJson String?      @db.Text
+  messageId    String?
+  playedAt     DateTime?
+  createdAt    DateTime      @default(now())
+
+  @@unique([seasonId, matchNumber])
+  @@index([seasonId, status])
+}
+
+model SeasonPlayerStat {
+  id            String        @id @default(cuid())
+  seasonId      String
+  season        LeagueSeason  @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  teamId        String
+  team          FranchiseTeam @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  playerId      String
+  player        CricketPlayer @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  matches       Int           @default(0)
+  inningsBatted Int           @default(0)
+  runs          Int           @default(0)
+  ballsFaced    Int           @default(0)
+  fours         Int           @default(0)
+  sixes         Int           @default(0)
+  notOuts       Int           @default(0)
+  highestScore  Int           @default(0)
+  fifties       Int           @default(0)
+  hundreds      Int           @default(0)
+  inningsBowled Int           @default(0)
+  ballsBowled   Int           @default(0)
+  runsConceded  Int           @default(0)
+  wickets       Int           @default(0)
+  maidens       Int           @default(0)
+  bestWickets   Int           @default(0)
+  bestRuns      Int           @default(999)
+  threeWickets  Int           @default(0)
+  fiveWickets   Int           @default(0)
+  catches       Int           @default(0)
+  stumpings     Int           @default(0)
+  runOuts       Int           @default(0)
+  potmAwards    Int           @default(0)
+  mvpPoints     Float         @default(0)
+
+  @@unique([seasonId, playerId])
+  @@index([seasonId, runs])
+  @@index([seasonId, wickets])
+}
+
+model FantasyEntry {
+  id              String       @id @default(cuid())
+  seasonId        String
+  season          LeagueSeason @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  guildId         String
+  userId          String
+  matchday        Int          @default(1)
+  startersJson    String       @default("[]") // 3 starter CricketPlayer IDs (100% impact, first is 2x Captain)
+  benchJson       String       @default("[]") // 2 bench CricketPlayer IDs (50% impact)
+  captainPlayerId String?
+  totalPoints     Float        @default(0)
+  breakdownJson   String       @default("{}")
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@unique([seasonId, userId, matchday])
+  @@index([seasonId, matchday, totalPoints])
+}
+
+model PredictionWallet {
+  id        String   @id @default(cuid())
+  guildId   String
+  userId    String
+  balance   BigInt   @default(100000)
+  totalWon  BigInt   @default(0)
+  totalLost BigInt   @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([guildId, userId])
+  @@index([guildId, balance])
 }
 
 model MatchPrediction {
-  id              String    @id @default(cuid())
-  userId          String
-  matchId         String
-  predictedTeam   String
-  stake           BigInt
-  odds            Float
-  settled         Boolean   @default(false)
-  won             Boolean   @default(false)
-  payout          BigInt    @default(0)
-  createdAt       DateTime  @default(now())
+  id          String       @id @default(cuid())
+  seasonId    String
+  season      LeagueSeason @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  guildId     String
+  fixtureId   String
+  userId      String
+  pickType    String       @default("TEAM") // TEAM | MVP
+  pickTarget  String       // Team code (MI, CSK...) or CricketPlayer ID
+  pickLabel   String
+  stake       BigInt
+  odds        Float
+  status      String       @default("PENDING") // PENDING | WON | LOST | REFUNDED
+  payout      BigInt       @default(0)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
 
-  @@index([matchId, settled])
+  @@index([fixtureId, status])
+  @@index([guildId, userId, status])
 }
-

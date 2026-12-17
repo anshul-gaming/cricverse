@@ -8,9 +8,10 @@ export class CricVerseClient extends Client {
         intents: [
           GatewayIntentBits.Guilds,
           GatewayIntentBits.GuildMessages,
-          GatewayIntentBits.MessageContent
+          GatewayIntentBits.MessageContent,
+          GatewayIntentBits.GuildMembers,
         ],
-        partials: [Partials.Message, Partials.Channel, Partials.Reaction]
+        partials: [Partials.Message, Partials.Channel, Partials.Reaction],
       }
     );
   }
@@ -22,6 +23,6 @@ export class CricVerseClient extends Client {
       return;
     }
     await this.login(botToken);
-    logger.info('Apex CricVerse bot logged in successfully.');
+    logger.info('Echoes From The Pavilion (CricVerse IPL Sim) logged in successfully.');
   }
 }

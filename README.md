@@ -1,136 +1,54 @@
-# Apex CricVerse 🏏🏆
+# Echoes From The Pavilion — IPL Team Manager & Simulator Bot 🏏🏆
 
-### The Living Multiplayer Cricket Career Simulation MMORPG for Discord
-
-[![TypeScript](https://img.shields.io/badge/TypeScript-007ACC?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Discord.js v14](https://img.shields.io/badge/Discord.js-v14-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.js.org/)
-[![Prisma ORM](https://img.shields.io/badge/Prisma-2D3748?style=for-the-badge&logo=prisma&logoColor=white)](https://www.prisma.io/)
-[![Node.js](https://img.shields.io/badge/Node.js-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)](https://nodejs.org/)
+A complete **IPL Franchise Management, Mega Auction, Fantasy, Predictions & 20-Over Cricket Simulator** for Discord (Slash `/` + Prefix `-` commands, Interactive Buttons & Select Menus, Meridian Crown Canvas Cards, and Crash-Safe PostgreSQL Persistence).
 
 ---
 
-## 🌟 Overview
+## Core Features
 
-**Apex CricVerse** is a Discord-native living career MMORPG that turns a Discord server into a persistent cricket world. Starting as a grassroots academy rookie, players travel through campus facilities, train at the nets, upgrade 15 individual attributes, buy superbikes and supercars to cut travel cooldowns, sign real-world brand endorsements, engage in interactive 10-second delivery duels, and rise to Franchise and World Cup glory.
-
-CricVerse operates in tandem with **LeagueMaster**, which acts as the governing cricket federation, tournament host, and ESPN Cricinfo media network.
-
----
-
-## 🧭 The 8 Core Subsystems
-
-```
-                                ┌──────────────────────────────────────────────┐
-                                │           APEX CRICVERSE UNIVERSE            │
-                                └──────────────────────┬───────────────────────┘
-                                                       │
-         ┌───────────────────┬─────────────────────────┼─────────────────────────┬───────────────────┐
-         ▼                   ▼                         ▼                         ▼                   ▼
-   1. SPATIAL WORLD    2. 15 ATTRIBUTES         3. STAMINA &             4. SOCIAL MEDIA       5. DELIVERY DUEL
-      & CAMPUS            & DERIVED RATINGS        RECOVERY                 & BRANDS              MIND-GAME
-   • 7 Locations       • BAT, BOWL, FLD         • 100 Max Cap            • CricTwit chirps     • Yorker vs Scoop
-   • Dynamic Perms     • Dynamic Rank Cost      • Physio & Cryo Clinic   • Likes & Trolls      • 10s Secret choices
-   • Cooldown Vehicles • 8 Player Archetypes    • Energy Drinks          • Daily Wealth Tax    • Real-time agency
-```
-
-### 1. Spatial Campus Navigation (`-travel`)
-Channels are hidden and shown dynamically using Discord permission overwrites so each player is physically in one facility at a time:
-- 🏏 **The Cricket Nets (`#cricket-nets` / `-travel cn`)**: Net practice sessions (`-train`).
-- 🔬 **Sports Science & Biomechanics Lab (`#sports-lab` / `-travel sl`)**: Upgrading attributes (`-sptrain`).
-- 🛍️ **Gear Pavilion (`#gear-pavilion` / `-travel gp`)**: Bats, spikes, energy drinks.
-- 📸 **Media & Press Center (`#press-center` / `-travel pc`)**: Brand endorsements (`-advert`).
-- ❄️ **Physio & Cryo Clinic (`#physio-clinic` / `-travel ps`)**: Free stamina recovery (`-recovery`).
-- 🏟️ **Local Club Pavilion (`#club-pavilion` / `-travel cp`)**: Coaching & fan signing.
-- 🏎️ **Luxury Dealership (`#dealership` / `-travel ld`)**: Exotic rides slashing cooldowns from 20m down to 1m.
-
-### 2. 15 Granular Attributes & Dynamic Ranking Costs
-- **Batting**: Power (`PWR`), Timing (`TIM`), Defensive Tech (`DEF`), Running (`RUN`).
-- **Bowling**: Pace & Seam (`PAC`), Swing (`SWG`), Spin & Drift (`SPN`), Line & Length (`ACC`).
-- **Fielding**: Catching (`CAT`), Throwing (`THR`), Ground Agility (`AGI`), Glovework (`GLV`).
-- **Mental/Physical**: Composure (`CMP`), Stamina (`STA`), Cricket IQ (`IQ`).
-- **Dynamic Research Algorithm**: The server's lowest rated player pays only 3 TP to upgrade, while the #1 superstar pays 15 TP, naturally balancing competition.
-
-### 3. Active Delivery Mind-Game Duels
-During high-leverage deliveries, bowlers and batsmen engage in a **10-second secret duel**:
-- **Bowler**: Yorker, Bouncer, Slower Cutter, Wide Tramline.
-- **Batter**: Step-Out Loft, Helicopter Shot, Compact Defense, 360° Dilscoop.
-
-### 4. Social Media Sim ("CricTwit"), Endorsements & Wealth Taxes
-- Post chirps with `-chirp <text>`: Peer reactions alter follower counts (👍 $+100\text{k}$ fans, 👎 $-50\text{k}$ fans).
-- Overnight relevancy decay: Inactive players lose 5% of their followers daily.
-- Progressive wealth tax: 5% daily tax collected on wealth exceeding 1,000,000 coins.
+- **10 Official IPL Franchises (`MI`, `CSK`, `RCB`, `KKR`, `SRH`, `DC`, `RR`, `PBKS`, `LSG`, `GT`)**:
+  - Bundled official PNG logos (`assets/teams/*.png`), home stadiums & capacities, pitch profiles (`FLAT_HIGHWAY`, `PACE_BOUNCE`, `SPIN_TURNER`, `BALANCED`), franchise mottos, IPL titles, and ₹120 Cr purses.
+  - `/team` (`-team`) renders a **Franchise Info Showcase Card** with team logo, manager, captain/VC, keeper, purse left, squad depth, overseas slots, standings record, NRR, and Top 4 marquee stars with portraits.
+- **282 Real IPL & International Players (Strictly 0 Pakistan Players)**:
+  - Granular **0–100 ratings**: `OVR`, `BAT`, `BWL`, `FLD`, `WK`, `Bat vs Pace`, `Bat vs Spin`, `Power`, `Timing`, `Pace Speed`, `Swing/Seam`, `Death Bowling`, `Spin Turn`, `Spin Control`, `Temperament`, and `Fitness`.
+  - Complete roles: Specialist Batters, Wicketkeepers, `PACE_ALL_ROUNDER`, `SPIN_ALL_ROUNDER`, Fast Bowlers, and Spinners.
+  - Live cricketer photos fetched and cached locally from Wikipedia (`assets/players/`) with `/player view` rendering a LeagueMaster-style **Meridian Player Stats Card**.
+- **Meridian Crown & Stats Visual Engine (`@napi-rs/canvas`)**:
+  - `/standings` — **IPL Points Table** card with team logos, green Playoff qualification indicators, NRR, and PTS.
+  - `/schedule list` & `/schedule results` — **Matchday Fixtures & Results** cards with dual match columns and venue/result tags.
+  - `/caps` — **Orange Cap**, **Purple Cap**, **MVP Race**, and **Most Sixes** leaderboard cards with cricketer portraits and team logos.
+- **Manager Registration, Retentions & Live Mega Auction**:
+  - `/register` (`-register`), `/admin assign`, `/admin sack`, `/admin assistant` (temporary Assistant Coach).
+  - `/retain`, `/release`, `/retentions` (up to 6 retentions, max 2 overseas), plus `/admin loadeftp` to load the exact EFTP Season 1 Retention List (`₹542.45 Cr` total across retained teams) and `/admin stimulus` to grant bonus purse to teams at or below a balance threshold.
+  - **Crash-Safe Live Auction**: interactive bid buttons (`Bid Min`, `+50L`, `+1Cr`, `+2Cr`), `/bid`, **channel-text bidding** (`2cr`, `150l`, `4.5`), anti-sniping timer extensions, `/auction sneakpeek`, accelerated unsold round, and boot-time active lot recovery.
+- **80% Stats / 20% Match Factors 20-Over Engine (`matchEngine.ts` + `matchVariance.ts`)**:
+  - **≥80% skill-driven**: 0–100 player matchup attributes, XI batting order, Captain temperament aura, Keeper keeping rating, phase tactics (`PP`, `MID`, `DEATH`), and Impact Player subs drive match results (~84% win rate for a +7 OVR squad gap; ~50% for even squads over 100-match calibration).
+  - **≤20% match-factors budget**: pitch behavior, dynamic weather & 2nd-innings night dew, mild anti-snowball form/underdog shift, home ground aura, and umpire personality stay strictly bounded inside 20%.
+  - Supports **Fast Sim** & **Live Phase Broadcast**, **Super Over** ties, League Round-Robin + Top-4 Playoffs (`Q1`, `Eliminator`, `Q2`, `Final`).
+- **IPL Fantasy 5, Odds & Match Predictions**:
+  - `/fantasy pick`, `/fantasy my`, `/fantasy lb` (3 Starters with `2x` Captain + 2 Bench slots scored automatically on every completed league match).
+  - `/odds` & `/predict place`, `/predict wallet` (pre-match win probabilities, decimal odds, and coin payouts settled automatically after each match).
 
 ---
 
-## 📋 Command Matrix
+## Command Summary (`/` Slash & `-` Prefix)
 
-| Category | Command | Description | Location / Permission |
-| :--- | :--- | :--- | :--- |
-| **Profile** | `-profile [@user]` | View player card, BAT/BOWL/FLD ratings & 15 attributes | Everywhere |
-| | `-setdesc <text>` | Set personal profile bio (max 100 chars) | Everywhere |
-| | `-lb [category]` | Leaderboards (runs, wickets, coins, fans, TP) | Everywhere |
-| **Travel** | `-locations` | List all 7 campus facilities & active position | Everywhere |
-| | `-travel <alias>` | Travel between locations (`cn`, `sl`, `gp`, `pc`, `ps`, `cp`, `ld`) | Everywhere |
-| | `-showroom` | Inspect exotic vehicles and cooldown reductions | Everywhere |
-| | `-vehiclebuy <alias>` | Purchase a superbike or supercar | Dealership (`#dealership`) |
-| **Training** | `-train [vip\|noeffort]` | Net training session for Training Points | Nets (`#cricket-nets`) |
-| | `-sptrain <attr>` | Biomechanical attribute upgrade (dynamic TP cost) | Sports Lab (`#sports-lab`) |
-| | `-recovery` | Free stamina restoration (12h cooldown) | Physio Clinic (`#physio-clinic`) |
-| **Economy** | `-advert [deal]` | Sign brand endorsements (CEAT, Red Bull, Dream11, MRF) | Press Center (`#press-center`) |
-| | `-coaching` | Coach academy rookies (+50k coins, 2h cooldown) | Club Pavilion (`#club-pavilion`) |
-| | `-meetgreet` | Autograph signing session (+50k fans, 2h cooldown) | Club Pavilion (`#club-pavilion`) |
-| | `-chirp <text>` | Post a message on CricTwit for peer reactions | Everywhere |
-| **Matches & DRS** | `-duel [@user]` | 10-second delivery mind-game duel with interactive buttons | Everywhere |
-| | `-match [t5\|t10]` | Live over-by-over match with RHB/LHB synergy & Cricinfo news recap | Everywhere |
-| | `-pitchreport [type]` | Inspect pitch moisture, cracks, and dew forecast | Everywhere |
-| | `-toss <heads\|tails>` | Matchday coin flip for batting or bowling first | Everywhere |
-| | `-drs [lbw\|edge] [call]` | Third Umpire Hawk-Eye & UltraEdge Snicko decision review | Everywhere |
-| **Masteries** | `-masteries` | View unlocked batting & bowling signature techniques | Everywhere |
-| | `-mastery upgrade <move>` | Spend TP & coins to upgrade signature moves (Lvl 1 to 5) | Everywhere |
-| **Mega Auction** | `-auction [start\|status]` | Enter the live auction room or put a player on the gavel | Everywhere |
-| | `-bid <club_alias> <coins>` | Place a franchise bid on the active player lot | Everywhere |
-| | `-rtm <club_alias>` | Exercise Right-to-Match card to match winning bid and keep player | Everywhere |
-| | `-clubs` | View official franchise clubs, budgets, and rosters | Everywhere |
-| **Spectator Fantasy** | `-fantasy [create\|lb]` | Build Dream XI fantasy lineup with 2x captain / 1.5x vice-captain | Everywhere |
-| | `-odds [home] [away]` | View live in-play win probabilities and bookmaker odds | Everywhere |
-| | `-predict <team> <coins>` | Place prediction bets on match outcomes | Everywhere |
-| **Server Setup** | `-setup` | Automatically creates all 7 campus facilities, categories & channels | Admin |
-| | `-hidecat <cat> [@role]` | Hide an entire category and sync channels | Admin |
-| | `-showcat <cat> [@role]` | Reveal a category and unlock channels | Admin |
-| | `-campushide <on\|off>` | Toggle between Spatial Travel Mode (hidden) and Open Campus Mode (visible) | Admin |
-| **DevOps** | `-gitpull [branch]` | Hot pull with auto-compilation test & zero-downtime rollback | Bot Owner |
-| | `-gitpullback` | Emergency one-command rollback to previous working commit | Bot Owner |
+- **League & Scouting**: `/help`, `/setup`, `/register`, `/teams`, `/team`, `/player view`, `/player search`
+- **Retentions & Auction**: `/retain`, `/release`, `/retentions`, `/auction next|status|pause|sold|unsold|timer|sneakpeek`, `/bid` (or type `2cr` / `150l` in the auction channel)
+- **Squad & Tactics**: `/squad`, `/lineup view|auto|set|captain|vicecaptain|keeper`, `/tactics`
+- **Matches & Stats**: `/schedule generate|list|results|playoffs`, `/match sim|friendly|scorecard`, `/standings`, `/caps`
+- **Fantasy & Predictions**: `/fantasy pick|my|lb`, `/odds`, `/predict place|wallet`
+- **Commissioner (`/admin`)**: `megaauction`, `loadeftp`, `lockretentions`, `registration`, `assign`, `sack`, `assistant`, `purse`, `stimulus`, `autofillsquads`, `newseason`, `setlogo`
 
 ---
 
-## 🛠️ Quick Start & Setup
+## Quick Start
 
-### Prerequisites
-- Node.js 20+
-- PostgreSQL Database
-- pnpm package manager
-
-### Installation
 ```bash
-# Clone the repository
-git clone https://github.com/anshul-gaming/cricverse.git
-cd cricverse
-
-# Install dependencies
 pnpm install
-
-# Configure environment variables
-cp .env.example .env
-# Edit .env with your DISCORD_TOKEN and DATABASE_URL
-
-# Generate Prisma Client & Push Schema
-pnpm prisma generate
-pnpm prisma db push
-
-# Start in development mode
-pnpm dev
-
-# Build and start in production
+cp .env.example .env   # Configure DATABASE_URL and DISCORD_TOKEN (or CRICVERSE_TOKEN)
+pnpm prisma:generate
+pnpm prisma:push
 pnpm build
 pnpm start
 ```

@@ -1,0 +1,363 @@
+import { prisma } from '../database/prisma.js';
+import {
+  DEFAULT_MAX_CAPPED_INDIAN_RETENTIONS,
+  DEFAULT_MAX_UNCAPPED_RETENTIONS,
+  MAX_RETENTION_PRICE_LAKHS,
+  classifyCoreRetentionBucket,
+  computeMaxSafeSpendLakhs,
+  computeStatBasedRetentionPriceLakhs,
+} from '../config/constants.js';
+import { resolveTeamCode } from '../config/teams.js';
+import { formatLakhs } from '../utils/formatters.js';
+import { findPlayerByQuery } from './playerService.js';
+import { resolveUserTeam } from './registrationService.js';
+import type { CricketPlayer } from '../../generated/prisma/client/client.js';
+
+export async function getEligiblePreviousSeasonPlayers(
+  seasonId: string,
+  teamCode: string
+): Promise<{ players: CricketPlayer[]; sourceLabel: string }> {
+  const season = await prisma.leagueSeason.findUnique({ where: { id: seasonId } });
+  if (season && season.seasonNumber > 1) {
+    const prevSeason = await prisma.leagueSeason.findFirst({
+      where: { guildId: season.guildId, seasonNumber: season.seasonNumber - 1 },
+    });
+    if (prevSeason) {
+      const prevTeam = await prisma.franchiseTeam.findUnique({
+        where: { seasonId_code: { seasonId: prevSeason.id, code: teamCode } },
+      });
+      if (prevTeam) {
+        const prevRows = await prisma.teamRosterPlayer.findMany({
+          where: { teamId: prevTeam.id },
+          include: { player: true },
+          orderBy: { player: { overallRating: 'desc' } },
+        });
+        if (prevRows.length > 0) {
+          return {
+            players: prevRows.map((r) => r.player),
+            sourceLabel: `Season ${prevSeason.seasonNumber} ${teamCode} Squad`,
+          };
+        }
+      }
+    }
+  }
+
+  const players = await prisma.cricketPlayer.findMany({
+    where: { defaultTeamCode: teamCode },
+    orderBy: [{ overallRating: 'desc' }, { name: 'asc' }],
+  });
+  return {
+    players,
+    sourceLabel: `Previous IPL Season ${teamCode} Squad`,
+  };
+}
+
+export async function findPlayerPreviousTeamCode(
+  seasonId: string,
+  playerId: string,
+  defaultTeamCode: string | null
+): Promise<string | null> {
+  const season = await prisma.leagueSeason.findUnique({ where: { id: seasonId } });
+  if (season && season.seasonNumber > 1) {
+    const prevSeason = await prisma.leagueSeason.findFirst({
+      where: { guildId: season.guildId, seasonNumber: season.seasonNumber - 1 },
+    });
+    if (prevSeason) {
+      const prevRow = await prisma.teamRosterPlayer.findUnique({
+        where: { seasonId_playerId: { seasonId: prevSeason.id, playerId } },
+        include: { team: { select: { code: true } } },
+      });
+      if (prevRow) return prevRow.team.code;
+    }
+  }
+  return defaultTeamCode;
+}
+
+export async function retainPlayerForTeam(opts: {
+  seasonId: string;
+  actorUserId: string;
+  isAdmin: boolean;
+  playerQuery: string;
+  teamOverride?: string;
+  customPriceLakhs?: number;
+  memberRoleIds?: string[];
+}): Promise<{ success: boolean; message: string }> {
+  const season = await prisma.leagueSeason.findUnique({ where: { id: opts.seasonId } });
+  if (!season) return { success: false, message: '❌ Active season not found.' };
+
+  if (season.retentionLocked && !opts.isAdmin) {
+    return { success: false, message: '🔒 Retention deadline has passed and retentions are locked!' };
+  }
+
+  let team = null;
+  if (opts.teamOverride && opts.isAdmin) {
+    const code = resolveTeamCode(opts.teamOverride);
+    if (!code) return { success: false, message: `❌ Unknown team \`${opts.teamOverride}\`.` };
+    team = await prisma.franchiseTeam.findUnique({
+      where: { seasonId_code: { seasonId: season.id, code } },
+    });
+  } else {
+    team = await resolveUserTeam(season.id, opts.actorUserId, opts.memberRoleIds || []);
+  }
+
+  if (!team) {
+    return {
+      success: false,
+      message: '❌ You are not assigned as Manager or Assistant Coach of any IPL team yet. Use `/register` first!',
+    };
+  }
+
+  const player = await findPlayerByQuery(opts.playerQuery);
+  if (!player) {
+    return {
+      success: false,
+      message: `❌ Could not find real player matching \`${opts.playerQuery}\`. Try \`/player search\` to inspect exact names.`,
+    };
+  }
+
+  const prevCode = await findPlayerPreviousTeamCode(season.id, player.id, player.defaultTeamCode);
+  if (prevCode !== team.code) {
+    return {
+      success: false,
+      message:
+        `❌ **${player.name}** did not play for ${team.emoji} **${team.name}** in the previous IPL season` +
+        `${prevCode ? ` (belongs to **${prevCode}**)` : ' (Unattached Auction Pool player)'}.\n` +
+        `Run \`/retain\` without a player name to view all eligible **${team.code}** retention candidates & stat prices!`,
+    };
+  }
+
+  return await prisma.$transaction(async (tx) => {
+    const existingOwner = await tx.teamRosterPlayer.findUnique({
+      where: { seasonId_playerId: { seasonId: season.id, playerId: player.id } },
+      include: { team: true },
+    });
+    if (existingOwner) {
+      return {
+        success: false,
+        message: `❌ **${player.name}** is already signed/retained by ${existingOwner.team.emoji} **${existingOwner.team.name}**.`,
+      };
+    }
+
+    const currentRoster = await tx.teamRosterPlayer.findMany({
+      where: { teamId: team.id },
+      include: { player: true },
+    });
+
+    const retainedList = currentRoster.filter((r) => r.acquiredVia === 'RETENTION');
+    if (retainedList.length >= season.maxRetentions) {
+      return {
+        success: false,
+        message: `❌ ${team.emoji} **${team.name}** has already reached the max **${season.maxRetentions} retentions**!`,
+      };
+    }
+
+    // Strict IRL IPL bucket check: 3 Capped Indians + 1 Foreigner + 1 Uncapped Indian = 5 slots
+    const bucket = classifyCoreRetentionBucket(player);
+    let cappedIndCount = 0;
+    let overseasCount = 0;
+    let uncappedIndCount = 0;
+    for (const r of retainedList) {
+      const b = classifyCoreRetentionBucket(r.player);
+      if (b === 'CAPPED_IND') cappedIndCount++;
+      else if (b === 'OVERSEAS') overseasCount++;
+      else uncappedIndCount++;
+    }
+
+    if (bucket === 'CAPPED_IND' && cappedIndCount >= DEFAULT_MAX_CAPPED_INDIAN_RETENTIONS) {
+      return {
+        success: false,
+        message:
+          `❌ IPL Retention Cap Reached: Max **${DEFAULT_MAX_CAPPED_INDIAN_RETENTIONS} Capped Indians** allowed! ` +
+          `(Leave unused slots open for **🪪 RTM Cards** in the Mega Auction.)`,
+      };
+    }
+    if (bucket === 'OVERSEAS' && overseasCount >= season.maxOverseasRetentions) {
+      return {
+        success: false,
+        message:
+          `❌ Foreigner Cap Reached: Max **${season.maxOverseasRetentions} Overseas player** allowed on retention!`,
+      };
+    }
+    if (bucket === 'UNCAPPED_IND' && uncappedIndCount >= DEFAULT_MAX_UNCAPPED_RETENTIONS) {
+      return {
+        success: false,
+        message:
+          `❌ Uncapped Cap Reached: Max **${DEFAULT_MAX_UNCAPPED_RETENTIONS} Uncapped Indian** allowed on retention!`,
+      };
+    }
+
+    const slotNumber = retainedList.length + 1;
+    const statPriceLakhs = computeStatBasedRetentionPriceLakhs(player);
+    const customApplied = Boolean(opts.customPriceLakhs && opts.isAdmin);
+    const finalPriceLakhs = Math.min(
+      MAX_RETENTION_PRICE_LAKHS,
+      customApplied ? opts.customPriceLakhs! : statPriceLakhs
+    );
+
+    const freshTeam = await tx.franchiseTeam.findUniqueOrThrow({ where: { id: team.id } });
+    const guard = computeMaxSafeSpendLakhs({
+      totalPurseLakhs: freshTeam.totalPurseLakhs,
+      spentLakhs: freshTeam.spentLakhs,
+      currentSquadCount: currentRoster.length,
+      minSquadSize: season.minSquadSize,
+    });
+
+    if (finalPriceLakhs > guard.maxSafeSpendLakhs) {
+      return {
+        success: false,
+        message:
+          `❌ Insufficient purse! Retaining **${player.name}** at **${formatLakhs(finalPriceLakhs)}** exceeds safe spend **${formatLakhs(guard.maxSafeSpendLakhs)}** ` +
+          `(Purse left: **${formatLakhs(guard.remainingPurseLakhs)}**, ₹30L/slot reserve: **${formatLakhs(guard.mandatoryReserveLakhs)}**).`,
+      };
+    }
+
+    await tx.teamRosterPlayer.create({
+      data: {
+        seasonId: season.id,
+        teamId: team.id,
+        playerId: player.id,
+        acquiredVia: 'RETENTION',
+        priceLakhs: finalPriceLakhs,
+        retentionSlot: slotNumber,
+      },
+    });
+
+    const newRetainedTotal = retainedList.length + 1;
+    const nextRtmCards = season.rtmEnabled ? Math.max(0, season.maxRetentions - newRetainedTotal) : 0;
+
+    await tx.franchiseTeam.update({
+      where: { id: team.id },
+      data: {
+        spentLakhs: { increment: finalPriceLakhs },
+        rtmCardsLeft: nextRtmCards,
+      },
+    });
+
+    const newPurse = guard.remainingPurseLakhs - finalPriceLakhs;
+    const tagLabel =
+      bucket === 'UNCAPPED_IND'
+        ? '🇮🇳 Uncapped Indian'
+        : bucket === 'OVERSEAS'
+        ? `✈️ Overseas (${player.country})`
+        : '🇮🇳 Capped Indian';
+    const pricingNote =
+      opts.customPriceLakhs && !opts.isAdmin
+        ? `\nℹ️ *Stat-based valuation applied automatically (**OVR ${player.overallRating}**, Max ${formatLakhs(MAX_RETENTION_PRICE_LAKHS)}).*`
+        : customApplied
+        ? ` *(Commissioner Override • Cap ${formatLakhs(MAX_RETENTION_PRICE_LAKHS)})*`
+        : ` *(Stat Valuation • OVR ${player.overallRating})*`;
+
+    return {
+      success: true,
+      message:
+        `✅ ${team.emoji} **${team.name}** retained **${player.name}** (${tagLabel} • ${player.retentionCategory}) ` +
+        `for **${formatLakhs(finalPriceLakhs)}**${pricingNote} [${newRetainedTotal}/${season.maxRetentions}]\n` +
+        `🪪 **RTM Cards Left for Auction:** **${nextRtmCards}** • 💰 **Remaining Purse:** **${formatLakhs(newPurse)}**`,
+    };
+  });
+}
+
+export async function releaseRetainedPlayer(opts: {
+  seasonId: string;
+  actorUserId: string;
+  isAdmin: boolean;
+  playerQuery: string;
+  teamOverride?: string;
+  memberRoleIds?: string[];
+}): Promise<{ success: boolean; message: string }> {
+  const season = await prisma.leagueSeason.findUnique({ where: { id: opts.seasonId } });
+  if (!season) return { success: false, message: '❌ Active season not found.' };
+
+  if (season.retentionLocked && !opts.isAdmin) {
+    return { success: false, message: '🔒 Retentions are locked; only admins can release a retained player.' };
+  }
+
+  let team = null;
+  if (opts.teamOverride && opts.isAdmin) {
+    const code = resolveTeamCode(opts.teamOverride);
+    if (!code) return { success: false, message: `❌ Unknown team \`${opts.teamOverride}\`.` };
+    team = await prisma.franchiseTeam.findUnique({
+      where: { seasonId_code: { seasonId: season.id, code } },
+    });
+  } else {
+    team = await resolveUserTeam(season.id, opts.actorUserId, opts.memberRoleIds || []);
+  }
+  if (!team) return { success: false, message: '❌ You do not manage an IPL team.' };
+
+  const player = await findPlayerByQuery(opts.playerQuery);
+  if (!player) return { success: false, message: `❌ Player \`${opts.playerQuery}\` not found.` };
+
+  return await prisma.$transaction(async (tx) => {
+    const entry = await tx.teamRosterPlayer.findUnique({
+      where: { seasonId_playerId: { seasonId: season.id, playerId: player.id } },
+    });
+    if (!entry || entry.teamId !== team.id || entry.acquiredVia !== 'RETENTION') {
+      return {
+        success: false,
+        message: `❌ **${player.name}** is not in ${team.emoji} **${team.name}**'s retention list.`,
+      };
+    }
+
+    await tx.teamRosterPlayer.delete({ where: { id: entry.id } });
+    const retainedAfter = await tx.teamRosterPlayer.count({
+      where: { teamId: team.id, acquiredVia: 'RETENTION' },
+    });
+    const nextRtmCards = season.rtmEnabled ? Math.max(0, season.maxRetentions - retainedAfter) : 0;
+
+    await tx.franchiseTeam.update({
+      where: { id: team.id },
+      data: {
+        spentLakhs: { decrement: entry.priceLakhs },
+        rtmCardsLeft: nextRtmCards,
+      },
+    });
+
+    return {
+      success: true,
+      message:
+        `🔓 Released **${player.name}** back to the auction pool. Refunded **${formatLakhs(entry.priceLakhs)}** to ${team.emoji} **${team.name}**.\n` +
+        `🪪 **RTM Cards Available for Auction:** **${nextRtmCards}**`,
+    };
+  });
+}
+
+export async function getSeasonRetentionSummary(seasonId: string) {
+  const season = await prisma.leagueSeason.findUnique({ where: { id: seasonId } });
+  const teams = await prisma.franchiseTeam.findMany({
+    where: { seasonId },
+    include: {
+      roster: {
+        where: { acquiredVia: 'RETENTION' },
+        include: { player: true },
+        orderBy: [{ retentionSlot: 'asc' }, { priceLakhs: 'desc' }],
+      },
+    },
+    orderBy: { code: 'asc' },
+  });
+
+  let totalPurseUsedLakhs = 0;
+  const blocks = teams
+    .filter((t) => t.roster.length > 0 || t.rtmCardsLeft > 0)
+    .map((t) => {
+      const teamSpent = t.roster.reduce((sum, r) => sum + r.priceLakhs, 0);
+      totalPurseUsedLakhs += teamSpent;
+      const rtmCount = season?.rtmEnabled ? Math.max(0, season.maxRetentions - t.roster.length) : t.rtmCardsLeft;
+      const lines = t.roster.map((r) => {
+        const b = classifyCoreRetentionBucket(r.player);
+        const tag = b === 'UNCAPPED_IND' ? 'Uncapped IND' : b === 'OVERSEAS' ? 'Overseas' : 'Capped IND';
+        return `• ${r.player.name} (${formatLakhs(r.priceLakhs)}) - ${tag}`;
+      });
+      return {
+        code: t.code,
+        name: t.name,
+        emoji: t.emoji,
+        count: t.roster.length,
+        rtmCardsLeft: rtmCount,
+        spentLakhs: teamSpent,
+        remainingLakhs: t.totalPurseLakhs - t.spentLakhs,
+        lines,
+      };
+    });
+
+  return { blocks, totalPurseUsedLakhs, allTeams: teams };
+}

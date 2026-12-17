@@ -1,0 +1,143 @@
+import { prisma } from '../database/prisma.js';
+import { ALL_REAL_PLAYERS } from '../data/playersCatalog.js';
+import type { CricketPlayer } from '../../generated/prisma/client/client.js';
+
+let seededOnce = false;
+
+export async function ensurePlayerCatalogSeeded(): Promise<number> {
+  if (seededOnce) {
+    const count = await prisma.cricketPlayer.count();
+    if (count >= ALL_REAL_PLAYERS.length) return count;
+  }
+
+  // Upsert in manageable chunks so both first-boot and catalog updates stay synced
+  const existing = await prisma.cricketPlayer.findMany({
+    select: { slug: true },
+  });
+  const existingSlugs = new Set(existing.map((r) => r.slug));
+
+  const toCreate = ALL_REAL_PLAYERS.filter((p) => !existingSlugs.has(p.slug));
+  if (toCreate.length > 0) {
+    await prisma.cricketPlayer.createMany({
+      data: toCreate.map((p) => ({
+        slug: p.slug,
+        name: p.name,
+        country: p.country,
+        isOverseas: p.isOverseas,
+        isUncapped: p.isUncapped,
+        age: p.age,
+        defaultTeamCode: p.defaultTeamCode,
+        auctionSet: p.auctionSet,
+        basePriceLakhs: p.basePriceLakhs,
+        primaryRole: p.primaryRole,
+        retentionCategory: p.retentionCategory,
+        allRounderType: p.allRounderType,
+        battingHand: p.battingHand,
+        battingOrderHint: p.battingOrderHint,
+        bowlingCategory: p.bowlingCategory,
+        bowlingStyle: p.bowlingStyle,
+        overallRating: p.overallRating,
+        battingOvr: p.battingOvr,
+        bowlingOvr: p.bowlingOvr,
+        fieldingOvr: p.fieldingOvr,
+        keepingOvr: p.keepingOvr,
+        batVsPace: p.batVsPace,
+        batVsSpin: p.batVsSpin,
+        batPower: p.batPower,
+        batTiming: p.batTiming,
+        paceSpeed: p.paceSpeed,
+        paceSwing: p.paceSwing,
+        paceDeath: p.paceDeath,
+        spinTurn: p.spinTurn,
+        spinControl: p.spinControl,
+        temperament: p.temperament,
+        fitness: p.fitness,
+      })),
+      skipDuplicates: true,
+    });
+  }
+
+  // Sync defaultTeamCode updates for existing players if catalog gained previous-season links
+  const existingFull = await prisma.cricketPlayer.findMany({
+    select: { slug: true, defaultTeamCode: true },
+  });
+  const catalogBySlug = new Map(ALL_REAL_PLAYERS.map((p) => [p.slug, p]));
+  for (const row of existingFull) {
+    const src = catalogBySlug.get(row.slug);
+    if (src && src.defaultTeamCode && row.defaultTeamCode !== src.defaultTeamCode) {
+      await prisma.cricketPlayer.update({
+        where: { slug: row.slug },
+        data: { defaultTeamCode: src.defaultTeamCode },
+      });
+    }
+  }
+
+  seededOnce = true;
+  return await prisma.cricketPlayer.count();
+}
+
+export async function findPlayerByQuery(query: string): Promise<CricketPlayer | null> {
+  const trimmed = query.trim();
+  if (!trimmed) return null;
+
+  const exact = await prisma.cricketPlayer.findFirst({
+    where: {
+      name: { equals: trimmed, mode: 'insensitive' },
+    },
+  });
+  if (exact) return exact;
+
+  const slugMatch = await prisma.cricketPlayer.findUnique({
+    where: { slug: trimmed.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') },
+  });
+  if (slugMatch) return slugMatch;
+
+  const starts = await prisma.cricketPlayer.findFirst({
+    where: {
+      name: { startsWith: trimmed, mode: 'insensitive' },
+    },
+    orderBy: { overallRating: 'desc' },
+  });
+  if (starts) return starts;
+
+  return await prisma.cricketPlayer.findFirst({
+    where: {
+      name: { contains: trimmed, mode: 'insensitive' },
+    },
+    orderBy: { overallRating: 'desc' },
+  });
+}
+
+export async function searchPlayers(opts: {
+  query?: string;
+  role?: string;
+  countryType?: 'INDIAN' | 'OVERSEAS' | 'ALL';
+  auctionSet?: string;
+  bowlingCategory?: string;
+  limit?: number;
+}): Promise<CricketPlayer[]> {
+  const where: any = {};
+  if (opts.query?.trim()) {
+    where.name = { contains: opts.query.trim(), mode: 'insensitive' };
+  }
+  if (opts.role && opts.role !== 'ALL') {
+    where.primaryRole = opts.role;
+  }
+  if (opts.countryType === 'INDIAN') {
+    where.isOverseas = false;
+  } else if (opts.countryType === 'OVERSEAS') {
+    where.isOverseas = true;
+  }
+  if (opts.auctionSet && opts.auctionSet !== 'ALL') {
+    where.auctionSet = opts.auctionSet;
+  }
+  if (opts.bowlingCategory && opts.bowlingCategory !== 'ALL') {
+    where.bowlingCategory = opts.bowlingCategory;
+  }
+
+  return await prisma.cricketPlayer.findMany({
+    where,
+    orderBy: [{ overallRating: 'desc' }, { name: 'asc' }],
+    take: opts.limit ?? 20,
+  });
+}

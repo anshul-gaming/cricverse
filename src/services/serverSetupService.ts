@@ -1,0 +1,867 @@
+import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  ChannelType,
+  EmbedBuilder,
+  PermissionFlagsBits,
+  type CategoryChannel,
+  type Client,
+  type Guild,
+  type OverwriteResolvable,
+  type Role,
+  type TextChannel,
+} from 'discord.js';
+import { prisma } from '../database/prisma.js';
+import { IPL_FRANCHISES } from '../config/teams.js';
+import { getOrCreateActiveSeason } from './seasonService.js';
+
+const LEGACY_ROLE_NAMES = new Set(
+  [
+    // Old LeagueMaster regions, demographics & scrim statuses
+    'africa region',
+    'oceania region',
+    'sa region',
+    'antarctica region',
+    'na region',
+    'eu region',
+    'asia region',
+    'male',
+    'female',
+    'non-binary',
+    'looking for team',
+    'free agent',
+    'looking to scrim',
+    'casual player',
+    'competitive player',
+    // Old color roles
+    'red',
+    'orange',
+    'yellow',
+    'green',
+    'blue',
+    'purple',
+    'black',
+    'white',
+    'brown',
+    'pink',
+    'cyan',
+    'grey',
+    'gold',
+    'deep pink',
+    'spring green',
+    'dodger blue',
+    'orange red',
+    'orchid',
+    'indigo',
+    'crimson',
+    'lime green',
+    'turquoise',
+    'dark orange',
+    'blue violet',
+    'dark brown',
+    // Old ping clutter & Career RPG / football LeagueMaster roles
+    'announcements',
+    'giveaways',
+    'tournaments',
+    'auctions',
+    'minigames',
+    'events',
+    '👑 franchise owner',
+    '⭐ international superstar',
+    '🏏 first-class professional',
+    '🧢 academy rookie',
+    '🌟 vip booster',
+    '📰 news ping',
+    '🎙️ cricinfo media',
+    '👑 team captain',
+    '🥈 vice-captain',
+    '🔨 auction bidder',
+    '🏟️ tournament participant',
+    '🎟️ registered player',
+    '📝 captain applicant',
+    '🟢 sold player',
+    '🔴 unsold player',
+    '📋 active roster',
+    '🔄 sub / reserve',
+  ].map((s) => s.toLowerCase())
+);
+
+const LEGACY_CATEGORY_KEYWORDS = [
+  'cricverse campus',
+  'tournaments & arena',
+  'teams & league',
+];
+
+const LEGACY_CHANNEL_NAMES_TO_DELETE = new Set([
+  'roles',
+  'cricket-nets',
+  'sports-lab',
+  'gear-pavilion',
+  'press-center',
+  'physio-clinic',
+  'club-pavilion',
+  'dealership',
+  'cricket-news',
+  'crictwit-feed',
+  'ai-chat',
+  'minigames-1',
+  'minigames-2',
+  'giveaways',
+  'player-lounge',
+  'transfers',
+  'free-agents',
+  'rosters',
+  'teams',
+  'team-purses',
+  'player-search',
+  'predictions',
+  'tournament-announcements',
+  'hall-of-fame',
+  'auction-room',
+  'spectator-fantasy',
+  'captains-forum',
+  'auction-announcements',
+  'live-auction',
+  'auction-history',
+  'pools',
+  'unsold',
+  'match-schedule',
+  'points-table',
+  'match-results',
+]);
+
+function normalizeChannelSlug(name: string): string {
+  // Strip decorative box-bracket prefixes like 『👋』 or 💙┆ to compare clean channel slugs
+  const stripped = name.replace(/^[^a-zA-Z0-9]+/u, '');
+  const parts = stripped.split(/[』┆]/u);
+  const tail = parts[parts.length - 1] || stripped;
+  return tail.toLowerCase().replace(/[^a-z0-9-]/g, '').trim();
+}
+
+async function clearBotAndLegacyMessages(ch: TextChannel, botId: string): Promise<void> {
+  const msgs = await ch.messages.fetch({ limit: 35 }).catch(() => null);
+  if (!msgs) return;
+  for (const m of msgs.values()) {
+    if (m.author.bot || m.author.id === botId) {
+      await m.delete().catch(() => {});
+    }
+  }
+}
+
+async function ensureCategory(
+  guild: Guild,
+  name: string,
+  keyword: string,
+  overwrites?: OverwriteResolvable[]
+): Promise<CategoryChannel> {
+  await guild.channels.fetch();
+  const existing = guild.channels.cache.find(
+    (c) =>
+      c.type === ChannelType.GuildCategory &&
+      (c.name.toLowerCase() === name.toLowerCase() || c.name.toLowerCase().includes(keyword.toLowerCase()))
+  ) as CategoryChannel | undefined;
+
+  if (existing) {
+    if (existing.name !== name) await existing.setName(name).catch(() => {});
+    if (overwrites) await existing.permissionOverwrites.set(overwrites).catch(() => {});
+    return existing;
+  }
+
+  return await guild.channels.create({
+    name,
+    type: ChannelType.GuildCategory,
+    permissionOverwrites: overwrites,
+  });
+}
+
+async function ensureTextChannel(
+  guild: Guild,
+  opts: {
+    name: string;
+    slugMatch: string | string[];
+    parentId: string;
+    topic: string;
+    overwrites?: OverwriteResolvable[];
+  }
+): Promise<TextChannel> {
+  const slugs = Array.isArray(opts.slugMatch) ? opts.slugMatch : [opts.slugMatch];
+  const existing = guild.channels.cache.find(
+    (c) =>
+      c.type === ChannelType.GuildText &&
+      slugs.includes(normalizeChannelSlug(c.name))
+  ) as TextChannel | undefined;
+
+  if (existing) {
+    if (existing.parentId !== opts.parentId) await existing.setParent(opts.parentId, { lockPermissions: false }).catch(() => {});
+    if (existing.name !== opts.name) await existing.setName(opts.name).catch(() => {});
+    if (existing.topic !== opts.topic) await existing.setTopic(opts.topic).catch(() => {});
+    if (opts.overwrites) await existing.permissionOverwrites.set(opts.overwrites).catch(() => {});
+    return existing;
+  }
+
+  return await guild.channels.create({
+    name: opts.name,
+    type: ChannelType.GuildText,
+    parent: opts.parentId,
+    topic: opts.topic,
+    permissionOverwrites: opts.overwrites,
+  });
+}
+
+async function ensureRole(
+  guild: Guild,
+  opts: { name: string; keywords: string[]; color?: `#${string}`; hoist?: boolean; mentionable?: boolean; reason: string }
+): Promise<Role | null> {
+  await guild.roles.fetch();
+  const existing = guild.roles.cache.find((r) => {
+    const low = r.name.toLowerCase();
+    return low === opts.name.toLowerCase() || opts.keywords.some((k) => low.includes(k.toLowerCase()));
+  });
+
+  if (existing) {
+    await existing
+      .edit({
+        name: opts.name,
+        ...(opts.color ? { color: opts.color } : {}),
+        ...(typeof opts.hoist === 'boolean' ? { hoist: opts.hoist } : {}),
+        ...(typeof opts.mentionable === 'boolean' ? { mentionable: opts.mentionable } : {}),
+      })
+      .catch(() => {});
+    return existing;
+  }
+
+  return await guild.roles
+    .create({
+      name: opts.name,
+      color: opts.color,
+      hoist: opts.hoist ?? false,
+      mentionable: opts.mentionable ?? true,
+      reason: opts.reason,
+    })
+    .catch(() => null);
+}
+
+/**
+ * Deletes legacy LeagueMaster / football / scrapped CricVerse Career-RPG roles and channels
+ * while preserving Owner HQ (`owner-sandbox`, `owner-console`), Staff logs, Voice, and `#general`.
+ */
+export async function cleanupLegacyDiscordClutter(guild: Guild, client: Client): Promise<{
+  deletedRoles: string[];
+  deletedChannels: string[];
+}> {
+  const deletedRoles: string[] = [];
+  const deletedChannels: string[] = [];
+
+  await Promise.all([guild.roles.fetch(), guild.channels.fetch()]);
+
+  const botMember = await guild.members.fetchMe().catch(() => null);
+  const highestBotPos = botMember?.roles.highest.position ?? 0;
+
+  for (const role of guild.roles.cache.values()) {
+    if (role.managed || role.id === guild.id) continue;
+    if (role.position >= highestBotPos) continue;
+    if (LEGACY_ROLE_NAMES.has(role.name.toLowerCase())) {
+      const ok = await role.delete('Remove deprecated legacy bot role').then(() => true).catch(() => false);
+      if (ok) deletedRoles.push(role.name);
+    }
+  }
+
+  // Never delete channels inside OWNER HQ, STAFF & LOGS, SUPPORT TICKETS, VOICE CHANNELS, or core public #general/#support/#welcome/#announcements/#rules
+  const protectedCategoryIds = new Set<string>();
+  for (const ch of guild.channels.cache.values()) {
+    if (ch.type === ChannelType.GuildCategory) {
+      const low = ch.name.toLowerCase();
+      if (low.includes('owner') || low.includes('staff') || low.includes('voice')) {
+        protectedCategoryIds.add(ch.id);
+      }
+    }
+  }
+
+  // Delete duplicate `match-arena` inside COMMUNITY, or deprecated channels listed explicitly
+  for (const ch of guild.channels.cache.values()) {
+    if (ch.parentId && protectedCategoryIds.has(ch.parentId)) continue;
+    if (ch.type === ChannelType.GuildCategory) continue;
+
+    const slug = normalizeChannelSlug(ch.name);
+    const isDuplicateCommunityArena =
+      slug === 'match-arena' &&
+      ch.parent &&
+      ch.parent.name.toLowerCase().includes('community');
+
+    if (LEGACY_CHANNEL_NAMES_TO_DELETE.has(slug) || isDuplicateCommunityArena) {
+      const label = ch.name;
+      const ok = await ch.delete('Remove obsolete previous bot idea channel').then(() => true).catch(() => false);
+      if (ok) deletedChannels.push(label);
+    }
+  }
+
+  // Delete empty/legacy categories
+  await guild.channels.fetch();
+  for (const cat of guild.channels.cache.values()) {
+    if (cat.type !== ChannelType.GuildCategory) continue;
+    const low = cat.name.toLowerCase();
+    const hasLegacyKeyword = LEGACY_CATEGORY_KEYWORDS.some((k) => low.includes(k));
+    if (hasLegacyKeyword || low === '💰 auction' || low.includes('support tickets')) {
+      const hasChildren = guild.channels.cache.some((c) => c.parentId === cat.id);
+      if (!hasChildren) {
+        const label = cat.name;
+        const ok = await cat.delete('Remove empty legacy category').then(() => true).catch(() => false);
+        if (ok) deletedChannels.push(label);
+      }
+    }
+  }
+
+  // Clean obsolete bot info messages in preserved channels (`#owner-console`, `#welcome`, `#rules`, `#faq`/`how-to-play`)
+  const ownerConsole = guild.channels.cache.find(
+    (c) => c.type === ChannelType.GuildText && normalizeChannelSlug(c.name) === 'owner-console'
+  ) as TextChannel | undefined;
+  if (ownerConsole && client.user) {
+    const msgs = await ownerConsole.messages.fetch({ limit: 15 }).catch(() => null);
+    if (msgs) {
+      for (const m of msgs.values()) {
+        if (
+          m.embeds?.[0]?.title?.includes('Apex CricVerse') ||
+          m.content?.includes('An unexpected error occurred') ||
+          m.content === '-help'
+        ) {
+          await m.delete().catch(() => {});
+        }
+      }
+    }
+  }
+
+  return { deletedRoles, deletedChannels };
+}
+
+export async function syncEftpServerStructure(opts: {
+  guild: Guild;
+  client: Client;
+  wipeLegacy?: boolean;
+  repostInfoBoards?: boolean;
+}): Promise<{
+  deletedRoles: string[];
+  deletedChannels: string[];
+  channels: {
+    welcome: TextChannel;
+    announcements: TextChannel;
+    rules: TextChannel;
+    howToPlay: TextChannel;
+    registration: TextChannel;
+    auction: TextChannel;
+    coachesLounge: TextChannel;
+    matchArena: TextChannel;
+    standings: TextChannel;
+  };
+  coachRole: Role | null;
+  warRooms: Array<{ code: string; channelId: string; roleId: string }>;
+}> {
+  const { guild, client } = opts;
+  const botId = client.user?.id || '';
+
+  let deletedRoles: string[] = [];
+  let deletedChannels: string[] = [];
+  if (opts.wipeLegacy) {
+    const cleanup = await cleanupLegacyDiscordClutter(guild, client);
+    deletedRoles = cleanup.deletedRoles;
+    deletedChannels = cleanup.deletedChannels;
+  }
+
+  // 1. Ensure Core Roles & All 10 Franchise Roles
+  const coachRole = await ensureRole(guild, {
+    name: '🏟️ | Coaches',
+    keywords: ['coaches', 'managers'],
+    color: '#F59E0B',
+    hoist: true,
+    mentionable: true,
+    reason: 'EFTP IPL Franchise Coaches & Managers Role',
+  });
+
+  const pingRole = await ensureRole(guild, {
+    name: '📢 Matchday Pings',
+    keywords: ['matchday pings', 'eftp pings'],
+    color: '#38BDF8',
+    hoist: false,
+    mentionable: true,
+    reason: 'EFTP Match & Auction Notification Role',
+  });
+
+  const staffRoles = guild.roles.cache.filter((r) =>
+    ['head admin', 'admin', 'moderator', 'tournament mod'].some((k) => r.name.toLowerCase().includes(k))
+  );
+  const staffRoleRef =
+    guild.roles.cache.find((r) => r.name.toLowerCase().includes('tournament mod')) ||
+    guild.roles.cache.find((r) => r.name.toLowerCase().includes('admin')) ||
+    null;
+
+  const { season, teams } = await getOrCreateActiveSeason(guild.id, guild.name);
+  const teamRolesByCode = new Map<string, Role>();
+
+  for (const team of teams) {
+    const def = IPL_FRANCHISES.find((f) => f.code === team.code);
+    const desiredRoleName = `${team.emoji} ${team.name}`;
+    let role: Role | undefined = team.roleId ? guild.roles.cache.get(team.roleId) : undefined;
+    if (!role) {
+      role =
+        (await ensureRole(guild, {
+          name: desiredRoleName,
+          keywords: [team.name, `${team.code} manager`],
+          color: (def?.colorHex || team.colorHex) as `#${string}`,
+          hoist: false,
+          mentionable: true,
+          reason: `EFTP IPL Franchise Role (${team.code})`,
+        })) ?? undefined;
+    } else if (role.name !== desiredRoleName) {
+      await role.edit({ name: desiredRoleName, color: (def?.colorHex || team.colorHex) as `#${string}` }).catch(() => {});
+    }
+    if (role) {
+      teamRolesByCode.set(team.code, role);
+      if (team.roleId !== role.id) {
+        await prisma.franchiseTeam.update({ where: { id: team.id }, data: { roleId: role.id } });
+      }
+    }
+  }
+
+  // Permission helper builders
+  const readOnlyOverwrites: OverwriteResolvable[] = [
+    { id: guild.id, deny: [PermissionFlagsBits.SendMessages], allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory] },
+    ...(botId
+      ? [{ id: botId, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ManageMessages, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.AttachFiles] }]
+      : []),
+    ...staffRoles.map((r) => ({ id: r.id, allow: [PermissionFlagsBits.SendMessages, PermissionFlagsBits.ManageMessages] })),
+  ];
+
+  // 2. Build Categories & Channels
+  const infoCat = await ensureCategory(guild, '🏛️ INFORMATION', 'information');
+  const auctionCat = await ensureCategory(guild, '🔨 MEGA AUCTION & FRANCHISES', 'mega auction');
+  const matchCat = await ensureCategory(guild, '🏏 IPL SEASON & MATCHDAY', 'ipl season');
+  const warRoomCat = await ensureCategory(guild, '🔒 TEAM WAR ROOMS', 'team war rooms', [
+    { id: guild.id, deny: [PermissionFlagsBits.ViewChannel] },
+    ...(botId
+      ? [{ id: botId, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ManageChannels, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.AttachFiles] }]
+      : []),
+  ]);
+  const communityCat = await ensureCategory(guild, '💬 PAVILION COMMUNITY', 'community');
+  const voiceCat = await ensureCategory(guild, '🔊 VOICE CHANNELS', 'voice');
+
+  // Preserve & tidy Staff category channels
+  const staffCat = guild.channels.cache.find(
+    (c) => c.type === ChannelType.GuildCategory && c.name.toLowerCase().includes('staff')
+  ) as CategoryChannel | undefined;
+  if (staffCat) {
+    const capApp = guild.channels.cache.find(
+      (c) => c.type === ChannelType.GuildText && normalizeChannelSlug(c.name) === 'captain-applications'
+    ) as TextChannel | undefined;
+    if (capApp) {
+      await capApp.setName('『📋』app-approvals').catch(() => {});
+      await capApp.setTopic('Staff review & approval logs for /register franchise manager applications.').catch(() => {});
+    }
+    const botTesting = guild.channels.cache.find(
+      (c) => c.type === ChannelType.GuildText && normalizeChannelSlug(c.name) === 'bot-testing'
+    ) as TextChannel | undefined;
+    if (botTesting) {
+      await botTesting.setTopic('Admin bot testing & match simulation preview channel.').catch(() => {});
+    }
+  }
+
+  // Tidy Voice channel names
+  const gamingVc = guild.channels.cache.find(
+    (c) => c.type === ChannelType.GuildVoice && c.name.toLowerCase().includes('gaming')
+  );
+  if (gamingVc && gamingVc.parentId === voiceCat.id) {
+    await gamingVc.setName('🔨 Auction Table').catch(() => {});
+  }
+
+  // INFORMATION channels
+  const welcome = await ensureTextChannel(guild, {
+    name: '『👋』welcome',
+    slugMatch: 'welcome',
+    parentId: infoCat.id,
+    topic: 'Welcome to Echoes From The Pavilion — IPL Team Manager & Auction Simulator.',
+    overwrites: readOnlyOverwrites,
+  });
+  const announcements = await ensureTextChannel(guild, {
+    name: '『📢』announcements',
+    slugMatch: 'announcements',
+    parentId: infoCat.id,
+    topic: 'Official Echoes From The Pavilion league notices, retention deadlines & mega auction calls.',
+    overwrites: readOnlyOverwrites,
+  });
+  const rules = await ensureTextChannel(guild, {
+    name: '『📜』rules',
+    slugMatch: 'rules',
+    parentId: infoCat.id,
+    topic: 'Official EFTP IPL League rules: Retentions, Playing XI Overseas limit & Fair Play.',
+    overwrites: readOnlyOverwrites,
+  });
+  const howToPlay = await ensureTextChannel(guild, {
+    name: '『❓』how-to-play',
+    slugMatch: ['how-to-play', 'faq'],
+    parentId: infoCat.id,
+    topic: 'Complete EFTP IPL Simulator command guide & war room instructions.',
+    overwrites: readOnlyOverwrites,
+  });
+
+  const registration = await ensureTextChannel(guild, {
+    name: '『📝』manager-application',
+    slugMatch: 'manager-application',
+    parentId: infoCat.id,
+    topic: 'Claim your IPL Franchise! Click Apply below or run /register <team>.',
+  });
+  const supportCh = await ensureTextChannel(guild, {
+    name: '『🎫』support',
+    slugMatch: 'support',
+    parentId: infoCat.id,
+    topic: 'League support, rule questions & commission requests.',
+  });
+
+  // MEGA AUCTION & FRANCHISES channels
+  const auction = await ensureTextChannel(guild, {
+    name: '『🔨』auction-hall',
+    slugMatch: ['auction-hall', 'auction'],
+    parentId: auctionCat.id,
+    topic: 'Live IPL Mega Auction bidding floor! Managers use Bid buttons, /bid, or type e.g. 4.5cr.',
+  });
+  await ensureTextChannel(guild, {
+    name: '『📋』franchises-and-retentions',
+    slugMatch: 'franchises-and-retentions',
+    parentId: auctionCat.id,
+    topic: 'Run /teams, /retentions, /team, and /squad to view purses and retained cores.',
+  });
+  await ensureTextChannel(guild, {
+    name: '『🔎』player-scouting',
+    slugMatch: 'player-scouting',
+    parentId: auctionCat.id,
+    topic: 'Scout 280+ real IPL & international players via /player view & /player search.',
+  });
+  const coachesLounge = await ensureTextChannel(guild, {
+    name: '『🎩』coaches-lounge',
+    slugMatch: 'coaches-lounge',
+    parentId: auctionCat.id,
+    topic: 'Private League Room for Franchise Managers & Coaches only.',
+    overwrites: [
+      { id: guild.id, deny: [PermissionFlagsBits.ViewChannel] },
+      ...(botId
+        ? [{ id: botId, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.AttachFiles] }]
+        : []),
+      ...(coachRole ? [{ id: coachRole.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] }] : []),
+      ...Array.from(teamRolesByCode.values()).map((r) => ({
+        id: r.id,
+        allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory],
+      })),
+      ...staffRoles.map((r) => ({
+        id: r.id,
+        allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory],
+      })),
+    ],
+  });
+
+  // IPL SEASON & MATCHDAY channels
+  const matchArena = await ensureTextChannel(guild, {
+    name: '『🏟️』match-arena',
+    slugMatch: ['match-arena', 'match'],
+    parentId: matchCat.id,
+    topic: 'Live ball-by-ball IPL sims, IRL Playing XI graphics, 2D GIF highlights, Strategic Timeouts & DRS!',
+  });
+  await ensureTextChannel(guild, {
+    name: '『🗓️』fixtures-and-results',
+    slugMatch: 'fixtures-and-results',
+    parentId: matchCat.id,
+    topic: 'Upcoming schedule & matchday results (/schedule list, /schedule results).',
+  });
+  const standings = await ensureTextChannel(guild, {
+    name: '『🏆』points-table-and-caps',
+    slugMatch: ['points-table-and-caps', 'points-table'],
+    parentId: matchCat.id,
+    topic: 'Official IPL Standings, NRR, Orange Cap, Purple Cap & MVP Race (/standings, /caps).',
+  });
+  await ensureTextChannel(guild, {
+    name: '『🎯』fantasy-and-predictions',
+    slugMatch: 'fantasy-and-predictions',
+    parentId: matchCat.id,
+    topic: 'Fantasy 5 contests, dynamic match odds & virtual betting (/fantasy, /odds, /predict).',
+  });
+
+  // COMMUNITY channels
+  await ensureTextChannel(guild, {
+    name: '『💬』general',
+    slugMatch: 'general',
+    parentId: communityCat.id,
+    topic: 'General IPL banter & community discussion.',
+  });
+  await ensureTextChannel(guild, {
+    name: '『⚙️』bot-commands',
+    slugMatch: 'bot-commands',
+    parentId: communityCat.id,
+    topic: 'Run public EFTP commands here (/help, /player, /team, /standings, /fantasy). Note: /lineup & /tactics stay private!',
+  });
+  await ensureTextChannel(guild, {
+    name: '『📸』highlights-and-clips',
+    slugMatch: ['highlights-and-clips', 'media-and-clips'],
+    parentId: communityCat.id,
+    topic: 'Share 2D match GIFs, super over finishes & season scorecards.',
+  });
+
+  // 3. STRICT ROLE-GATED PRIVATE TEAM WAR ROOMS (10 Franchises)
+  const warRooms: Array<{ code: string; channelId: string; roleId: string }> = [];
+  for (const team of teams) {
+    const teamRole = teamRolesByCode.get(team.code);
+    if (!teamRole) continue;
+
+    // Crucial Privacy Overwrites:
+    // DENY @everyone (and explicitly deny other team roles isn't even needed when @everyone denies ViewChannel,
+    // AND do NOT add staff/moderator roles here so rival coaches with mod perms still cannot peek!).
+    const warRoomOverwrites: OverwriteResolvable[] = [
+      { id: guild.id, deny: [PermissionFlagsBits.ViewChannel] },
+      {
+        id: teamRole.id,
+        allow: [
+          PermissionFlagsBits.ViewChannel,
+          PermissionFlagsBits.SendMessages,
+          PermissionFlagsBits.ReadMessageHistory,
+          PermissionFlagsBits.EmbedLinks,
+          PermissionFlagsBits.AttachFiles,
+          PermissionFlagsBits.UseApplicationCommands,
+        ],
+      },
+      ...(botId
+        ? [
+            {
+              id: botId,
+              allow: [
+                PermissionFlagsBits.ViewChannel,
+                PermissionFlagsBits.SendMessages,
+                PermissionFlagsBits.ManageMessages,
+                PermissionFlagsBits.EmbedLinks,
+                PermissionFlagsBits.AttachFiles,
+                PermissionFlagsBits.ReadMessageHistory,
+              ],
+            },
+          ]
+        : []),
+    ];
+
+    const slug = `${team.code.toLowerCase()}-war-room`;
+    const chName = `${team.emoji}┆${slug}`;
+    let ch: TextChannel | undefined = team.officeChannelId
+      ? (guild.channels.cache.get(team.officeChannelId) as TextChannel | undefined)
+      : undefined;
+
+    if (!ch) {
+      ch = guild.channels.cache.find(
+        (c) => c.type === ChannelType.GuildText && normalizeChannelSlug(c.name) === slug
+      ) as TextChannel | undefined;
+    }
+
+    if (ch) {
+      if (ch.parentId !== warRoomCat.id) await ch.setParent(warRoomCat.id, { lockPermissions: false }).catch(() => {});
+      if (ch.name !== chName) await ch.setName(chName).catch(() => {});
+      await ch.permissionOverwrites.set(warRoomOverwrites).catch(() => {});
+    } else {
+      ch = await guild.channels.create({
+        name: chName,
+        type: ChannelType.GuildText,
+        parent: warRoomCat.id,
+        topic: `🔒 PRIVATE ${team.name} War Room — Only ${team.code} Manager, Assistant Coach & Bot can view tactics, Playing XI & retentions.`,
+        permissionOverwrites: warRoomOverwrites,
+      });
+    }
+
+    if (team.officeChannelId !== ch.id) {
+      await prisma.franchiseTeam.update({ where: { id: team.id }, data: { officeChannelId: ch.id } });
+    }
+    warRooms.push({ code: team.code, channelId: ch.id, roleId: teamRole.id });
+
+    // Post War Room Starter Guide if empty
+    const existingMsgs = await ch.messages.fetch({ limit: 5 }).catch(() => null);
+    if (!existingMsgs || existingMsgs.size === 0) {
+      const warEmbed = new EmbedBuilder()
+        .setColor(team.colorHex as `#${string}`)
+        .setTitle(`🔒 ${team.emoji} ${team.name} — Private Franchise War Room`)
+        .setDescription(
+          `Welcome to your confidential tactical HQ! **Rival managers cannot see this channel.**\n\n` +
+            `**Private Commands For Your Franchise:**\n` +
+            `• \`/retain\` & \`/release <player>\` — Lock your core (up to 5: 3 Capped IND, 1 Foreigner, 1 Uncapped IND; max ₹18 Cr; unused slots = 🪪 RTM Cards)\n` +
+            `• \`/lineup view\` — Preview your IRL broadcast Playing XI graphic with player portraits\n` +
+            `• \`/lineup set <11 comma-separated names>\` or \`/lineup auto\` — Set secret batting order & Impact Bench\n` +
+            `• \`/lineup captain\` / \`vicecaptain\` / \`keeper\` — Appoint matchday leadership\n` +
+            `• \`/tactics\` — Configure Powerplay/Middle/Death plans, 2D Field Setup & Bowling Line\n\n` +
+            `**Home Venue:** ${team.homeVenue} (${team.homePitchType})`
+        )
+        .setFooter({ text: `Role-Locked: @${teamRole.name} • Echoes From The Pavilion` });
+      await ch.send({ embeds: [warEmbed] }).catch(() => {});
+    }
+  }
+
+  // 4. Persist GuildConfig
+  await prisma.guildConfig.update({
+    where: { guildId: guild.id },
+    data: {
+      registrationChannelId: registration.id,
+      announcementChannelId: announcements.id,
+      auctionChannelId: auction.id,
+      matchChannelId: matchArena.id,
+      standingsChannelId: standings.id,
+      coachRoleId: coachRole?.id ?? null,
+      staffRoleId: staffRoleRef?.id ?? null,
+    },
+  });
+
+  // 5. Populate Fresh EFTP Info Boards (clear old LeagueMaster messages cleanly when requested)
+  if (opts.repostInfoBoards ?? true) {
+    await Promise.all([
+      clearBotAndLegacyMessages(welcome, botId),
+      clearBotAndLegacyMessages(announcements, botId),
+      clearBotAndLegacyMessages(rules, botId),
+      clearBotAndLegacyMessages(howToPlay, botId),
+      clearBotAndLegacyMessages(registration, botId),
+      clearBotAndLegacyMessages(supportCh, botId),
+    ]);
+
+    const welcomeEmbed = new EmbedBuilder()
+      .setColor('#F59E0B')
+      .setTitle('🏟️ WELCOME TO ECHOES FROM THE PAVILION (EFTP)')
+      .setDescription(
+        `You don't just watch the IPL here — **YOU RUN IT!** 💪\n\n` +
+          `10 Managers take full control of India's biggest franchises from Mega Retention & Live Crores Auction all the way to ball-by-ball tactical matchdays.\n\n` +
+          `**Start Here:**\n` +
+          `• Read official rules in <#${rules.id}>\n` +
+          `• Learn every command & secret war room mechanic in <#${howToPlay.id}>\n` +
+          `• Apply for an open franchise in <#${registration.id}>\n` +
+          `• Pick up ${pingRole ? `<@&${pingRole.id}>` : '**Matchday Pings**'} for auction & live broadcast alerts!`
+      )
+      .setFooter({ text: 'ECHOES FROM THE PAVILION — WHERE LEGENDS ARE MADE!' });
+    await welcome.send({ embeds: [welcomeEmbed] }).catch(() => {});
+
+    const rulesEmbed = new EmbedBuilder()
+      .setColor('#22C55E')
+      .setTitle('📜 EFTP IPL LEAGUE & WAR ROOM RULES')
+      .addFields(
+        {
+          name: '1. Franchise Ownership & Privacy',
+          value:
+            '• **10 Teams = 10 Managers.** Once assigned, you receive your Franchise Role and access to your private `#war-room`.\n' +
+            '• **Lineups & Tactics are Confidential:** Rival teams cannot see your `#war-room`, Playing XI, or `/tactics` before match kickoff.',
+        },
+        {
+          name: '2. Mega Auction, Stat Retentions & RTM',
+          value:
+            '• **Max 5 Retentions / RTMs** per franchise: up to **3 Capped Indians**, **1 Foreigner (Overseas)**, and **1 Uncapped Indian** from your previous season squad.\n' +
+            '• **Stat-Based Valuation:** Retention cost scales with each player’s 0–100 ratings (**₹18.00 Cr Max**; role players ~₹6 Cr–₹12 Cr, uncapped up to ₹4 Cr).\n' +
+            '• **Unused Slots = 🪪 RTM Cards:** Skip a retention slot to gain a **Right To Match (RTM)** card for the Mega Auction.\n' +
+            '• **₹90.00 Cr Total Purse**, Squad Size **15–25 players**, max **8 Overseas** in full squad.',
+        },
+        {
+          name: '3. Matchday Playing XI Regulations',
+          value:
+            '• **Max 4 Overseas** in your Playing XI + Impact Player rule enabled.\n' +
+            '• Inside live matches, Coaches can adjust **2D Field Presets**, **Bowling Lines**, **Next Bowler**, **Strategic Timeouts**, and challenge close calls via **15s Interactive DRS**.',
+        },
+        {
+          name: '4. Conduct & Activity',
+          value:
+            '• Stay active for Mega Auctions and matchday lineups. Inactive managers may get an Assistant Coach or be replaced by Commissioners.',
+        }
+      )
+      .setFooter({ text: 'Echoes From The Pavilion • Official Rulebook' });
+    await rules.send({ embeds: [rulesEmbed] }).catch(() => {});
+
+    const guideEmbed = new EmbedBuilder()
+      .setColor('#38BDF8')
+      .setTitle('📘 HOW TO PLAY — EFTP MANAGER MANUAL')
+      .addFields(
+        {
+          name: '📝 Phase 1: Claim Franchise & Retain Core',
+          value:
+            '• `/register <team>` — Apply for your IPL franchise\n' +
+            '• `/retain` — View your previous-season eligible players, stat-based prices (max ₹18 Cr) & remaining RTM cards\n' +
+            '• `/retain <player>` & `/release <player>` — Manage your 3 Capped IND / 1 Foreigner / 1 Uncapped IND picks\n' +
+            '• `/retentions` • `/teams` • `/team <code>` — Inspect retentions, official logos, ratings & ₹ purses',
+        },
+        {
+          name: '🔨 Phase 2: Mega Auction & Scouting',
+          value:
+            '• `/player view <name>` & `/player search` — Check 0–100 ratings (`BAT`, `PACE`, `SPIN`, `FLD`, `WK`, `TMP`)\n' +
+            '• `/bid <amount>` or click live auction buttons in <#' + auction.id + '> (or type `4.5cr`)',
+        },
+        {
+          name: '🔒 Phase 3: Secret War Room Prep (Use ONLY Inside Your War Room)',
+          value:
+            '• `/lineup view` — Generate your IRL broadcast Playing XI card with real player photos\n' +
+            '• `/lineup set <11 names>` / `/lineup auto` — Set your exact batting order & Impact Subs\n' +
+            '• `/lineup captain` / `/lineup vicecaptain` / `/lineup keeper` — Assign team leadership\n' +
+            '• `/tactics` — Set Powerplay/Middle/Death aggression, 2D Field Preset & Bowling Line',
+        },
+        {
+          name: '🏏 Phase 4: Matchday Sim, Fantasy 5 & Standings',
+          value:
+            '• `/match sim` or `/match friendly <home> <away>` — Stream live over-by-over sims with multi-highlight 2D GIF reels & 15s DRS\n' +
+            '• `/standings` • `/caps` • `/schedule list|results` — Meridian Crown cards\n' +
+            '• `/fantasy pick|lb` • `/odds` • `/predict` — Community contests!',
+        }
+      )
+      .setFooter({ text: 'All commands support both Slash (/) and Prefix (-)' });
+    await howToPlay.send({ embeds: [guideEmbed] }).catch(() => {});
+
+    const regEmbed = new EmbedBuilder()
+      .setColor('#F59E0B')
+      .setTitle('📢 IPL TEAM MANAGER REGISTRATION | ECHOES FROM THE PAVILION')
+      .setDescription(
+        `**${season.name}** franchise slots are open! Approving a manager grants **${coachRole ? `<@&${coachRole.id}>` : 'Coach'}**, your official Franchise Role, and unlocks your **private Team War Room**.\n\n` +
+          `Click **📝 Apply as Team Manager** below or run \`/register <team>\`.`
+      )
+      .addFields({
+        name: '10 IPL Franchises',
+        value: IPL_FRANCHISES.map((f) => `${f.emoji} **${f.code}** — ${f.name} (*${f.homeVenue.split(',')[0]}*)`).join('\n'),
+      })
+      .setFooter({ text: 'ECHOES FROM THE PAVILION — WHERE LEGENDS ARE MADE!' });
+
+    const regRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder()
+        .setCustomId('reg:open_select')
+        .setLabel('Apply as Team Manager')
+        .setEmoji('📝')
+        .setStyle(ButtonStyle.Success)
+    );
+    await registration.send({ embeds: [regEmbed], components: [regRow] }).catch(() => {});
+
+    const announceEmbed = new EmbedBuilder()
+      .setColor('#F59E0B')
+      .setTitle('📢 ECHOES FROM THE PAVILION — IPL MEGA SEASON')
+      .setDescription(
+        `Welcome Managers & Fans! The server is now rebuilt cleanly for **Echoes From The Pavilion (${season.name})**.\n\n` +
+          `• **Claim Your Franchise:** Head to <#${registration.id}> (` + '`/register`' + `)\n` +
+          `• **Secret Tactics & Lineups:** Every franchise now has its own **role-locked War Room** under **🔒 TEAM WAR ROOMS** — rival managers cannot view your XI or tactics!\n` +
+          `• **Mega Auction Floor:** <#${auction.id}> • **Live Broadcast Arena:** <#${matchArena.id}>`
+      )
+      .setFooter({ text: 'ECHOES FROM THE PAVILION — WHERE LEGENDS ARE MADE!' });
+    await announcements.send({ embeds: [announceEmbed] }).catch(() => {});
+
+    const supportEmbed = new EmbedBuilder()
+      .setColor('#38BDF8')
+      .setTitle('🎫 EFTP League Helpdesk')
+      .setDescription(
+        `Need help with franchise registrations, assistant coach assignments, purse checks, or match issues?\n\n` +
+          `Tag <@&${staffRoleRef?.id || coachRole?.id || ''}> or ping an Admin cleanly in this channel and include your franchise code (**MI, CSK, RCB, KKR, SRH, DC, RR, PBKS, LSG, GT**).`
+      );
+    await supportCh.send({ embeds: [supportEmbed] }).catch(() => {});
+  }
+
+  return {
+    deletedRoles,
+    deletedChannels,
+    channels: {
+      welcome,
+      announcements,
+      rules,
+      howToPlay,
+      registration,
+      auction,
+      coachesLounge,
+      matchArena,
+      standings,
+    },
+    coachRole,
+    warRooms,
+  };
+}
