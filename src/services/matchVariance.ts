@@ -202,7 +202,21 @@ export function rollDrsDecisionOutcome(
     };
   }
 
-  // LBW Hawk-Eye 3-stage outcome
+  // LBW DRS Stage 1: Real cricket always checks UltraEdge for an inside edge onto pad first!
+  if (Math.random() < (umpireInitialDecision === 'OUT' ? 0.16 : 0.10)) {
+    return {
+      reviewType,
+      umpireInitialDecision,
+      verdict: 'NOT OUT',
+      overturned: umpireInitialDecision === 'OUT',
+      pitching: 'IN LINE',
+      impact: 'INSIDE EDGE',
+      wickets: 'NOT REQUIRED',
+      ultraEdgeSpike: true,
+    };
+  }
+
+  // LBW DRS Stage 2: Flat UltraEdge -> proceed to Hawk-Eye 3-stage Ball Tracking
   let verdict: 'OUT' | 'NOT OUT' | "UMPIRE'S CALL";
   if (umpireInitialDecision === 'OUT') {
     if (r < 0.26) verdict = 'NOT OUT';

@@ -585,6 +585,7 @@ function encodeCricketClipToEncoder(
         ultraEdgeSpike: false,
       };
       const isCaughtBehind = input.subKind === 'CAUGHT_BEHIND';
+      const isBatEdgeCheck = isCaughtBehind || det.ultraEdgeSpike;
       const isOut = det.verdict === 'OUT';
       const isUmp = det.verdict === "UMPIRE'S CALL";
 
@@ -608,9 +609,9 @@ function encodeCricketClipToEncoder(
       ctx.font = 'bold 9px sans-serif';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(isCaughtBehind ? 'ULTRAEDGE BAT-CAM' : `HAWK-EYE (${input.battingHand === 'LHB' ? 'LHB' : 'RHB'})`, px + 14, py + 17);
+      ctx.fillText(isBatEdgeCheck ? 'ULTRAEDGE BAT-CAM' : `HAWK-EYE (${input.battingHand === 'LHB' ? 'LHB' : 'RHB'})`, px + 14, py + 17);
 
-      if (isCaughtBehind) {
+      if (isBatEdgeCheck) {
         // Zoomed side-on Bat & Ball passing edge view toward wicketkeeper gloves
         const stumpsX = px + 60;
         const stumpTop = py + 72;
@@ -662,8 +663,8 @@ function encodeCricketClipToEncoder(
         ctx.stroke();
         ctx.setLineDash([]);
 
-        // Edge contact flash right on the bat edge if spike
-        if (ballProg >= 0.44 && ballProg <= 0.85) {
+        // Edge contact flash right on the bat edge if spike; clear air-gap bracket when no bat involved
+        if (ballProg >= 0.44 && ballProg <= 0.88) {
           if (det.ultraEdgeSpike) {
             const sr = lerp(6, 20, clamp((ballProg - 0.44) / 0.3, 0, 1));
             ctx.strokeStyle = '#ef4444';
@@ -674,12 +675,21 @@ function encodeCricketClipToEncoder(
             ctx.fillStyle = '#fca5a5';
             ctx.font = 'bold 11px sans-serif';
             ctx.textAlign = 'center';
-            ctx.fillText('SPIKE ON EDGE!', batCx, py + 44);
+            ctx.fillText(isCaughtBehind ? 'SPIKE ON EDGE!' : 'INSIDE EDGE — NOT OUT', batCx, py + 44);
           } else {
+            // Dashed green gap marker proving daylight between ball and bat edge
+            ctx.strokeStyle = '#22c55e';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([3, 2]);
+            ctx.beginPath();
+            ctx.moveTo(batCx + 11, batCy + 4);
+            ctx.lineTo(batCx + 11, batCy + 24);
+            ctx.stroke();
+            ctx.setLineDash([]);
             ctx.fillStyle = '#86efac';
-            ctx.font = 'bold 11px sans-serif';
+            ctx.font = 'bold 10.5px sans-serif';
             ctx.textAlign = 'center';
-            ctx.fillText('CLEAR GAP — NO EDGE', batCx, py + 44);
+            ctx.fillText('CLEAR GAP — NO BAT', batCx, py + 44);
           }
         }
 
@@ -901,6 +911,13 @@ function encodeCricketClipToEncoder(
       ctx.textAlign = 'left';
       ctx.fillText('ULTRAEDGE & HAWK-EYE TELEMETRY', 292, FIELD_Y + 34);
 
+      // Snicko status badge inside waveform header
+      ctx.textAlign = 'right';
+      ctx.font = 'bold 9.5px sans-serif';
+      ctx.fillStyle = det.ultraEdgeSpike ? '#fbbf24' : '#22c55e';
+      ctx.fillText(det.ultraEdgeSpike ? 'SPIKE DETECTED' : 'FLAT LINE • NO BAT', 524, FIELD_Y + 50);
+      ctx.textAlign = 'left';
+
       // Animated snicko wave
       ctx.strokeStyle = det.ultraEdgeSpike ? '#f59e0b' : '#34d399';
       ctx.lineWidth = 2;
@@ -909,18 +926,30 @@ function encodeCricketClipToEncoder(
         const spike =
           det.ultraEdgeSpike && Math.abs(x - 408) < 12
             ? Math.sin((x + f * 3) * 0.9) * 16
-            : Math.sin(x + f) * 2.5;
-        const wy = FIELD_Y + 68 + spike;
+            : Math.sin(x + f) * 1.8;
+        const wy = FIELD_Y + 70 + spike;
         if (x === 292) ctx.moveTo(x, wy);
         else ctx.lineTo(x, wy);
       }
       ctx.stroke();
 
-      const rows: Array<[string, string, boolean]> = [
-        ['PITCHING', det.pitching, t >= 0.25],
-        ['IMPACT', det.impact, t >= 0.48],
-        ['WICKETS', det.wickets, t >= 0.70],
-      ];
+      const rows: Array<[string, string, boolean]> = isCaughtBehind
+        ? [
+            ['DELIVERY', det.pitching, t >= 0.25],
+            ['ULTRAEDGE', det.impact, t >= 0.48],
+            ['SNICKO', det.wickets, t >= 0.70],
+          ]
+        : det.ultraEdgeSpike
+        ? [
+            ['ULTRAEDGE', 'SPIKE DETECTED', t >= 0.25],
+            ['IMPACT', det.impact, t >= 0.48],
+            ['BALL TRACK', det.wickets, t >= 0.70],
+          ]
+        : [
+            ['PITCHING', det.pitching, t >= 0.25],
+            ['IMPACT', det.impact, t >= 0.48],
+            ['WICKETS', det.wickets, t >= 0.70],
+          ];
       rows.forEach(([lbl, val, show], idx) => {
         const ry2 = FIELD_Y + 104 + idx * 34;
         roundRect(ctx, 292, ry2, 232, 26, 6);
@@ -931,9 +960,15 @@ function encodeCricketClipToEncoder(
         ctx.fillText(lbl, 304, ry2 + 13);
         ctx.textAlign = 'right';
         ctx.fillStyle = show
-          ? val.includes('OUTSIDE') || val.includes('MISSING') || val.includes('OVER') || val.includes('FLAT')
+          ? val.includes('OUTSIDE') ||
+            val.includes('MISSING') ||
+            val.includes('OVER') ||
+            val.includes('FLAT') ||
+            val.includes('NO BAT') ||
+            val.includes('INSIDE EDGE') ||
+            val.includes('NOT REQUIRED')
             ? '#22c55e'
-            : val.includes('HITTING') || val.includes('CLEAN')
+            : val.includes('HITTING') || val.includes('CLEAN') || val.includes('BAT EDGE')
             ? '#ef4444'
             : '#fbbf24'
           : '#475569';
