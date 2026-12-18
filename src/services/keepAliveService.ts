@@ -66,7 +66,7 @@ export function startKeepAliveWorker(intervalMs: number = 9 * 60 * 1000): void {
   const targetUrl = resolveKeepAliveUrl();
   logger.info({ targetUrl, intervalMinutes: Math.round(intervalMs / 60000) }, 'Starting CricVerse Keep-Alive self-pinger (9min interval)');
 
-  // Perform initial ping 15 seconds after startup
+  // Perform initial ping 60 seconds after startup (after Render deploy finishes routing)
   setTimeout(async () => {
     const res = await pingHealthEndpoint(targetUrl);
     if (res.success) {
@@ -74,7 +74,7 @@ export function startKeepAliveWorker(intervalMs: number = 9 * 60 * 1000): void {
     } else {
       logger.warn({ targetUrl, error: res.error }, 'Initial keep-alive health ping encountered an issue');
     }
-  }, 15_000);
+  }, 60_000);
 
   // Set recurring 9-minute interval
   keepAliveInterval = setInterval(async () => {

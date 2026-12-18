@@ -1,21 +1,16 @@
-import dotenv from 'dotenv';
-dotenv.config();
+import dns from 'node:dns';
+dns.setDefaultResultOrder('ipv4first');
 
-import http from 'http';
-import { CricVerseClient } from './client/CricVerseClient.js';
-import { onMessageCreate } from './events/messageCreate.js';
-import { onInteractionCreate } from './events/interactionCreate.js';
-import { syncSlashCommandsForGuild } from './commands/slashCatalog.js';
-import { ensurePlayerCatalogSeeded } from './services/playerService.js';
-import { resumeAuctionLoopsOnBoot } from './services/auctionService.js';
-import { startKeepAliveWorker } from './services/keepAliveService.js';
-import { prisma } from './database/prisma.js';
-import { logger } from './utils/logger.js';
+import 'dotenv/config';
+import http from 'node:http';
 
 async function bootstrap() {
-  logger.info('Initializing CricVerse — IPL Team Manager & Simulator Engine...');
+  const portRaw = process.env.PORT || '3001';
+  const port = Number.parseInt(portRaw, 10) || 3001;
+  let botReady = false;
 
-  const port = process.env.PORT || 3001;
+  // Bind 0.0.0.0:$PORT immediately before loading heavy Discord/Prisma/Canvas modules
+  // so Render's port scanner and health checks succeed instantaneously.
   const server = http.createServer((_req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(
@@ -23,12 +18,50 @@ async function bootstrap() {
         status: 'healthy',
         service: 'CricVerse (IPL Sim)',
         uptime: process.uptime(),
+        botReady,
       })
     );
   });
-  server.listen(port, () => {
-    logger.info(`Health check server listening on port ${port}`);
-    startKeepAliveWorker();
+
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, '0.0.0.0', () => {
+      console.log(`[CricVerse] HTTP health server listening on 0.0.0.0:${port}`);
+      resolve();
+    });
+  });
+
+  const [
+    { logger },
+    { prisma },
+    { CricVerseClient },
+    { onMessageCreate },
+    { onInteractionCreate },
+    { syncSlashCommandsForGuild },
+    { ensurePlayerCatalogSeeded },
+    { resumeAuctionLoopsOnBoot },
+    { startKeepAliveWorker },
+  ] = await Promise.all([
+    import('./utils/logger.js'),
+    import('./database/prisma.js'),
+    import('./client/CricVerseClient.js'),
+    import('./events/messageCreate.js'),
+    import('./events/interactionCreate.js'),
+    import('./commands/slashCatalog.js'),
+    import('./services/playerService.js'),
+    import('./services/auctionService.js'),
+    import('./services/keepAliveService.js'),
+  ]);
+
+  logger.info({ port }, 'Initializing CricVerse — IPL Team Manager & Simulator Engine...');
+  startKeepAliveWorker();
+
+  process.on('unhandledRejection', (reason) => {
+    logger.error({ err: reason }, 'Unhandled Promise Rejection');
+  });
+
+  process.on('uncaughtException', (err) => {
+    logger.error({ err }, 'Uncaught Exception thrown (keeping health server alive)');
   });
 
   const client = new CricVerseClient();
@@ -37,11 +70,8 @@ async function bootstrap() {
     logger.error({ err }, 'Discord client error');
   });
 
-  process.on('unhandledRejection', (reason) => {
-    logger.error({ err: reason }, 'Unhandled Promise Rejection');
-  });
-
   client.on('clientReady', async () => {
+    botReady = true;
     logger.info(`🏏 Bot is LIVE as ${client.user?.tag}!`);
     const playerCount = await ensurePlayerCatalogSeeded().catch((err) => {
       logger.warn({ err }, 'Failed seeding player catalog on boot');
@@ -73,16 +103,29 @@ async function bootstrap() {
   });
 
   const shutdown = async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
     await prisma.$disconnect().catch(() => {});
     process.exit(0);
   };
   process.once('SIGTERM', shutdown);
   process.once('SIGINT', shutdown);
 
-  await client.start();
+  const connectWithRetry = async (attempt = 1): Promise<void> => {
+    try {
+      await client.start();
+    } catch (err) {
+      const waitMs = Math.min(30_000, attempt * 10_000);
+      logger.error({ err, attempt, waitMs }, 'Discord login failed; retrying without dropping HTTP health server');
+      setTimeout(() => {
+        void connectWithRetry(attempt + 1);
+      }, waitMs);
+    }
+  };
+
+  void connectWithRetry();
 }
 
 bootstrap().catch((err) => {
-  logger.fatal({ err }, 'Fatal error during CricVerse IPL Sim startup');
+  console.error('Fatal error during CricVerse IPL Sim startup:', err);
   process.exit(1);
 });
