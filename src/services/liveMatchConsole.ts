@@ -197,15 +197,24 @@ export async function postLiveManagerConsole(
   const { matchRunId, homeTeam, awayTeam, overridesByTeamId } = session.controlState;
   const homeOv = overridesByTeamId.get(homeTeam.id)!;
   const awayOv = overridesByTeamId.get(awayTeam.id)!;
+  const homeSetup = resolveLineup(homeTeam);
+  const awaySetup = resolveLineup(awayTeam);
+  const fmtPlanBadge = (t: ReturnType<typeof resolveLineup>['tactics']) => {
+    const customBowlers = Object.keys(t.bowlerPlans || {}).length;
+    const schedOvers = Object.keys(t.overBowlerPlan || {}).length;
+    return `PP \`${FIELD_PRESET_MAP[t.powerplayField].shortTag}\` • Spin \`${t.spinField === 'FOLLOW_PHASE' ? 'Phase' : FIELD_PRESET_MAP[t.spinField].shortTag}\` • Death \`${FIELD_PRESET_MAP[t.deathField].shortTag}\` (${customBowlers} bowler, ${schedOvers}/20 ov)`;
+  };
 
   const embed = new EmbedBuilder()
     .setColor('#0EA5E9')
     .setTitle(`🧠 LIVE COACH TACTICAL CONSOLE | ${homeTeam.code} vs ${awayTeam.code}`)
     .setDescription(
       [
-        `Changes apply **live from the next over!** Switching **2D Field** animates fielders walking across the oval.`,
-        `• **${homeTeam.code}:** Field \`${FIELD_PRESET_MAP[homeOv.fieldSetting].shortTag}\` • Line \`${BOWLING_LINE_MAP[homeOv.bowlingLine || 'MIXED_CHANNEL'].shortTag}\` • DRS: **${homeOv.drsReviewsLeft}** • TO: **${homeOv.timeoutsLeft}**`,
-        `• **${awayTeam.code}:** Field \`${FIELD_PRESET_MAP[awayOv.fieldSetting].shortTag}\` • Line \`${BOWLING_LINE_MAP[awayOv.bowlingLine || 'MIXED_CHANNEL'].shortTag}\` • DRS: **${awayOv.drsReviewsLeft}** • TO: **${awayOv.timeoutsLeft}**`,
+        `Choose **on-the-spot overrides** below (animates 2D fielders on change) or click **📋 Follow Pre-Plan** to let your pre-match blueprint run automatically!`,
+        `• **${homeTeam.code}:** Field \`${FIELD_PRESET_MAP[homeOv.fieldSetting].shortTag}\` • Line \`${BOWLING_LINE_MAP[homeOv.bowlingLine || 'MIXED_CHANNEL'].shortTag}\` • DRS **${homeOv.drsReviewsLeft}** • TO **${homeOv.timeoutsLeft}**`,
+        `  ┗ 📋 *Pre-Plan:* ${fmtPlanBadge(homeSetup.tactics)}`,
+        `• **${awayTeam.code}:** Field \`${FIELD_PRESET_MAP[awayOv.fieldSetting].shortTag}\` • Line \`${BOWLING_LINE_MAP[awayOv.bowlingLine || 'MIXED_CHANNEL'].shortTag}\` • DRS **${awayOv.drsReviewsLeft}** • TO **${awayOv.timeoutsLeft}**`,
+        `  ┗ 📋 *Pre-Plan:* ${fmtPlanBadge(awaySetup.tactics)}`,
       ].join('\n')
     );
 

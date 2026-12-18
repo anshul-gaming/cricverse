@@ -5,6 +5,7 @@ import { PITCH_DESCRIPTIONS } from '../config/constants.js';
 import { resolveTeamCode, type PitchType } from '../config/teams.js';
 import { computeNetRunRate, formatNrr, formatOversFromBalls } from '../utils/formatters.js';
 import { renderIplFixturesOrResultsCard } from '../renderers/tableAndFixturesRenderer.js';
+import { renderIplPlayerStatsCard } from '../renderers/statsAndPlayerRenderer.js';
 import { mapPlayersToLineupCard, renderTeamLineupShowcaseCard } from '../renderers/lineupRenderer.js';
 import {
   renderCricketEventGif,
@@ -768,13 +769,43 @@ async function dispatchFullTimeCards(opts: {
     ]
   ).catch(() => null);
 
+  const potmRoster =
+    homeTeam.roster.find((r) => r.player.id === sim.potmPlayerId) ||
+    awayTeam.roster.find((r) => r.player.id === sim.potmPlayerId) ||
+    null;
+  const potmTeam = potmRoster
+    ? homeTeam.roster.some((r) => r.player.id === sim.potmPlayerId)
+      ? homeTeam
+      : awayTeam
+    : null;
+  const potmPng = potmRoster && potmTeam
+    ? await renderIplPlayerStatsCard({
+        player: potmRoster.player,
+        teamCode: potmTeam.code,
+        teamName: potmTeam.name,
+        teamLogoUrl: potmTeam.logoUrl,
+        priceLakhs: potmRoster.priceLakhs,
+      }).catch(() => null)
+    : null;
+
+  const ftEmbeds: EmbedBuilder[] = [finalEmbed, scorecardEmbed];
+  const ftFiles: AttachmentBuilder[] = [];
   if (resultPng) {
-    const att = new AttachmentBuilder(resultPng, { name: 'match_result.png' });
+    ftFiles.push(new AttachmentBuilder(resultPng, { name: 'match_result.png' }));
     scorecardEmbed.setImage('attachment://match_result.png');
-    await channel.send({ embeds: [finalEmbed, scorecardEmbed], files: [att] });
-  } else {
-    await channel.send({ embeds: [finalEmbed, scorecardEmbed] });
   }
+  if (potmPng && potmRoster && potmTeam) {
+    ftFiles.push(new AttachmentBuilder(potmPng, { name: 'potm_card.png' }));
+    ftEmbeds.push(
+      new EmbedBuilder()
+        .setColor('#F59E0B')
+        .setTitle(`🌟 Player of the Match — ${potmRoster.player.name} (${potmTeam.code})`)
+        .setDescription(`**Match Impact:** ${sim.potmSummary}`)
+        .setImage('attachment://potm_card.png')
+    );
+  }
+
+  await channel.send({ embeds: ftEmbeds, ...(ftFiles.length > 0 ? { files: ftFiles } : {}) });
 
   return finalEmbed;
 }
@@ -812,26 +843,7 @@ export async function runLiveInteractiveMatch(opts: {
   const entry = registerActiveLiveMatch(session, channel.id);
 
   try {
-    const ctrl = session.controlState;
-    const pitchInfo = PITCH_DESCRIPTIONS[ctrl.pitchType] || PITCH_DESCRIPTIONS.BALANCED;
-    const tossCode = session.tossWinner.id === homeTeam.id ? homeTeam.code : awayTeam.code;
-
-    const ppInit = getPowerplayOversCount(ctrl.maxOversPerSide);
-    const kickoffEmbed = new EmbedBuilder()
-      .setColor('#38BDF8')
-      .setTitle(`📺 LIVE BROADCAST STARTING | ${opts.matchLabel}: ${homeTeam.emoji} ${homeTeam.code} vs ${awayTeam.emoji} ${awayTeam.code}`)
-      .setDescription(
-        [
-          `🏟️ **${venue}** • ${pitchInfo.emoji} **${pitchInfo.label}**`,
-          `${ctrl.weatherLabel}${ctrl.dewActive ? ' • 💧 Dew Active' : ''} • 🧑‍⚖️ Umpire: **${ctrl.umpireLabel}**`,
-          `📊 **Effective XI OVR:** ${homeTeam.code} **${session.homeAvgOvr}** (${session.homeFormTag}) vs ${awayTeam.code} **${session.awayAvgOvr}** (${session.awayFormTag})`,
-          `🪙 **Toss:** **${tossCode}** won & chose to **${session.tossDecision}** first! • Powerplay: **Overs 1–${ppInit}** (Max 2 outside ring)`,
-          `🔊 *Enabled: **2D Replay & Field-Shift GIFs**, **5-Tier Conditions**, **Ball Aging**, **Bowling Lines**, **Timeouts**, **DRS**, & **DLS**!*`,
-        ].join('\n')
-      );
-    await channel.send({ embeds: [kickoffEmbed, buildPlayerConditionsEmbed(session)] });
-
-    // Broadcast IRL-style Playing XI & Impact Bench showcase cards with real portraits for both teams
+    // Step 1: Broadcast IRL-style Playing XI & Impact Bench showcase cards (with full player portraits) FIRST
     const homeResolved = resolveLineup(homeTeam);
     const awayResolved = resolveLineup(awayTeam);
     const [homeXiPng, awayXiPng] = await Promise.all([
@@ -873,7 +885,7 @@ export async function runLiveInteractiveMatch(opts: {
       xiEmbeds.push(
         new EmbedBuilder()
           .setColor(homeTeam.colorHex as `#${string}`)
-          .setTitle(`${homeTeam.emoji} ${homeTeam.name} — Matchday Playing XI`)
+          .setTitle(`${homeTeam.emoji} ${homeTeam.name} — Official Matchday Playing XI`)
           .setImage(`attachment://${homeTeam.code.toLowerCase()}_playing_xi.png`)
       );
     }
@@ -883,16 +895,38 @@ export async function runLiveInteractiveMatch(opts: {
       xiEmbeds.push(
         new EmbedBuilder()
           .setColor(awayTeam.colorHex as `#${string}`)
-          .setTitle(`${awayTeam.emoji} ${awayTeam.name} — Matchday Playing XI`)
+          .setTitle(`${awayTeam.emoji} ${awayTeam.name} — Official Matchday Playing XI`)
           .setImage(`attachment://${awayTeam.code.toLowerCase()}_playing_xi.png`)
       );
     }
     if (xiEmbeds.length > 0) {
       await channel.send({ embeds: xiEmbeds, files: xiFiles }).catch(() => {});
+      await sleep(Math.min(1800, overDelay + 500));
     }
 
+    // Step 2: Broadcast Pitch Report, Weather, 5-Tier Matchday Conditions & COIN TOSS
+    const ctrl = session.controlState;
+    const pitchInfo = PITCH_DESCRIPTIONS[ctrl.pitchType] || PITCH_DESCRIPTIONS.BALANCED;
+    const tossCode = session.tossWinner.id === homeTeam.id ? homeTeam.code : awayTeam.code;
+    const tossEmoji = session.tossWinner.id === homeTeam.id ? homeTeam.emoji : awayTeam.emoji;
+    const ppInit = getPowerplayOversCount(ctrl.maxOversPerSide);
+    const kickoffEmbed = new EmbedBuilder()
+      .setColor('#38BDF8')
+      .setTitle(`🪙 COIN TOSS & BROADCAST | ${opts.matchLabel}: ${homeTeam.emoji} ${homeTeam.code} vs ${awayTeam.emoji} ${awayTeam.code}`)
+      .setDescription(
+        [
+          `🏟️ **${venue}** • ${pitchInfo.emoji} **${pitchInfo.label}**`,
+          `${ctrl.weatherLabel}${ctrl.dewActive ? ' • 💧 Dew Active' : ''} • 🧑‍⚖️ Umpire: **${ctrl.umpireLabel}**`,
+          `📊 **Effective XI OVR:** ${homeTeam.code} **${session.homeAvgOvr}** (${session.homeFormTag}) vs ${awayTeam.code} **${session.awayAvgOvr}** (${session.awayFormTag})`,
+          `🪙 **TOSS RESULT:** ${tossEmoji} **${tossCode}** won the toss & elected to **${session.tossDecision}** first! • Powerplay: **Overs 1–${ppInit}** (Max 2 outside ring)`,
+          `🔊 *Enabled: **2D Replay & Field-Shift GIFs**, **5-Tier Conditions**, **Ball Aging**, **Pre-Set/On-Spot Tactics**, **Timeouts**, **DRS**, & **DLS**!*`,
+        ].join('\n')
+      );
+    await channel.send({ embeds: [kickoffEmbed, buildPlayerConditionsEmbed(session)] });
+    await sleep(Math.min(1600, overDelay + 400));
+
     await postLiveManagerConsole(channel, session);
-    await sleep(1600);
+    await sleep(overDelay);
 
     const runInteractiveInnings = async (inningsNum: 1 | 2, targetRuns: number | null, inn1PlayedOvers = 20): Promise<InningsResult> => {
       const rt = createInningsRuntime(session, inningsNum, targetRuns);
@@ -1015,8 +1049,10 @@ export async function runLiveInteractiveMatch(opts: {
             const gifAtt = new AttachmentBuilder(gifBuf, { name: `over_${inningsNum}_${over}.gif` });
             finalOverEmbed.setImage(`attachment://over_${inningsNum}_${over}.gif`);
             lastOverMsg = await channel.send({ embeds: [finalOverEmbed], files: [gifAtt], components: [quickRow] }).catch(() => null);
-            await thrillerMsg.delete().catch(() => {});
-          } else {
+            if (typeof thrillerMsg.delete === 'function') {
+              await thrillerMsg.delete().catch(() => {});
+            }
+          } else if (typeof thrillerMsg.edit === 'function') {
             await thrillerMsg.edit({ embeds: [finalOverEmbed], components: [quickRow] }).catch(() => {});
             lastOverMsg = thrillerMsg;
           }
