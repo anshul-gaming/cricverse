@@ -324,12 +324,16 @@ function chooseBowlerForOver(
 
 function getAggressionFactor(mode: string): { runBoost: number; wicketRisk: number } {
   switch (mode) {
+    case 'FINISHER_ALL_OUT':
+      return { runBoost: 0.15, wicketRisk: 0.16 };
     case 'ULTRA_AGGRESSIVE':
       return { runBoost: 0.14, wicketRisk: 0.16 };
     case 'AGGRESSIVE':
       return { runBoost: 0.07, wicketRisk: 0.07 };
     case 'ANCHOR':
       return { runBoost: -0.09, wicketRisk: -0.14 };
+    case 'PLAY_SLOW':
+      return { runBoost: -0.15, wicketRisk: -0.22 };
     default:
       return { runBoost: 0, wicketRisk: 0 };
   }
@@ -635,6 +639,9 @@ export interface OverRuntimeContext {
   ballTokens: string[];
   fieldPresetUsed: FieldPresetKey;
   bowlingLineUsed: BowlingLinePlan;
+  baseFieldPreset: FieldPresetKey;
+  baseBowlingLine: BowlingLinePlan;
+  baseTacticsSource: string;
   tacticsSource?: string;
   isPowerplay: boolean;
   ballAgeBadge: string;
@@ -917,7 +924,15 @@ export function prepareOverRuntime(
   const livePickedId = bowlOv?.nextBowlerId || null;
   if (bowlOv) bowlOv.nextBowlerId = null;
   const plannedOverBowlerId = rt.bowlSetup.tactics.overBowlerPlan?.[String(over)] || null;
-  const preferredId = livePickedId || plannedOverBowlerId;
+  const creaseStriker = rt.battingOrder[rt.strikerIdx];
+  const creaseNonStriker = rt.battingOrder[rt.nonStrikerIdx];
+  const matchupTriggerBatter =
+    (creaseStriker && rt.bowlSetup.tactics.matchupPlans?.[creaseStriker.id]?.preferredBowlerId ? creaseStriker : null) ||
+    (creaseNonStriker && rt.bowlSetup.tactics.matchupPlans?.[creaseNonStriker.id]?.preferredBowlerId ? creaseNonStriker : null);
+  const matchupBowlerId = matchupTriggerBatter
+    ? rt.bowlSetup.tactics.matchupPlans?.[matchupTriggerBatter.id]?.preferredBowlerId || null
+    : null;
+  const preferredId = livePickedId || plannedOverBowlerId || matchupBowlerId;
 
   const effTactics = { ...rt.bowlSetup.tactics };
   if (bowlOv?.bowlPlan) {
@@ -960,24 +975,35 @@ export function prepareOverRuntime(
     maxOversPerSide: session.controlState.maxOversPerSide,
     bowler,
   });
+  const strikerMatchupStart = creaseStriker ? rt.bowlSetup.tactics.matchupPlans?.[creaseStriker.id] : undefined;
+  const matchupField =
+    !bowlOv?.manualFieldHold && strikerMatchupStart?.fieldSetting && strikerMatchupStart.fieldSetting !== 'FOLLOW_PHASE'
+      ? strikerMatchupStart.fieldSetting
+      : null;
+  const matchupLine =
+    !bowlOv?.manualLineHold && strikerMatchupStart?.bowlingLine && strikerMatchupStart.bowlingLine !== 'FOLLOW_PHASE'
+      ? strikerMatchupStart.bowlingLine
+      : null;
   const prevField = bowlOv?.fieldSetting || rt.bowlSetup.tactics.fieldSetting || 'STANDARD';
-  const fieldKey: FieldPresetKey = bowlOv?.manualFieldHold
+  const baseFieldKey: FieldPresetKey = bowlOv?.manualFieldHold
     ? bowlOv.fieldSetting
     : resolvedPlan.fieldSetting;
-  const lineKey: BowlingLinePlan =
+  const baseLineKey: BowlingLinePlan =
     bowlOv?.manualLineHold && bowlOv.bowlingLine
       ? bowlOv.bowlingLine
       : resolvedPlan.bowlingLine;
+  const fieldKey: FieldPresetKey = matchupField || baseFieldKey;
+  const lineKey: BowlingLinePlan = matchupLine || baseLineKey;
   if (bowlOv) {
     if (!bowlOv.manualFieldHold) {
       bowlOv.previousFieldSetting = prevField;
-      bowlOv.fieldSetting = fieldKey;
+      bowlOv.fieldSetting = baseFieldKey;
     }
     if (!bowlOv.manualLineHold) {
-      bowlOv.bowlingLine = lineKey;
+      bowlOv.bowlingLine = baseLineKey;
     }
   }
-  const tacticsSource =
+  const baseTacticsSource =
     bowlOv?.manualFieldHold || bowlOv?.manualLineHold
       ? '✋ On-Spot Override'
       : resolvedPlan.fieldSource === 'PER_BOWLER' || resolvedPlan.lineSource === 'PER_BOWLER'
@@ -985,6 +1011,10 @@ export function prepareOverRuntime(
       : resolvedPlan.fieldSource === 'BOWLER_TYPE' || resolvedPlan.lineSource === 'BOWLER_TYPE'
       ? `📋 Pre-Plan (${isSpin ? 'Spin' : 'Pace'})`
       : `📋 Pre-Plan (${resolvedPlan.phase})`;
+  const tacticsSource =
+    matchupField || matchupLine || (matchupBowlerId && bowler.id === matchupBowlerId)
+      ? `⚔️ Matchup vs ${matchupTriggerBatter?.name.split(' ').slice(-1)[0] || creaseStriker?.name.split(' ').slice(-1)[0] || 'Batter'}`
+      : baseTacticsSource;
   const tacEval = evaluateFieldAndLineTactics(fieldKey, lineKey, isPowerplay, isSpin);
   const ballAge = getBallAgeEffects({
     over,
@@ -1007,6 +1037,9 @@ export function prepareOverRuntime(
     ballTokens: [],
     fieldPresetUsed: fieldKey,
     bowlingLineUsed: lineKey,
+    baseFieldPreset: baseFieldKey,
+    baseBowlingLine: baseLineKey,
+    baseTacticsSource,
     tacticsSource,
     isPowerplay,
     ballAgeBadge: ballAge.badgeText,
@@ -1078,10 +1111,20 @@ export function executeNextDelivery(
 
   const bowlerCtrl = isSpin ? bowler.spinControl : (bowler.paceSwing + bowler.paceDeath) / 2;
   const bowlOv = ctrl.overridesByTeamId.get(rt.bowlingTeam.id);
-  const activeFieldKey = bowlOv?.fieldSetting || overCtx.fieldPresetUsed || 'STANDARD';
+  const strikerMatchup = rt.bowlSetup.tactics.matchupPlans?.[striker.id];
+  const baseFieldKey = bowlOv?.manualFieldHold ? bowlOv.fieldSetting : overCtx.baseFieldPreset;
+  const baseLineKey = bowlOv?.manualLineHold && bowlOv.bowlingLine ? bowlOv.bowlingLine : overCtx.baseBowlingLine;
+  const hasMatchupField = Boolean(!bowlOv?.manualFieldHold && strikerMatchup?.fieldSetting && strikerMatchup.fieldSetting !== 'FOLLOW_PHASE');
+  const hasMatchupLine = Boolean(!bowlOv?.manualLineHold && strikerMatchup?.bowlingLine && strikerMatchup.bowlingLine !== 'FOLLOW_PHASE');
+  const activeFieldKey = hasMatchupField ? (strikerMatchup!.fieldSetting as FieldPresetKey) : baseFieldKey;
   overCtx.fieldPresetUsed = activeFieldKey;
-  const activeLineKey = bowlOv?.bowlingLine || overCtx.bowlingLineUsed || 'MIXED_CHANNEL';
+  const activeLineKey = hasMatchupLine ? (strikerMatchup!.bowlingLine as BowlingLinePlan) : baseLineKey;
   overCtx.bowlingLineUsed = activeLineKey;
+  if (hasMatchupField || hasMatchupLine) {
+    overCtx.tacticsSource = `⚔️ Matchup vs ${striker.name.split(' ').slice(-1)[0]}`;
+  } else if (!overCtx.tacticsSource?.startsWith('⚔️')) {
+    overCtx.tacticsSource = overCtx.baseTacticsSource;
+  }
   const ppCount = getPowerplayOversCount(ctrl.maxOversPerSide);
   overCtx.isPowerplay = over <= ppCount;
   const tacEval = evaluateFieldAndLineTactics(activeFieldKey, activeLineKey, overCtx.isPowerplay, isSpin);
@@ -1153,18 +1196,64 @@ export function executeNextDelivery(
   const wasFreeHit = rt.freeHitNext;
 
   const batOv = ctrl.overridesByTeamId.get(rt.battingTeam.id);
+  const strikerPlan = rt.batSetup.tactics.batterPlans?.[striker.id];
+  const phaseBatMode =
+    phase === 'PP' ? rt.batSetup.tactics.powerplayBat : phase === 'MID' ? rt.batSetup.tactics.middleBat : rt.batSetup.tactics.deathBat;
   const activeBatMode =
     batOv?.batAggression ||
-    (phase === 'PP' ? rt.batSetup.tactics.powerplayBat : phase === 'MID' ? rt.batSetup.tactics.middleBat : rt.batSetup.tactics.deathBat);
+    (strikerPlan?.tempo && strikerPlan.tempo !== 'FOLLOW_PHASE' ? strikerPlan.tempo : phaseBatMode);
+
+  const bowlerIndivPlan = rt.bowlSetup.tactics.bowlerPlans?.[bowler.id]?.bowlPlan;
+  const phaseBowlPlan =
+    phase === 'PP' ? rt.bowlSetup.tactics.powerplayBowl : phase === 'MID' ? rt.bowlSetup.tactics.middleBowl : rt.bowlSetup.tactics.deathBowl;
   const activeBowlPlan =
     bowlOv?.bowlPlan ||
-    (phase === 'PP' ? rt.bowlSetup.tactics.powerplayBowl : phase === 'MID' ? rt.bowlSetup.tactics.middleBowl : rt.bowlSetup.tactics.deathBowl);
+    (bowlerIndivPlan && bowlerIndivPlan !== 'FOLLOW_PHASE' ? bowlerIndivPlan : phaseBowlPlan);
 
   const strikerCond = ctrl.conditionsByPlayerId.get(striker.id);
   const bowlerCond = ctrl.conditionsByPlayerId.get(bowler.id);
   const eyeInShift = sRow.balls <= 3 ? -1.5 : sRow.balls >= 12 ? 2.0 : 0;
 
   const batTactic = getAggressionFactor(activeBatMode);
+
+  let intentRunShift = 0;
+  let intentWicketShift = 0;
+  let intentSkillBonus = 0;
+  let intentBoundaryMult = 1.0;
+  let intentWicketMult = 1.0;
+  let intentOneTwoMult = 1.0;
+  switch (strikerPlan?.intent) {
+    case 'ROTATE_STRIKE':
+      intentWicketMult = 0.88;
+      intentOneTwoMult = 1.14;
+      intentBoundaryMult = 0.92;
+      break;
+    case 'TARGET_PACE':
+      if (!isSpin) {
+        intentSkillBonus = 3.0;
+        intentBoundaryMult = 1.10;
+        intentWicketMult = 1.06;
+      }
+      break;
+    case 'TARGET_SPIN':
+      if (isSpin) {
+        intentSkillBonus = 3.0;
+        intentBoundaryMult = 1.12;
+        intentWicketMult = 1.06;
+      }
+      break;
+    case 'FINISH_DEATH':
+      if (phase === 'DEATH') {
+        intentRunShift = 0.10;
+        intentBoundaryMult = 1.14;
+      } else {
+        intentRunShift = -0.06;
+        intentWicketShift = -0.12;
+      }
+      break;
+    default:
+      break;
+  }
 
   let chaseAggression = 0;
   const totalBallsMatch = ctrl.maxOversPerSide * 6;
@@ -1186,6 +1275,7 @@ export function executeNextDelivery(
     (striker.temperament + rt.batCaptainAura) * 0.1 +
     (strikerCond?.skillShift ?? 0) +
     eyeInShift +
+    intentSkillBonus +
     rt.batContextShift;
 
   let bowlerSkill: number;
@@ -1221,16 +1311,17 @@ export function executeNextDelivery(
   const bowlPlanWicketMult = activeBowlPlan === 'WICKET_HUNT' ? 1.08 : activeBowlPlan === 'CONTAIN' ? 0.95 : 1.0;
 
   const fieldingSave = (rt.avgFielding - 78) * 0.0024 + tacEval.singleSave;
-  const aggTotal = batTactic.runBoost + chaseAggression;
+  const aggTotal = batTactic.runBoost + intentRunShift + chaseAggression;
 
   const wWicket = rt.freeHitNext
     ? 0.004
     : clamp(
-        (0.041 - edge * 0.056 + batTactic.wicketRisk * 0.024 + chaseAggression * 0.020 + fieldingSave * 0.45) *
+        (0.041 - edge * 0.056 + (batTactic.wicketRisk + intentWicketShift) * 0.024 + chaseAggression * 0.020 + fieldingSave * 0.45) *
           phaseWicketMult *
           pitchWicketMult *
           tacEval.wicketMult *
           bowlPlanWicketMult *
+          intentWicketMult *
           (strikerCond?.wicketRiskMult ?? 1.0) *
           (0.95 + 0.05 * ctrl.umpireLbwMult),
         0.012,
@@ -1247,6 +1338,7 @@ export function executeNextDelivery(
       tacEval.sixMult *
       ballAge.sixMult *
       bowlPlanBoundaryMult *
+      intentBoundaryMult *
       (rt.freeHitNext ? 1.5 : 1),
     0.012,
     0.22
@@ -1258,13 +1350,14 @@ export function executeNextDelivery(
       tacEval.boundaryMult *
       ballAge.boundaryMult *
       bowlPlanBoundaryMult *
+      intentBoundaryMult *
       (rt.freeHitNext ? 1.35 : 1),
     0.03,
     0.27
   );
   const wThree = 0.006;
-  const wTwo = clamp(0.072 + (striker.fitness - 75) * 0.001 - fieldingSave * 0.5, 0.03, 0.12);
-  const wOne = clamp(0.365 + timingFactor * 0.08 + edge * 0.095, 0.22, 0.49);
+  const wTwo = clamp((0.072 + (striker.fitness - 75) * 0.001 - fieldingSave * 0.5) * intentOneTwoMult, 0.03, 0.13);
+  const wOne = clamp((0.365 + timingFactor * 0.08 + edge * 0.095) * intentOneTwoMult, 0.22, 0.52);
   const wDot = clamp(1.0 - (wWicket + wSix + wFour + wThree + wTwo + wOne), 0.10, 0.55);
 
   rt.freeHitNext = false;

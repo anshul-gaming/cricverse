@@ -4,7 +4,10 @@ import {
   ButtonBuilder,
   ButtonStyle,
   EmbedBuilder,
+  ModalBuilder,
   StringSelectMenuBuilder,
+  TextInputBuilder,
+  TextInputStyle,
   type Interaction,
 } from 'discord.js';
 import type { PitchType } from '../config/teams.js';
@@ -13,6 +16,7 @@ import { prisma } from '../database/prisma.js';
 import { isStaffOrAdmin } from '../utils/discordHelpers.js';
 import { logger } from '../utils/logger.js';
 import { getOrCreateActiveSeason } from '../services/seasonService.js';
+import { findPlayerByQuery } from '../services/playerService.js';
 import {
   approveApplication,
   rejectApplication,
@@ -33,7 +37,9 @@ import {
   parseTeamTactics,
   resetTeamTacticsToDefault,
   resolvePlannedOverTactics,
+  setBatterTacticalPlan,
   setBowlerTacticalPlan,
+  setOppositionMatchupPlan,
   updateTeamTactics,
 } from '../services/squadService.js';
 import {
@@ -589,9 +595,41 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           } else if (target === 'SPIN') {
             await updateTeamTactics(teamId, { spinField: 'FOLLOW_PHASE', spinLine: 'FOLLOW_PHASE' });
           } else {
-            await setBowlerTacticalPlan(teamId, target, { fieldSetting: 'FOLLOW_PHASE', bowlingLine: 'FOLLOW_PHASE' });
+            await setBowlerTacticalPlan(teamId, target, {
+              fieldSetting: 'FOLLOW_PHASE',
+              bowlingLine: 'FOLLOW_PHASE',
+              bowlPlan: 'FOLLOW_PHASE',
+            });
           }
           await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'BOWLERS', bowlerTarget: target }));
+          return;
+        }
+
+        if (sub === 'clear_batter') {
+          const batterId = parts[3];
+          if (batterId) {
+            await setBatterTacticalPlan(teamId, batterId, { tempo: 'FOLLOW_PHASE', intent: 'NATURAL' });
+          }
+          await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'BATTERS', batterTarget: batterId }));
+          return;
+        }
+
+        if (sub === 'clear_all_batters') {
+          await updateTeamTactics(teamId, { batterPlans: {} });
+          await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'BATTERS' }));
+          return;
+        }
+
+        if (sub === 'cycle_impact') {
+          const t = parseTeamTactics(team.tacticsJson);
+          const nextMode =
+            t.impactSubMode === 'AUTO'
+              ? 'BAT_DEEP'
+              : t.impactSubMode === 'BAT_DEEP'
+              ? 'EXTRA_BOWLER'
+              : 'AUTO';
+          await updateTeamTactics(teamId, { impactSubMode: nextMode });
+          await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'MAIN' }));
           return;
         }
 
@@ -702,7 +740,15 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         return;
       }
 
-      if ((parts[0] === 'tac' || parts[0] === 'tacsel' || parts[0] === 'tacbowler' || parts[0] === 'tacovers') && interaction.guildId) {
+      if (
+        (parts[0] === 'tac' ||
+          parts[0] === 'tacsel' ||
+          parts[0] === 'tacbat' ||
+          parts[0] === 'tacbowler' ||
+          parts[0] === 'tacmu' ||
+          parts[0] === 'tacovers') &&
+        interaction.guildId
+      ) {
         const teamId = parts[2];
         const team = await authorizeTacticsInteraction(interaction, teamId);
         if (!team) return;
@@ -710,30 +756,172 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         if (parts[0] === 'tacsel') {
           const kind = parts[1];
           const val = interaction.values[0];
+          if (kind === 'matchup' && val === '__SEARCH__') {
+            const modal = new ModalBuilder()
+              .setCustomId(`tacmodal:matchup_search:${teamId}`)
+              .setTitle(`Find Opposition Batsman (${team.code})`);
+            const input = new TextInputBuilder()
+              .setCustomId('batsman_query')
+              .setLabel('Opposition Batsman Name (e.g. Kohli, Head)')
+              .setStyle(TextInputStyle.Short)
+              .setRequired(true)
+              .setMaxLength(60);
+            modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input));
+            await interaction.showModal(modal);
+            return;
+          }
           const payload =
-            kind === 'bowler'
+            kind === 'batter'
+              ? await buildTacticsMessagePayload(teamId, { tab: 'BATTERS', batterTarget: val })
+              : kind === 'bowler'
               ? await buildTacticsMessagePayload(teamId, { tab: 'BOWLERS', bowlerTarget: val })
+              : kind === 'matchup'
+              ? await buildTacticsMessagePayload(teamId, { tab: 'MATCHUPS', matchupTarget: val })
               : await buildTacticsMessagePayload(teamId, { tab: 'OVERS', overBowlerId: val });
           await interaction.update(payload);
           return;
         }
 
+        if (parts[0] === 'tacbat') {
+          const attr = parts[1]; // 'tempo' | 'intent'
+          const target = parts[3];
+          const val = interaction.values[0];
+          if (target) {
+            await setBatterTacticalPlan(
+              teamId,
+              target,
+              attr === 'tempo' ? { tempo: val as any } : { intent: val as any }
+            );
+          }
+          await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'BATTERS', batterTarget: target }));
+          return;
+        }
+
         if (parts[0] === 'tacbowler') {
-          const attr = parts[1]; // 'field' | 'line'
+          const attr = parts[1]; // 'field' | 'line' | 'plan'
           const target = parts[3] || 'PACE';
           const val = interaction.values[0];
+
+          if (attr === 'field' && val === '__PREVIEW__') {
+            const t = parseTeamTactics(team.tacticsJson);
+            const b = team.roster.find((r) => r.playerId === target)?.player;
+            const eff = resolvePlannedOverTactics({
+              tactics: t,
+              overNumber: b?.bowlingCategory === 'SPIN' ? 10 : 3,
+              maxOversPerSide: 20,
+              bowler: b,
+            });
+            await interaction.deferUpdate();
+            await sendTacticsFieldPreviewFollowUp(interaction, {
+              team,
+              preset: eff.fieldSetting,
+              overNumber: eff.phase === 'PP' ? 3 : 10,
+              isPowerplay: eff.phase === 'PP',
+              title: `🗺️ ${team.code} 2D Field Map — ${b?.name || target}`,
+              description: `Effective Preset: **${FIELD_PRESET_MAP[eff.fieldSetting]?.label || eff.fieldSetting}** (${eff.fieldSource})`,
+            });
+            return;
+          }
+
           if (target === 'PACE') {
             await updateTeamTactics(teamId, attr === 'field' ? { paceField: val as any } : { paceLine: val as any });
           } else if (target === 'SPIN') {
             await updateTeamTactics(teamId, attr === 'field' ? { spinField: val as any } : { spinLine: val as any });
+          } else if (attr === 'plan' && val === '__RESET__') {
+            await setBowlerTacticalPlan(teamId, target, {
+              fieldSetting: 'FOLLOW_PHASE',
+              bowlingLine: 'FOLLOW_PHASE',
+              bowlPlan: 'FOLLOW_PHASE',
+            });
           } else {
             await setBowlerTacticalPlan(
               teamId,
               target,
-              attr === 'field' ? { fieldSetting: val as any } : { bowlingLine: val as any }
+              attr === 'field'
+                ? { fieldSetting: val as any }
+                : attr === 'line'
+                ? { bowlingLine: val as any }
+                : { bowlPlan: val as any }
             );
           }
+
           await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'BOWLERS', bowlerTarget: target }));
+          if (attr === 'field' && val !== 'FOLLOW_PHASE' && val !== '__PREVIEW__') {
+            const targetLabel =
+              target === 'PACE'
+                ? 'Pace Bowlers Default'
+                : target === 'SPIN'
+                ? 'Spin Bowlers Default'
+                : team.roster.find((r) => r.playerId === target)?.player.name || 'Bowler';
+            await sendTacticsFieldPreviewFollowUp(interaction, {
+              team,
+              preset: val as FieldPresetKey,
+              overNumber: target === 'SPIN' ? 10 : 3,
+              isPowerplay: target === 'PACE',
+              title: `🗺️ ${team.code} 2D Field Map — ${targetLabel}`,
+              description: `Updated preset: **${FIELD_PRESET_MAP[val as FieldPresetKey]?.label || val}**`,
+            });
+          }
+          return;
+        }
+
+        if (parts[0] === 'tacmu') {
+          const attr = parts[1]; // 'field' | 'line' | 'bowler'
+          const targetId = parts[3];
+          const val = interaction.values[0];
+          const targetPlayer = targetId
+            ? await prisma.cricketPlayer.findUnique({ where: { id: targetId }, select: { name: true } })
+            : null;
+          const playerName = targetPlayer?.name;
+
+          if (attr === 'field' && val === '__PREVIEW__') {
+            const t = parseTeamTactics(team.tacticsJson);
+            const rule = t.matchupPlans[targetId];
+            const preset: FieldPresetKey =
+              rule?.fieldSetting && rule.fieldSetting !== 'FOLLOW_PHASE' ? rule.fieldSetting : t.middleField;
+            await interaction.deferUpdate();
+            await sendTacticsFieldPreviewFollowUp(interaction, {
+              team,
+              preset,
+              overNumber: 10,
+              isPowerplay: false,
+              title: `🗺️ ${team.code} Matchup Field vs ${playerName || 'Batsman'}`,
+              description: `Preset: **${FIELD_PRESET_MAP[preset]?.label || preset}**`,
+            });
+            return;
+          }
+
+          if (targetId) {
+            if (attr === 'bowler' && val === '__CLEAR__') {
+              await setOppositionMatchupPlan(teamId, targetId, {
+                fieldSetting: 'FOLLOW_PHASE',
+                bowlingLine: 'FOLLOW_PHASE',
+                clearPreferredBowler: true,
+              });
+            } else if (attr === 'bowler') {
+              await setOppositionMatchupPlan(
+                teamId,
+                targetId,
+                val === 'AUTO' ? { playerName, clearPreferredBowler: true } : { playerName, preferredBowlerId: val }
+              );
+            } else if (attr === 'field') {
+              await setOppositionMatchupPlan(teamId, targetId, { playerName, fieldSetting: val as any });
+            } else if (attr === 'line') {
+              await setOppositionMatchupPlan(teamId, targetId, { playerName, bowlingLine: val as any });
+            }
+          }
+
+          await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'MATCHUPS', matchupTarget: targetId }));
+          if (attr === 'field' && val !== 'FOLLOW_PHASE' && val !== '__PREVIEW__') {
+            await sendTacticsFieldPreviewFollowUp(interaction, {
+              team,
+              preset: val as FieldPresetKey,
+              overNumber: 10,
+              isPowerplay: false,
+              title: `🗺️ ${team.code} Matchup Field vs ${playerName || 'Batsman'}`,
+              description: `Updated trap field: **${FIELD_PRESET_MAP[val as FieldPresetKey]?.label || val}**`,
+            });
+          }
           return;
         }
 
@@ -748,32 +936,60 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         // Standard 'tac:<field>:<teamId>[:phaseTag]'
         const field = parts[1];
         const value = interaction.values[0];
-        const phaseTag = parts[3] as TacticsPhaseTab | undefined;
+        const extraTag = parts[3];
         await updateTeamTactics(teamId, { [field]: value } as any);
-        const refreshed = phaseTag
-          ? await buildTacticsMessagePayload(teamId, { tab: 'PHASE', phase: phaseTag })
-          : await buildTacticsMessagePayload(teamId, { tab: 'MAIN' });
+        const refreshed =
+          extraTag === 'CONDITION'
+            ? await buildTacticsMessagePayload(teamId, { tab: 'CONDITION' })
+            : extraTag
+            ? await buildTacticsMessagePayload(teamId, { tab: 'PHASE', phase: extraTag as TacticsPhaseTab })
+            : await buildTacticsMessagePayload(teamId, { tab: 'MAIN' });
         await interaction.update(refreshed);
         if (field === 'fieldSetting' || field.endsWith('Field')) {
-          const isPP = phaseTag === 'PP';
-          const mapPng = await renderFieldSettingMap({
-            teamCode: team.code,
-            teamName: team.name,
-            teamColorHex: team.colorHex,
+          const phaseTag = extraTag === 'PP' || extraTag === 'MID' || extraTag === 'DEATH' ? extraTag : undefined;
+          await sendTacticsFieldPreviewFollowUp(interaction, {
+            team,
             preset: value as FieldPresetKey,
             overNumber: phaseTag === 'PP' ? 3 : phaseTag === 'DEATH' ? 18 : 10,
-            isPowerplay: isPP,
-          }).catch(() => null);
-          if (mapPng) {
-            const fileName = `field_${team.code.toLowerCase()}.png`;
-            const att = new AttachmentBuilder(mapPng, { name: fileName });
-            const mapEmbed = new EmbedBuilder()
-              .setColor(team.colorHex as `#${string}`)
-              .setTitle(`🗺️ ${team.code} 2D Field Map Updated`)
-              .setDescription(`Active preset: **${FIELD_PRESET_MAP[value as FieldPresetKey]?.label || value}**`)
-              .setImage(`attachment://${fileName}`);
-            await interaction.followUp({ embeds: [mapEmbed], files: [att], ephemeral: true }).catch(() => {});
-          }
+            isPowerplay: phaseTag === 'PP',
+            title: `🗺️ ${team.code} 2D Field Map Updated`,
+            description: `Active preset: **${FIELD_PRESET_MAP[value as FieldPresetKey]?.label || value}**`,
+          });
+        }
+        return;
+      }
+    }
+
+    // ================= MODAL SUBMIT INTERACTIONS =================
+    if (interaction.isModalSubmit() && interaction.guildId) {
+      const parts = interaction.customId.split(':');
+      if (parts[0] === 'tacmodal' && parts[1] === 'matchup_search') {
+        const teamId = parts[2];
+        const team = await authorizeTacticsInteraction(interaction, teamId);
+        if (!team) return;
+
+        const query = interaction.fields.getTextInputValue('batsman_query').trim();
+        const found = query ? await findPlayerByQuery(query) : null;
+        if (!found) {
+          await interaction.reply({
+            content: `❌ No player found matching \`${query || '...'}\`. Try typing the full name (e.g. \`Virat Kohli\`).`,
+            ephemeral: true,
+          });
+          return;
+        }
+        if (team.roster.some((r) => r.playerId === found.id)) {
+          await interaction.reply({
+            content: `⚠️ **${found.name}** plays for your own **${team.code}** squad! Use the **🧍 Batters** tab to set instructions for your own batsmen.`,
+            ephemeral: true,
+          });
+          return;
+        }
+
+        const payload = await buildTacticsMessagePayload(teamId, { tab: 'MATCHUPS', matchupTarget: found.id });
+        if (interaction.isFromMessage()) {
+          await interaction.update(payload);
+        } else {
+          await interaction.reply({ ...payload, ephemeral: true });
         }
         return;
       }
@@ -784,6 +1000,42 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
       const replyFn = interaction.deferred || interaction.replied ? interaction.editReply.bind(interaction) : interaction.reply.bind(interaction);
       await replyFn({ content: '❌ Something went wrong while processing that action.' } as any).catch(() => {});
     }
+  }
+}
+
+async function sendTacticsFieldPreviewFollowUp(
+  interaction: any,
+  opts: {
+    team: { code: string; name: string; colorHex: string };
+    preset: FieldPresetKey;
+    overNumber: number;
+    isPowerplay: boolean;
+    title: string;
+    description: string;
+  }
+) {
+  const mapPng = await renderFieldSettingMap({
+    teamCode: opts.team.code,
+    teamName: opts.team.name,
+    teamColorHex: opts.team.colorHex,
+    preset: opts.preset,
+    overNumber: opts.overNumber,
+    isPowerplay: opts.isPowerplay,
+  }).catch(() => null);
+  if (mapPng) {
+    const fileName = `field_${opts.team.code.toLowerCase()}.png`;
+    const att = new AttachmentBuilder(mapPng, { name: fileName });
+    const mapEmbed = new EmbedBuilder()
+      .setColor(opts.team.colorHex as `#${string}`)
+      .setTitle(opts.title)
+      .setDescription(opts.description)
+      .setImage(`attachment://${fileName}`);
+    await interaction.followUp({ embeds: [mapEmbed], files: [att], ephemeral: true }).catch(() => {});
+  } else {
+    await interaction.followUp({
+      content: `🗺️ ${opts.description}`,
+      ephemeral: true,
+    }).catch(() => {});
   }
 }
 
