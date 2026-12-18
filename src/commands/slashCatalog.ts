@@ -56,13 +56,13 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
 
     new SlashCommandBuilder()
       .setName('retain')
-      .setDescription('Retain a player for your franchise (or view your retention slots)')
+      .setDescription('Retain a previous-season player for your franchise (or omit player to check eligible players)')
       .addStringOption((o) => o.setName('player').setDescription('Player name to retain').setRequired(false))
       .addStringOption((o) =>
         o.setName('price').setDescription('Optional custom price (e.g. 18cr, 75l)').setRequired(false)
       )
       .addStringOption((o) =>
-        o.setName('team').setDescription('Admin override: team code').setRequired(false).addChoices(...TEAM_CHOICES)
+        o.setName('team').setDescription('Franchise (defaults to your team)').setRequired(false).addChoices(...TEAM_CHOICES)
       ),
 
     new SlashCommandBuilder()
@@ -76,6 +76,17 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
     new SlashCommandBuilder()
       .setName('retentions')
       .setDescription('View the full Mega Retention List across all 10 IPL teams'),
+
+    new SlashCommandBuilder()
+      .setName('retainables')
+      .setDescription('See which previous-season players your team (or any franchise) can retain & ₹ prices')
+      .addStringOption((o) =>
+        o
+          .setName('team')
+          .setDescription('Franchise to inspect (defaults to your team)')
+          .setRequired(false)
+          .addChoices(...TEAM_CHOICES)
+      ),
 
     new SlashCommandBuilder()
       .setName('player')

@@ -87,7 +87,8 @@ export async function cmdHelp(src: CommandSource): Promise<void> {
         value:
           '• `/register <team> [note]` (`-register mi`)\n' +
           '• `/teams` (`-teams`) — View all 10 teams, managers & purses\n' +
-          '• `/retain [player] [price]` (`-retain Virat Kohli 21cr`)\n' +
+          '• `/retainables [team]` (`-retainables mi`, `-eligible`) — See players you can retain & ₹ prices\n' +
+          '• `/retain <player> [price]` (`-retain Rohit Sharma`) — Retain an eligible player\n' +
           '• `/release <player>` (`-release ...`) — Undo retention before lock\n' +
           '• `/retentions` (`-retentions`) — All-team Mega Retention Board',
       },
@@ -289,102 +290,162 @@ export async function cmdTeams(src: CommandSource): Promise<void> {
   await replySource(src, { embeds: [embed] });
 }
 
+const RETENTION_SHORT_ROLE: Record<string, string> = {
+  BATTER: 'BAT',
+  WICKETKEEPER: 'WK',
+  ALL_ROUNDER: 'AR',
+  BOWLER: 'BOWL',
+};
+
+function formatEligibleRetentionField(
+  lines: string[],
+  emptyText = '*None remaining*'
+): string {
+  if (lines.length === 0) return emptyText;
+  const kept: string[] = [];
+  let totalLen = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const nextLen = totalLen + (kept.length > 0 ? 1 : 0) + line.length;
+    const remainingCount = lines.length - i;
+    const reserveForMore = remainingCount > 1 ? 22 : 0;
+    if (nextLen + reserveForMore > 1020) {
+      kept.push(`*...+${remainingCount} more*`);
+      break;
+    }
+    kept.push(line);
+    totalLen = nextLen;
+  }
+  return kept.join('\n');
+}
+
+export async function cmdRetainables(src: CommandSource, teamArg?: string): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const user = getSourceUser(src);
+  const { season } = await getOrCreateActiveSeason(guildId);
+  const roleIds = getSourceRoleIds(src);
+
+  let team = null;
+  if (teamArg) {
+    const code = resolveTeamCode(teamArg);
+    if (!code) {
+      await replySource(src, `❌ Unknown IPL team \`${teamArg}\`. Use e.g. \`MI\`, \`CSK\`, \`RCB\`, \`KKR\`.`);
+      return;
+    }
+    team = await prisma.franchiseTeam.findUnique({
+      where: { seasonId_code: { seasonId: season.id, code } },
+    });
+  } else {
+    team = await resolveUserTeam(season.id, user.id, roleIds);
+  }
+
+  if (!team) {
+    await replySource(
+      src,
+      '❌ You do not manage a team yet. Pass a team code like `/retainables team:MI` (or `-retainables mi`) to check any franchise, or apply with `/register`!'
+    );
+    return;
+  }
+
+  const [retained, takenRows, eligible] = await Promise.all([
+    prisma.teamRosterPlayer.findMany({
+      where: { teamId: team.id, acquiredVia: 'RETENTION' },
+      include: { player: true },
+      orderBy: [{ retentionSlot: 'asc' }, { priceLakhs: 'desc' }],
+    }),
+    prisma.teamRosterPlayer.findMany({
+      where: { seasonId: season.id },
+      select: { playerId: true },
+    }),
+    getEligiblePreviousSeasonPlayers(season.id, team.code),
+  ]);
+  const takenIds = new Set(takenRows.map((r) => r.playerId));
+  let osCount = 0;
+  let cappedIndCount = 0;
+  let uncappedIndCount = 0;
+  for (const r of retained) {
+    const b = classifyCoreRetentionBucket(r.player);
+    if (b === 'CAPPED_IND') cappedIndCount++;
+    else if (b === 'OVERSEAS') osCount++;
+    else uncappedIndCount++;
+  }
+  const remPurse = team.totalPurseLakhs - team.spentLakhs;
+  const rtmCards = season.rtmEnabled ? Math.max(0, season.maxRetentions - retained.length) : 0;
+
+  const listText =
+    retained.length > 0
+      ? retained
+          .map((r, i) => {
+            const b = classifyCoreRetentionBucket(r.player);
+            const cat = b === 'UNCAPPED_IND' ? 'Uncapped IND' : b === 'OVERSEAS' ? 'Foreigner' : 'Capped IND';
+            return `${i + 1}. **${r.player.name}** (${cat} • OVR ${r.player.overallRating}) — **${formatLakhs(r.priceLakhs)}**`;
+          })
+          .join('\n')
+      : `*No players retained yet! Retain up to **${season.maxRetentions}** (**3 Capped IND**, **1 Foreigner**, **1 Uncapped IND**) — unused slots stay as **🪪 RTM Cards** in the Mega Auction.*`;
+
+  const buildBucketField = (bucket: 'CAPPED_IND' | 'OVERSEAS' | 'UNCAPPED_IND') => {
+    const lines = eligible.players
+      .filter((p) => classifyCoreRetentionBucket(p) === bucket && !takenIds.has(p.id))
+      .map((p) => {
+        const tag = RETENTION_SHORT_ROLE[p.primaryRole] || p.primaryRole;
+        return `• **${p.name}** (${tag} • ${p.overallRating}) — **${formatLakhs(computeStatBasedRetentionPriceLakhs(p))}**`;
+      });
+    return formatEligibleRetentionField(lines);
+  };
+
+  const embed = new EmbedBuilder()
+    .setColor(team.colorHex as `#${string}`)
+    .setTitle(`🔒 Retainable Players & Slots — ${team.emoji} ${team.name}`)
+    .setDescription(
+      `${listText}\n\n💡 *To retain from below: \`/retain player:<name>\` or \`-retain <name>\`*`
+    )
+    .addFields(
+      { name: 'Retained / Max', value: `**${retained.length}/${season.maxRetentions}**`, inline: true },
+      { name: '🪪 Auction RTM Cards', value: `**${rtmCards}**`, inline: true },
+      { name: '💰 Remaining Purse', value: `**${formatLakhs(remPurse)}** / ${formatLakhs(team.totalPurseLakhs)}`, inline: true },
+      {
+        name: 'IRL IPL Limits',
+        value: `Capped IND: **${cappedIndCount}/${DEFAULT_MAX_CAPPED_INDIAN_RETENTIONS}** • Foreigner: **${osCount}/${season.maxOverseasRetentions}** • Uncapped IND: **${uncappedIndCount}/${DEFAULT_MAX_UNCAPPED_RETENTIONS}**`,
+      },
+      {
+        name: `🇮🇳 Capped Indians (${cappedIndCount}/${DEFAULT_MAX_CAPPED_INDIAN_RETENTIONS} used • ${eligible.sourceLabel})`,
+        value: buildBucketField('CAPPED_IND'),
+        inline: true,
+      },
+      {
+        name: `✈️ Foreigners (${osCount}/${season.maxOverseasRetentions} used • ${eligible.sourceLabel})`,
+        value: buildBucketField('OVERSEAS'),
+        inline: true,
+      },
+      {
+        name: `🌟 Uncapped Indians (${uncappedIndCount}/${DEFAULT_MAX_UNCAPPED_RETENTIONS} used)`,
+        value: buildBucketField('UNCAPPED_IND'),
+      }
+    )
+    .setFooter({
+      text: `${season.retentionLocked ? '🔒 Retentions Locked' : '🟢 Open'} • Stat-based pricing capped at ${formatLakhs(MAX_RETENTION_PRICE_LAKHS)} • Use /release <name> to undo`,
+    });
+
+  await replySource(src, { embeds: [embed] });
+}
+
 export async function cmdRetain(
   src: CommandSource,
   playerQuery?: string,
   priceArg?: string,
   teamArg?: string
 ): Promise<void> {
+  if (!playerQuery) {
+    await cmdRetainables(src, teamArg);
+    return;
+  }
+
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
   const user = getSourceUser(src);
   const { config, season } = await getOrCreateActiveSeason(guildId);
   const admin = isStaffOrAdmin(src, config.staffRoleId);
-
-  if (!playerQuery) {
-    const roleIds = getSourceRoleIds(src);
-    const team = teamArg && admin
-      ? await prisma.franchiseTeam.findUnique({ where: { seasonId_code: { seasonId: season.id, code: resolveTeamCode(teamArg) || '' } } })
-      : await resolveUserTeam(season.id, user.id, roleIds);
-
-    if (!team) {
-      await replySource(src, '❌ You do not manage a team yet. Pass a player name after claiming a franchise with `/register`.');
-      return;
-    }
-
-    const [retained, eligible] = await Promise.all([
-      prisma.teamRosterPlayer.findMany({
-        where: { teamId: team.id, acquiredVia: 'RETENTION' },
-        include: { player: true },
-        orderBy: [{ retentionSlot: 'asc' }, { priceLakhs: 'desc' }],
-      }),
-      getEligiblePreviousSeasonPlayers(season.id, team.code),
-    ]);
-    const retainedIds = new Set(retained.map((r) => r.playerId));
-    let osCount = 0;
-    let cappedIndCount = 0;
-    let uncappedIndCount = 0;
-    for (const r of retained) {
-      const b = classifyCoreRetentionBucket(r.player);
-      if (b === 'CAPPED_IND') cappedIndCount++;
-      else if (b === 'OVERSEAS') osCount++;
-      else uncappedIndCount++;
-    }
-    const remPurse = team.totalPurseLakhs - team.spentLakhs;
-    const rtmCards = season.rtmEnabled ? Math.max(0, season.maxRetentions - retained.length) : 0;
-
-    const listText =
-      retained.length > 0
-        ? retained
-            .map((r, i) => {
-              const b = classifyCoreRetentionBucket(r.player);
-              const cat = b === 'UNCAPPED_IND' ? 'Uncapped IND' : b === 'OVERSEAS' ? 'Foreigner' : 'Capped IND';
-              return `${i + 1}. **${r.player.name}** (${cat} • OVR ${r.player.overallRating}) — **${formatLakhs(r.priceLakhs)}**`;
-            })
-            .join('\n')
-        : `*No players retained yet! Retain up to **${season.maxRetentions}** (**3 Capped IND**, **1 Foreigner**, **1 Uncapped IND**) — unused slots stay as **🪪 RTM Cards** in the Mega Auction.*`;
-
-    const fmtEligible = (bucket: 'CAPPED_IND' | 'OVERSEAS' | 'UNCAPPED_IND') => {
-      const rows = eligible.players
-        .filter((p) => classifyCoreRetentionBucket(p) === bucket && !retainedIds.has(p.id))
-        .map((p) => `• **${p.name}** (OVR ${p.overallRating}) — **${formatLakhs(computeStatBasedRetentionPriceLakhs(p))}**`);
-      return (rows.length > 0 ? rows.join('\n') : '*None remaining*').slice(0, 1020);
-    };
-
-    const embed = new EmbedBuilder()
-      .setColor(team.colorHex as `#${string}`)
-      .setTitle(`🔒 Retentions & RTM — ${team.emoji} ${team.name}`)
-      .setDescription(listText)
-      .addFields(
-        { name: 'Retained / Max', value: `**${retained.length}/${season.maxRetentions}**`, inline: true },
-        { name: '🪪 Auction RTM Cards', value: `**${rtmCards}**`, inline: true },
-        { name: '💰 Remaining Purse', value: `**${formatLakhs(remPurse)}** / ${formatLakhs(team.totalPurseLakhs)}`, inline: true },
-        {
-          name: 'IRL IPL Limits',
-          value: `Capped IND: **${cappedIndCount}/${DEFAULT_MAX_CAPPED_INDIAN_RETENTIONS}** • Foreigner: **${osCount}/${season.maxOverseasRetentions}** • Uncapped IND: **${uncappedIndCount}/${DEFAULT_MAX_UNCAPPED_RETENTIONS}**`,
-        },
-        {
-          name: `🇮🇳 Eligible Capped Indians (${eligible.sourceLabel})`,
-          value: fmtEligible('CAPPED_IND'),
-          inline: true,
-        },
-        {
-          name: `✈️ Eligible Foreigners (${eligible.sourceLabel})`,
-          value: fmtEligible('OVERSEAS'),
-          inline: true,
-        },
-        {
-          name: `🌟 Eligible Uncapped Indians`,
-          value: fmtEligible('UNCAPPED_IND'),
-        }
-      )
-      .setFooter({
-        text: `${season.retentionLocked ? '🔒 Retentions Locked' : '🟢 Open'} • Stat-based pricing capped at ${formatLakhs(MAX_RETENTION_PRICE_LAKHS)} • Previous-season squad only`,
-      });
-
-    await replySource(src, { embeds: [embed] });
-    return;
-  }
 
   let customPriceLakhs: number | undefined;
   if (priceArg) {
@@ -439,7 +500,7 @@ export async function cmdRetentionsList(src: CommandSource): Promise<void> {
   const description = summary.blocks
     .map(
       (b) =>
-        `**${b.name} (${b.count}/${season.maxRetentions}${season.rtmEnabled ? ` • 🪪 ${b.rtmCardsLeft} RTM` : ''}) - ${formatLakhs(b.spentLakhs)}**\n${b.lines.length > 0 ? b.lines.join('\n') : '*0 retained — full 6 RTMs in auction!*'}`
+        `**${b.name} (${b.count}/${season.maxRetentions}${season.rtmEnabled ? ` • 🪪 ${b.rtmCardsLeft} RTM` : ''}) - ${formatLakhs(b.spentLakhs)}**\n${b.lines.length > 0 ? b.lines.join('\n') : `*0 retained — full ${season.maxRetentions} RTMs in auction!*`}`
     )
     .join('\n\n');
 

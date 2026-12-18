@@ -819,7 +819,8 @@ export async function syncEftpServerStructure(opts: {
         .setDescription(
           `Welcome to your confidential tactical HQ! **Rival managers cannot see this channel.**\n\n` +
             `**Private Commands For Your Franchise:**\n` +
-            `• \`/retain\` & \`/release <player>\` — Lock your core (up to 5: 3 Capped IND, 1 Foreigner, 1 Uncapped IND; max ₹18 Cr; unused slots = 🪪 RTM Cards)\n` +
+            `• \`/retainables [team]\` — See all previous-season players you can retain & their stat ₹ prices\n` +
+            `• \`/retain <player>\` & \`/release <player>\` — Lock your core (up to 5: 3 Capped IND, 1 Foreigner, 1 Uncapped IND; max ₹18 Cr; unused slots = 🪪 RTM Cards)\n` +
             `• \`/lineup view\` — Preview your IRL broadcast Playing XI graphic with player portraits\n` +
             `• \`/lineup set <11 comma-separated names>\` or \`/lineup auto\` — Set secret batting order & Impact Bench\n` +
             `• \`/lineup captain\` / \`vicecaptain\` / \`keeper\` — Appoint matchday leadership\n` +
@@ -913,7 +914,7 @@ export async function syncEftpServerStructure(opts: {
           name: '📝 Phase 1: Claim Franchise & Retain Core',
           value:
             '• `/register <team>` — Apply for your IPL franchise\n' +
-            '• `/retain` — View your previous-season eligible players, stat-based prices (max ₹18 Cr) & remaining RTM cards\n' +
+            '• `/retainables [team]` — See your previous-season eligible players, stat-based prices (max ₹18 Cr) & remaining RTM cards\n' +
             '• `/retain <player>` & `/release <player>` — Manage your 3 Capped IND / 1 Foreigner / 1 Uncapped IND picks\n' +
             '• `/retentions` • `/teams` • `/team <code>` — Inspect retentions, official logos, ratings & ₹ purses',
         },

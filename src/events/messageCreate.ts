@@ -1,5 +1,5 @@
 import type { Message } from 'discord.js';
-import type { PitchType } from '../config/teams.js';
+import { FRANCHISE_MAP, type PitchType } from '../config/teams.js';
 import { prisma } from '../database/prisma.js';
 import { parseAuctionChatBidLakhs } from '../utils/formatters.js';
 import { placeAuctionBid } from '../services/auctionService.js';
@@ -16,6 +16,7 @@ import {
   cmdRegister,
   cmdRelease,
   cmdRetain,
+  cmdRetainables,
   cmdRetentionsList,
   cmdSetup,
   cmdSquad,
@@ -141,7 +142,11 @@ export async function onMessageCreate(message: Message): Promise<void> {
 
       case 'retain': {
         if (args.length === 0) {
-          await cmdRetain(message);
+          await cmdRetainables(message);
+          return;
+        }
+        if (args.length === 1 && FRANCHISE_MAP.has(args[0].toUpperCase())) {
+          await cmdRetainables(message, args[0]);
           return;
         }
         const maybePrice = args[args.length - 1];
@@ -154,6 +159,14 @@ export async function onMessageCreate(message: Message): Promise<void> {
         }
         return;
       }
+
+      case 'retainables':
+      case 'retainable':
+      case 'eligible':
+      case 'canretain':
+      case 'retainpool':
+        await cmdRetainables(message, args[0]);
+        return;
 
       case 'release':
         if (args.length === 0) {

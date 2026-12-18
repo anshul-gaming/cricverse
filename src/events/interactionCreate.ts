@@ -47,6 +47,7 @@ import {
   cmdRegister,
   cmdRelease,
   cmdRetain,
+  cmdRetainables,
   cmdRetentionsList,
   cmdSetup,
   cmdSquad,
@@ -142,6 +143,9 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           return;
         case 'retentions':
           await cmdRetentionsList(interaction);
+          return;
+        case 'retainables':
+          await cmdRetainables(interaction, interaction.options.getString('team') || undefined);
           return;
         case 'player': {
           const sub = interaction.options.getSubcommand();
