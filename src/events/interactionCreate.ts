@@ -20,7 +20,6 @@ import {
 } from '../services/registrationService.js';
 import {
   handleRtmButtonInteraction,
-  placeAuctionBid,
   settleActiveLot,
   togglePauseAuction,
 } from '../services/auctionService.js';
@@ -59,11 +58,15 @@ import {
   type TacticsTabKey,
 } from '../handlers/leagueHandlers.js';
 import {
+  cmdAuctionBidder,
   cmdAuctionNext,
   cmdAuctionPause,
+  cmdAuctionRoomLock,
   cmdAuctionSneakPeek,
   cmdAuctionSold,
+  cmdAuctionStart,
   cmdAuctionStatus,
+  cmdAuctionStop,
   cmdAuctionTimer,
   cmdAuctionUnsold,
   cmdBid,
@@ -156,11 +159,26 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         }
         case 'auction': {
           const sub = interaction.options.getSubcommand();
-          if (sub === 'next') {
+          if (sub === 'start') {
+            await cmdAuctionStart(interaction, interaction.options.getString('set') || undefined);
+          } else if (sub === 'stop') {
+            await cmdAuctionStop(interaction);
+          } else if (sub === 'next') {
             await cmdAuctionNext(
               interaction,
               interaction.options.getString('player') || undefined,
               interaction.options.getString('set') || undefined
+            );
+          } else if (sub === 'bidder') {
+            await cmdAuctionBidder(
+              interaction,
+              interaction.options.getString('target') || undefined,
+              interaction.options.getString('team') || undefined
+            );
+          } else if (sub === 'roomlock') {
+            await cmdAuctionRoomLock(
+              interaction,
+              (interaction.options.getString('mode', true) as 'spectate' | 'private' | 'unlock')
             );
           } else if (sub === 'status') {
             await cmdAuctionStatus(interaction);
@@ -417,22 +435,10 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         const lotId = parts[2];
 
         if (action === 'bid') {
-          const mode = parts[3];
-          const jump = mode === 'min' ? undefined : Number(mode);
-          const memberRoleIds =
-            interaction.member && 'roles' in interaction.member && interaction.member.roles && 'cache' in interaction.member.roles
-              ? Array.from(interaction.member.roles.cache.keys())
-              : [];
-          const res = await placeAuctionBid({
-            client: interaction.client,
-            seasonId: season.id,
-            lotId,
-            userId: interaction.user.id,
-            isAdmin: admin,
-            memberRoleIds,
-            jumpIncrementLakhs: jump,
+          await interaction.reply({
+            content: '💬 **Button bidding is disabled!** Active `@🔨 Auction Bidder` managers bid directly by typing a number in `#auction-hall` (e.g. `2`, `4.5`, `75l`).',
+            ephemeral: true,
           });
-          await interaction.reply({ content: res.message, ephemeral: true });
           return;
         }
 

@@ -15,6 +15,7 @@ import {
 import { prisma } from '../database/prisma.js';
 import { IPL_FRANCHISES } from '../config/teams.js';
 import { getOrCreateActiveSeason } from './seasonService.js';
+import { syncAllSeasonBidders } from './registrationService.js';
 
 const LEGACY_ROLE_NAMES = new Set(
   [
@@ -386,6 +387,15 @@ export async function syncEftpServerStructure(opts: {
     reason: 'CricVerse Match & Auction Notification Role',
   });
 
+  const bidderRole = await ensureRole(guild, {
+    name: '🔨 Auction Bidder',
+    keywords: ['auction bidder', 'bidder'],
+    color: '#F59E0B',
+    hoist: false,
+    mentionable: true,
+    reason: 'CricVerse Live Auction Active Bidder Role (1 per Franchise)',
+  });
+
   const staffRoles = guild.roles.cache.filter((r) =>
     ['head admin', 'admin', 'moderator', 'tournament mod'].some((k) => r.name.toLowerCase().includes(k))
   );
@@ -516,11 +526,48 @@ export async function syncEftpServerStructure(opts: {
   });
 
   // MEGA AUCTION & FRANCHISES channels
+  const auctionOverwrites: OverwriteResolvable[] = [
+    {
+      id: guild.id,
+      allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory],
+      deny: [PermissionFlagsBits.SendMessages],
+    },
+    ...(botId
+      ? [
+          {
+            id: botId,
+            allow: [
+              PermissionFlagsBits.ViewChannel,
+              PermissionFlagsBits.SendMessages,
+              PermissionFlagsBits.ManageMessages,
+              PermissionFlagsBits.ManageChannels,
+              PermissionFlagsBits.EmbedLinks,
+              PermissionFlagsBits.AttachFiles,
+              PermissionFlagsBits.AddReactions,
+            ],
+          },
+        ]
+      : []),
+    ...(bidderRole
+      ? [
+          {
+            id: bidderRole.id,
+            allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory],
+          },
+        ]
+      : []),
+    ...staffRoles.map((r) => ({
+      id: r.id,
+      allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ManageMessages, PermissionFlagsBits.ReadMessageHistory],
+    })),
+  ];
+
   const auction = await ensureTextChannel(guild, {
     name: '『🔨』auction-hall',
     slugMatch: ['auction-hall', 'auction'],
     parentId: auctionCat.id,
-    topic: 'Live IPL Mega Auction bidding floor! Managers use Bid buttons, /bid, or type e.g. 4.5cr.',
+    topic: 'Live IPL Mega Auction! Everyone can watch; ONLY @🔨 Auction Bidder coaches type bid numbers (e.g. 2, 4.5, 75l)!',
+    overwrites: auctionOverwrites,
   });
   await ensureTextChannel(guild, {
     name: '『📋』franchises-and-retentions',
@@ -703,9 +750,12 @@ export async function syncEftpServerStructure(opts: {
       matchChannelId: matchArena.id,
       standingsChannelId: standings.id,
       coachRoleId: coachRole?.id ?? null,
+      bidderRoleId: bidderRole?.id ?? null,
       staffRoleId: staffRoleRef?.id ?? null,
     },
   });
+
+  await syncAllSeasonBidders(guild, season.id, guild.id).catch(() => 0);
 
   // 5. Populate Fresh CricVerse Info Boards (clear old LeagueMaster/legacy messages cleanly when requested)
   if (opts.repostInfoBoards ?? true) {
@@ -782,7 +832,7 @@ export async function syncEftpServerStructure(opts: {
           name: '🔨 Phase 2: Mega Auction & Scouting',
           value:
             '• `/player view <name>` & `/player search` — Check 0–100 ratings (`BAT`, `PACE`, `SPIN`, `FLD`, `WK`, `TMP`)\n' +
-            '• `/bid <amount>` or click live auction buttons in <#' + auction.id + '> (or type `4.5cr`)',
+            '• **Number-Only Live Bidding in <#' + auction.id + '>:** ONLY the active `@🔨 Auction Bidder` (1 per team — delegate via `/auction bidder assistant`) can type bid numbers (`2` = ₹2 Cr, `4.5` = ₹4.50 Cr, `50` / `50l` = ₹50 L)!',
         },
         {
           name: '🔒 Phase 3: Secret War Room Prep (Use ONLY Inside Your War Room)',

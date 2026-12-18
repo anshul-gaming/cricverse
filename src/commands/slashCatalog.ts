@@ -123,11 +123,54 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
       .setDescription('Manage and view the live IPL Mega Auction')
       .addSubcommand((sc) =>
         sc
+          .setName('start')
+          .setDescription('Start continuous number-bidding auction (auto-advances set by set)')
+          .addStringOption((o) =>
+            o.setName('set').setDescription('Optional specific auction set').setRequired(false).addChoices(...SET_CHOICES)
+          )
+      )
+      .addSubcommand((sc) => sc.setName('stop').setDescription('Stop continuous auction loop & pause'))
+      .addSubcommand((sc) =>
+        sc
           .setName('next')
-          .setDescription('Bring the next player (or a specific player/set) onto the auction block')
+          .setDescription('Bring a single player (or specific set/player) onto the auction block')
           .addStringOption((o) => o.setName('player').setDescription('Specific player name').setRequired(false))
           .addStringOption((o) =>
             o.setName('set').setDescription('Specific auction set').setRequired(false).addChoices(...SET_CHOICES)
+          )
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('bidder')
+          .setDescription('View or delegate your franchise @Auction Bidder authority (Manager vs Assistant)')
+          .addStringOption((o) =>
+            o
+              .setName('target')
+              .setDescription('Switch bidder between Manager and Assistant Coach')
+              .setRequired(false)
+              .addChoices(
+                { name: 'Manager (Default / Self)', value: 'manager' },
+                { name: 'Assistant Coach', value: 'assistant' }
+              )
+          )
+          .addStringOption((o) =>
+            o.setName('team').setDescription('Admin override: team code').setRequired(false).addChoices(...TEAM_CHOICES)
+          )
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('roomlock')
+          .setDescription('Lock Auction Hall permissions to @Auction Bidder only (Admin)')
+          .addStringOption((o) =>
+            o
+              .setName('mode')
+              .setDescription('Auction room permission mode')
+              .setRequired(true)
+              .addChoices(
+                { name: 'Spectate (All view, ONLY @Auction Bidder types)', value: 'spectate' },
+                { name: 'Private (ONLY @Auction Bidder can view & bid)', value: 'private' },
+                { name: 'Unlock (Restore server defaults)', value: 'unlock' }
+              )
           )
       )
       .addSubcommand((sc) => sc.setName('status').setDescription('View live auction status & all 10 team purses'))
@@ -153,8 +196,8 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
 
     new SlashCommandBuilder()
       .setName('bid')
-      .setDescription('Place a bid on the active auction lot')
-      .addStringOption((o) => o.setName('amount').setDescription('Bid amount (e.g. 2cr, 150l, 5.5cr)').setRequired(false))
+      .setDescription('Place a bid (or simply type a number like 2, 4.5, 75l in #auction-hall)')
+      .addStringOption((o) => o.setName('amount').setDescription('Bid amount (e.g. 2, 4.5, 75l, 2cr)').setRequired(false))
       .addStringOption((o) =>
         o.setName('team').setDescription('Admin override: team code').setRequired(false).addChoices(...TEAM_CHOICES)
       ),

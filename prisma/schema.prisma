@@ -19,6 +19,7 @@ model GuildConfig {
   matchChannelId        String?
   standingsChannelId    String?
   coachRoleId           String?
+  bidderRoleId          String?
   staffRoleId           String?
   slashSignature        String?
   createdAt             DateTime @default(now())
@@ -122,6 +123,7 @@ model FranchiseTeam {
   homePitchType        String             @default("BALANCED") // FLAT_HIGHWAY | PACE_BOUNCE | SPIN_TURNER | BALANCED
   managerId            String?
   assistantId          String?
+  activeBidderId       String?
   roleId               String?
   officeChannelId      String?
   totalPurseLakhs      Int                @default(9000)

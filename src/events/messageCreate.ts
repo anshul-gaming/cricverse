@@ -1,7 +1,7 @@
 import type { Message } from 'discord.js';
 import type { PitchType } from '../config/teams.js';
 import { prisma } from '../database/prisma.js';
-import { parseCurrencyToLakhs } from '../utils/formatters.js';
+import { parseAuctionChatBidLakhs } from '../utils/formatters.js';
 import { placeAuctionBid } from '../services/auctionService.js';
 import { handleCricVerseGitPull, handleCricVerseGitPullBack } from '../services/gitService.js';
 import { logger } from '../utils/logger.js';
@@ -24,11 +24,15 @@ import {
   cmdTeams,
 } from '../handlers/leagueHandlers.js';
 import {
+  cmdAuctionBidder,
   cmdAuctionNext,
   cmdAuctionPause,
+  cmdAuctionRoomLock,
   cmdAuctionSneakPeek,
   cmdAuctionSold,
+  cmdAuctionStart,
   cmdAuctionStatus,
+  cmdAuctionStop,
   cmdAuctionTimer,
   cmdAuctionUnsold,
   cmdBid,
@@ -70,13 +74,14 @@ export async function onMessageCreate(message: Message): Promise<void> {
   const content = message.content.trim();
   if (!content.startsWith(PREFIX)) {
     // Support LeagueMaster-style direct number/currency bidding in an active auction channel!
-    if (/^(\d+(?:\.\d+)?)\s*(?:cr|crores?|l|lakhs?)?$/i.test(content)) {
-      const amountLakhs = parseCurrencyToLakhs(content);
-      if (amountLakhs) {
-        const activeLot = await prisma.auctionLot.findFirst({
-          where: { channelId: message.channelId, status: 'ACTIVE' },
-        });
-        if (activeLot) {
+    if (/^₹?\s*(\d+(?:\.\d+)?)\s*(?:cr|crores?|l|lakhs?)?$/i.test(content)) {
+      const activeLot = await prisma.auctionLot.findFirst({
+        where: { channelId: message.channelId, status: 'ACTIVE' },
+      });
+      if (activeLot) {
+        const refLakhs = activeLot.currentBidLakhs > 0 ? activeLot.currentBidLakhs : activeLot.basePriceLakhs;
+        const amountLakhs = parseAuctionChatBidLakhs(content, refLakhs);
+        if (amountLakhs) {
           const memberRoleIds = message.member ? Array.from(message.member.roles.cache.keys()) : [];
           const res = await placeAuctionBid({
             client: message.client,
@@ -90,7 +95,10 @@ export async function onMessageCreate(message: Message): Promise<void> {
           if (res.success) {
             await message.react('🔨').catch(() => {});
           } else {
-            await message.reply(res.message).then((m) => setTimeout(() => m.delete().catch(() => {}), 7000)).catch(() => {});
+            await message
+              .reply(res.message)
+              .then((m) => setTimeout(() => m.delete().catch(() => {}), 7000))
+              .catch(() => {});
           }
         }
       }
@@ -193,8 +201,16 @@ export async function onMessageCreate(message: Message): Promise<void> {
 
       case 'auction': {
         const sub = args.shift()?.toLowerCase() || 'status';
-        if (sub === 'next' || sub === 'start') {
+        if (sub === 'start' || sub === 'continue') {
+          await cmdAuctionStart(message, args[0]?.toUpperCase());
+        } else if (sub === 'stop') {
+          await cmdAuctionStop(message);
+        } else if (sub === 'next') {
           await cmdAuctionNext(message, args.join(' ') || undefined);
+        } else if (sub === 'bidder' || sub === 'delegate') {
+          await cmdAuctionBidder(message, args[0], args[1]);
+        } else if (sub === 'roomlock' || sub === 'lockroom') {
+          await cmdAuctionRoomLock(message, (args[0]?.toLowerCase() as any) || 'spectate');
         } else if (sub === 'status') {
           await cmdAuctionStatus(message);
         } else if (sub === 'pause' || sub === 'resume') {

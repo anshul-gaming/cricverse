@@ -99,11 +99,11 @@ export async function cmdHelp(src: CommandSource): Promise<void> {
           '• `/team [code]` (`-team mi`) — Official Logo, Motto, Stadium, Purse & Star Showcase',
       },
       {
-        name: '🔨 Live Mega Auction',
+        name: '🔨 Live Mega Auction (Number-Only Bidding)',
         value:
-          '• `/auction next [player|set]` (`-auction next`) — Bring lot to gavel\n' +
-          '• `/bid <amount>` (`-bid 4.5cr`), click buttons, or type `4.5cr` in `#auction`\n' +
-          '• `/auction status` • `/auction sneakpeek` • `/auction pause` • `/auction sold` • `/auction unsold`',
+          '• `/auction start [set]` / `/auction stop` / `/auction next [player|set]`\n' +
+          '• **Only `@🔨 Auction Bidder` bids:** Simply type a number (`2`, `4.5`, `50l`, `150`) in `#auction-hall` (delegate via `/auction bidder assistant|manager`)\n' +
+          '• `/auction roomlock` • `/auction status` • `/auction sneakpeek` • `/auction pause` • `/auction sold` • `/auction unsold`',
       },
       {
         name: '🔒 Squad, Playing XI Showcase & Secret Tactics',

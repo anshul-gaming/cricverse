@@ -5,6 +5,7 @@ import type { PitchType } from '../config/teams.js';
 import {
   formatLakhs,
   formatOversFromBalls,
+  parseAuctionChatBidLakhs,
   parseCurrencyToLakhs,
 } from '../utils/formatters.js';
 import {
@@ -17,11 +18,17 @@ import {
 } from '../utils/discordHelpers.js';
 import { getOrCreateActiveSeason } from '../services/seasonService.js';
 import {
+  applyAuctionRoomPermissions,
+  switchTeamActiveBidder,
+  syncAllSeasonBidders,
+} from '../services/registrationService.js';
+import {
   buildAuctionPoolForSeason,
   getAuctionSetSneakPeek,
   placeAuctionBid,
   settleActiveLot,
   startNextQueuedLot,
+  stopContinuousAuction,
   togglePauseAuction,
 } from '../services/auctionService.js';
 import {
@@ -50,6 +57,103 @@ import {
 } from '../services/predictionService.js';
 import type { InningsResult, TeamInput } from '../services/matchEngine.js';
 
+export async function cmdAuctionStart(src: CommandSource, setFilter?: string): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId || !src.channelId) return;
+  const { config, season } = await getOrCreateActiveSeason(guildId);
+  if (!isStaffOrAdmin(src, config.staffRoleId)) {
+    await replySource(src, '❌ Only Admins / Auctioneers can start the continuous auction loop.');
+    return;
+  }
+
+  await deferIfSlash(src, true);
+  if (src.guild) {
+    await applyAuctionRoomPermissions(src.guild, guildId, 'spectate').catch(() => {});
+    await syncAllSeasonBidders(src.guild, season.id, guildId).catch(() => 0);
+  }
+  const res = await startNextQueuedLot({
+    client: src.client,
+    seasonId: season.id,
+    guildId,
+    channelId: src.channelId,
+    setFilter,
+    continuous: true,
+  });
+  await replySource(src, { content: res.message, ephemeral: true });
+}
+
+export async function cmdAuctionStop(src: CommandSource): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const { config, season } = await getOrCreateActiveSeason(guildId);
+  if (!isStaffOrAdmin(src, config.staffRoleId)) {
+    await replySource(src, '❌ Only Admins / Auctioneers can stop the auction.');
+    return;
+  }
+  const wasLoop = stopContinuousAuction(season.id);
+  const st = await prisma.auctionState.findUnique({ where: { seasonId: season.id } });
+  if (st && st.status === 'ACTIVE') {
+    await prisma.auctionState.update({ where: { seasonId: season.id }, data: { status: 'PAUSED' } });
+  }
+  await replySource(
+    src,
+    wasLoop
+      ? '🛑 **Auction stopped!** Auto-advance halted cleanly. Use `/auction start` or `/auction next` to resume.'
+      : '🛑 **Auction stopped & paused!**'
+  );
+}
+
+export async function cmdAuctionBidder(src: CommandSource, targetArg?: string, teamArg?: string): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const user = getSourceUser(src);
+  const { config, season } = await getOrCreateActiveSeason(guildId);
+  const res = await switchTeamActiveBidder({
+    seasonId: season.id,
+    guildId,
+    guild: src.guild || null,
+    requesterId: user.id,
+    isAdmin: isStaffOrAdmin(src, config.staffRoleId),
+    targetArg,
+    teamArg,
+  });
+  await replySource(src, { content: res.message, ephemeral: !res.success });
+}
+
+export async function cmdAuctionRoomLock(
+  src: CommandSource,
+  mode: 'spectate' | 'private' | 'unlock' = 'spectate'
+): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId || !src.guild) return;
+  const { config, season } = await getOrCreateActiveSeason(guildId);
+  if (!isStaffOrAdmin(src, config.staffRoleId)) {
+    await replySource(src, '❌ Only Admins / Auctioneers can change Auction Room permissions.');
+    return;
+  }
+  if (!['spectate', 'private', 'unlock'].includes(mode)) {
+    await replySource(src, '❌ Mode must be `spectate`, `private`, or `unlock`.');
+    return;
+  }
+  const res = await applyAuctionRoomPermissions(src.guild, guildId, mode);
+  if (!res.channelId) {
+    await replySource(src, '❌ Auction Hall channel is not configured yet! Run `/setup` first.');
+    return;
+  }
+  if (!res.ok) {
+    await replySource(src, '❌ Missing **Manage Channels** / **Manage Roles** permission on the Auction Hall.');
+    return;
+  }
+  const synced = await syncAllSeasonBidders(src.guild, season.id, guildId).catch(() => 0);
+  const desc =
+    mode === 'spectate'
+      ? `👀 **Auction Hall (<#${res.channelId}>) locked to Bidder-Only Chat!**\n• **Spectators & Inactive Coaches:** Read-only\n• **Active \`@🔨 Auction Bidder\` (${synced} synced):** Can type bid numbers`
+      : mode === 'private'
+      ? `🔒 **Auction Hall (<#${res.channelId}>) set Private!**\nOnly **\`@🔨 Auction Bidder\` (${synced} synced)** & Staff can view and bid.`
+      : `🔓 **Auction Hall (<#${res.channelId}>) unlocked** to default permissions.`;
+  await replySource(src, desc);
+}
+
 export async function cmdAuctionNext(src: CommandSource, playerQuery?: string, setFilter?: string): Promise<void> {
   const guildId = getSourceGuildId(src);
   if (!guildId || !src.channelId) return;
@@ -60,6 +164,9 @@ export async function cmdAuctionNext(src: CommandSource, playerQuery?: string, s
   }
 
   await deferIfSlash(src, true);
+  if (src.guild) {
+    await syncAllSeasonBidders(src.guild, season.id, guildId).catch(() => 0);
+  }
   const res = await startNextQueuedLot({
     client: src.client,
     seasonId: season.id,
@@ -67,6 +174,7 @@ export async function cmdAuctionNext(src: CommandSource, playerQuery?: string, s
     channelId: src.channelId,
     specificPlayerQuery: playerQuery,
     setFilter,
+    continuous: false,
   });
   await replySource(src, { content: res.message, ephemeral: true });
 }
@@ -194,9 +302,11 @@ export async function cmdBid(src: CommandSource, amountArg?: string, teamArg?: s
 
   let explicitAmountLakhs: number | undefined;
   if (amountArg) {
-    const parsed = parseCurrencyToLakhs(amountArg);
+    const activeLot = await prisma.auctionLot.findFirst({ where: { seasonId: season.id, status: 'ACTIVE' } });
+    const refLakhs = activeLot ? (activeLot.currentBidLakhs > 0 ? activeLot.currentBidLakhs : activeLot.basePriceLakhs) : 100;
+    const parsed = parseAuctionChatBidLakhs(amountArg, refLakhs) ?? parseCurrencyToLakhs(amountArg);
     if (!parsed) {
-      await replySource(src, `❌ Invalid bid amount \`${amountArg}\`. Examples: \`2cr\`, \`150l\`, \`4.5cr\`.`);
+      await replySource(src, `❌ Invalid bid amount \`${amountArg}\`. Examples: \`2\`, \`4.5\`, \`75l\`, \`2cr\`.`);
       return;
     }
     explicitAmountLakhs = parsed;
