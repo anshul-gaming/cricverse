@@ -19,6 +19,7 @@ import {
   submitManagerApplication,
 } from '../services/registrationService.js';
 import {
+  handlePoolGateButtonInteraction,
   handleRtmButtonInteraction,
   settleActiveLot,
   togglePauseAuction,
@@ -62,6 +63,7 @@ import {
   cmdAuctionBidder,
   cmdAuctionNext,
   cmdAuctionPause,
+  cmdAuctionPools,
   cmdAuctionRoomLock,
   cmdAuctionSneakPeek,
   cmdAuctionSold,
@@ -196,9 +198,14 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
             await cmdAuctionTimer(interaction, interaction.options.getInteger('seconds', true));
           } else if (sub === 'sneakpeek') {
             await cmdAuctionSneakPeek(interaction, interaction.options.getString('set') || undefined);
+          } else if (sub === 'pools') {
+            await cmdAuctionPools(interaction, interaction.options.getString('pool') || undefined);
           }
           return;
         }
+        case 'pools':
+          await cmdAuctionPools(interaction, interaction.options.getString('pool') || undefined);
+          return;
         case 'bid':
           await cmdBid(
             interaction,
@@ -468,6 +475,31 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           } else {
             await interaction.reply({ content: res.message, ephemeral: !res.success });
           }
+          return;
+        }
+
+        if (action === 'pool_next' || action === 'pool_halt' || action === 'pool_unsold') {
+          const targetSeasonId = parts[2];
+          const nextPoolKey = action === 'pool_next' ? parts[3] : undefined;
+          const allowedUserId = action === 'pool_next' ? (parts[4] || '') : (parts[3] || '');
+          const res = await handlePoolGateButtonInteraction({
+            client: interaction.client,
+            action,
+            seasonId: targetSeasonId || season.id,
+            nextPoolKey,
+            allowedUserId,
+            actorUserId: interaction.user.id,
+            guildId: interaction.guildId,
+            guildOwnerId: interaction.guild?.ownerId,
+            channelId: interaction.channelId,
+          });
+          if (!res.allowed) {
+            await interaction.reply({ content: res.updateContent, ephemeral: true });
+            return;
+          }
+          await interaction.update({ content: res.updateContent, components: [] }).catch(async () => {
+            await interaction.reply({ content: res.updateContent, ephemeral: false }).catch(() => {});
+          });
           return;
         }
 

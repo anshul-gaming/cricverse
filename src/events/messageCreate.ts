@@ -1,4 +1,5 @@
 import type { Message } from 'discord.js';
+import { resolveAuctionSetKey } from '../config/constants.js';
 import { FRANCHISE_MAP, type PitchType } from '../config/teams.js';
 import { prisma } from '../database/prisma.js';
 import { parseAuctionChatBidLakhs } from '../utils/formatters.js';
@@ -28,6 +29,7 @@ import {
   cmdAuctionBidder,
   cmdAuctionNext,
   cmdAuctionPause,
+  cmdAuctionPools,
   cmdAuctionRoomLock,
   cmdAuctionSneakPeek,
   cmdAuctionSold,
@@ -215,11 +217,17 @@ export async function onMessageCreate(message: Message): Promise<void> {
       case 'auction': {
         const sub = args.shift()?.toLowerCase() || 'status';
         if (sub === 'start' || sub === 'continue') {
-          await cmdAuctionStart(message, args[0]?.toUpperCase());
+          await cmdAuctionStart(message, args.join(' ') || undefined);
         } else if (sub === 'stop') {
           await cmdAuctionStop(message);
         } else if (sub === 'next') {
-          await cmdAuctionNext(message, args.join(' ') || undefined);
+          const rawNext = args.join(' ').trim();
+          const asSet = rawNext ? resolveAuctionSetKey(rawNext) : null;
+          if (asSet) {
+            await cmdAuctionNext(message, undefined, asSet);
+          } else {
+            await cmdAuctionNext(message, rawNext || undefined);
+          }
         } else if (sub === 'bidder' || sub === 'delegate') {
           await cmdAuctionBidder(message, args[0], args[1]);
         } else if (sub === 'roomlock' || sub === 'lockroom') {
@@ -240,15 +248,22 @@ export async function onMessageCreate(message: Message): Promise<void> {
           }
           await cmdAuctionTimer(message, sec);
         } else if (sub === 'sneakpeek' || sub === 'peek') {
-          await cmdAuctionSneakPeek(message, args[0]?.toUpperCase());
+          await cmdAuctionSneakPeek(message, args.join(' ') || undefined);
+        } else if (sub === 'pools' || sub === 'pool') {
+          await cmdAuctionPools(message, args.join(' ') || undefined);
         } else {
           await cmdAuctionStatus(message);
         }
         return;
       }
 
+      case 'pools':
+      case 'pool':
+        await cmdAuctionPools(message, args.join(' ') || undefined);
+        return;
+
       case 'sneakpeek':
-        await cmdAuctionSneakPeek(message, args[0]?.toUpperCase());
+        await cmdAuctionSneakPeek(message, args.join(' ') || undefined);
         return;
 
       case 'bid':

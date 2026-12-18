@@ -203,6 +203,21 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
           .addStringOption((o) =>
             o.setName('set').setDescription('Filter by auction set').setRequired(false).addChoices(...SET_CHOICES)
           )
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('pools')
+          .setDescription('View all IPL Auction Pools or inspect every player inside one pool')
+          .addStringOption((o) =>
+            o.setName('pool').setDescription('Optional specific auction pool').setRequired(false).addChoices(...SET_CHOICES)
+          )
+      ),
+
+    new SlashCommandBuilder()
+      .setName('pools')
+      .setDescription('View all 18 IPL Auction Pools and see which players are in each pool')
+      .addStringOption((o) =>
+        o.setName('pool').setDescription('Optional specific pool to inspect').setRequired(false).addChoices(...SET_CHOICES)
       ),
 
     new SlashCommandBuilder()

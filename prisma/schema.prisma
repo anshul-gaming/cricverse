@@ -15,6 +15,7 @@ model GuildConfig {
   autoApproveApps       Boolean  @default(false)
   registrationChannelId String?
   auctionChannelId      String?
+  auctionLogChannelId   String?
   announcementChannelId String?
   matchChannelId        String?
   standingsChannelId    String?
@@ -207,6 +208,7 @@ model AuctionState {
   currentLotId     String?
   currentSet       String       @default("MARQUEE_1")
   autoTimerSeconds Int          @default(25)
+  startedByUserId  String?
   updatedAt        DateTime     @updatedAt
 }
 

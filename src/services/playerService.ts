@@ -57,17 +57,25 @@ export async function ensurePlayerCatalogSeeded(): Promise<number> {
     });
   }
 
-  // Sync defaultTeamCode updates for existing players if catalog gained previous-season links
+  // Sync defaultTeamCode & IPL auctionSet updates for existing players cleanly
   const existingFull = await prisma.cricketPlayer.findMany({
-    select: { slug: true, defaultTeamCode: true },
+    select: { slug: true, defaultTeamCode: true, auctionSet: true },
   });
   const catalogBySlug = new Map(ALL_REAL_PLAYERS.map((p) => [p.slug, p]));
   for (const row of existingFull) {
     const src = catalogBySlug.get(row.slug);
-    if (src && src.defaultTeamCode && row.defaultTeamCode !== src.defaultTeamCode) {
+    if (!src) continue;
+    const data: { defaultTeamCode?: string; auctionSet?: string } = {};
+    if (src.defaultTeamCode && row.defaultTeamCode !== src.defaultTeamCode) {
+      data.defaultTeamCode = src.defaultTeamCode;
+    }
+    if (src.auctionSet && row.auctionSet !== src.auctionSet) {
+      data.auctionSet = src.auctionSet;
+    }
+    if (Object.keys(data).length > 0) {
       await prisma.cricketPlayer.update({
         where: { slug: row.slug },
-        data: { defaultTeamCode: src.defaultTeamCode },
+        data,
       });
     }
   }

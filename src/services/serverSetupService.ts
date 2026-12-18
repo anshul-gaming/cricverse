@@ -646,6 +646,13 @@ export async function syncEftpServerStructure(opts: {
     topic: 'Live IPL Mega Auction! Everyone can watch; ONLY @🔨 Auction Bidder coaches type bid numbers (e.g. 2, 4.5, 75l)!',
     overwrites: auctionOverwrites,
   });
+  const auctionTracker = await ensureTextChannel(guild, {
+    name: '『🧾』auction-tracker',
+    slugMatch: ['auction-tracker', 'auction-results', 'sold-unsold'],
+    parentId: auctionCat.id,
+    topic: 'Live log of every Sold, RTM Matched, Unsold & Retained player in the IPL Auction.',
+    overwrites: readOnlyOverwrites,
+  });
   const franchisesCh = await ensureTextChannel(guild, {
     name: '『📋』franchises-and-retentions',
     slugMatch: 'franchises-and-retentions',
@@ -839,6 +846,7 @@ export async function syncEftpServerStructure(opts: {
       registrationChannelId: registration.id,
       announcementChannelId: announcements.id,
       auctionChannelId: auction.id,
+      auctionLogChannelId: auctionTracker.id,
       matchChannelId: matchArena.id,
       standingsChannelId: standings.id,
       coachRoleId: coachRole?.id ?? null,
@@ -922,7 +930,9 @@ export async function syncEftpServerStructure(opts: {
           name: '🔨 Phase 2: Mega Auction & Scouting',
           value:
             '• `/player view <name>` & `/player search` — Check 0–100 ratings (`BAT`, `PACE`, `SPIN`, `FLD`, `WK`, `TMP`)\n' +
-            '• **Number-Only Live Bidding in <#' + auction.id + '>:** ONLY the active `@🔨 Auction Bidder` (1 per team — delegate via `/auction bidder assistant`) can type bid numbers (`2` = ₹2 Cr, `4.5` = ₹4.50 Cr, `50` / `50l` = ₹50 L)!',
+            '• `/pools [pool]` — Browse all 18 IPL Auction Pools (`M1`, `M2`, `BA1`, `FA1`, etc.)\n' +
+            '• **Number-Only Live Bidding in <#' + auction.id + '>:** ONLY the active `@🔨 Auction Bidder` (1 per team — delegate via `/auction bidder assistant`) can type bid numbers (`2` = ₹2 Cr, `4.5` = ₹4.50 Cr, `50` / `50l` = ₹50 L)!\n' +
+            '• Live **Sold / RTM / Unsold / Retained** tracker posts in <#' + auctionTracker.id + '>',
         },
         {
           name: '🔒 Phase 3: Secret War Room Prep (Use ONLY Inside Your War Room)',

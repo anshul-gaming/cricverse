@@ -27,6 +27,7 @@ import {
   assignTeamManager,
   sackTeamManager,
 } from '../services/registrationService.js';
+import { logBulkRetentionTrackerEvent } from '../services/auctionLogService.js';
 
 async function requireAdmin(src: CommandSource) {
   const guildId = getSourceGuildId(src);
@@ -106,6 +107,12 @@ export async function cmdAdminLoadEftp(src: CommandSource): Promise<void> {
     `✅ Loaded **CricVerse Season 1 Retention List** (${res.appliedCount} players retained across 9 teams, Total Purse Used: **${formatLakhs(res.totalPurseUsedLakhs)}**)!` +
       (res.missingPlayers.length > 0 ? `\n⚠️ Missing: ${res.missingPlayers.join(', ')}` : '\nUse `/retentions` to view the full board!')
   );
+  await logBulkRetentionTrackerEvent({
+    client: src.client,
+    guildId: state.season.guildId,
+    appliedCount: res.appliedCount,
+    totalPurseUsedLakhs: res.totalPurseUsedLakhs,
+  });
 }
 
 export async function cmdAdminLockRetentions(src: CommandSource, locked: boolean): Promise<void> {

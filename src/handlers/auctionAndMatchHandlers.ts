@@ -1,6 +1,6 @@
 import { AttachmentBuilder, EmbedBuilder } from 'discord.js';
 import { prisma } from '../database/prisma.js';
-import { AUCTION_SET_LABELS } from '../config/constants.js';
+import { AUCTION_SET_LABELS, resolveAuctionSetKey } from '../config/constants.js';
 import type { PitchType } from '../config/teams.js';
 import {
   formatLakhs,
@@ -24,6 +24,8 @@ import {
 } from '../services/registrationService.js';
 import {
   buildAuctionPoolForSeason,
+  getAuctionPoolDetail,
+  getAuctionPoolsOverview,
   getAuctionSetSneakPeek,
   placeAuctionBid,
   settleActiveLot,
@@ -71,13 +73,17 @@ export async function cmdAuctionStart(src: CommandSource, setFilter?: string): P
     await applyAuctionRoomPermissions(src.guild, guildId, 'spectate').catch(() => {});
     await syncAllSeasonBidders(src.guild, season.id, guildId).catch(() => 0);
   }
+  const user = getSourceUser(src);
+  const resolvedSet = setFilter ? resolveAuctionSetKey(setFilter) || setFilter : undefined;
   const res = await startNextQueuedLot({
     client: src.client,
     seasonId: season.id,
     guildId,
     channelId: src.channelId,
-    setFilter,
+    setFilter: resolvedSet,
     continuous: true,
+    announcePool: true,
+    startedByUserId: user.id,
   });
   await replySource(src, { content: res.message, ephemeral: true });
 }
@@ -720,11 +726,128 @@ export async function cmdCaps(
   }
 }
 
+function trimFieldLines(lines: string[], emptyText = '*None*'): string {
+  if (lines.length === 0) return emptyText;
+  const kept: string[] = [];
+  let len = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const nextLen = len + (kept.length > 0 ? 1 : 0) + line.length;
+    const rem = lines.length - i;
+    if (nextLen + (rem > 1 ? 20 : 0) > 1015) {
+      kept.push(`*...+${rem} more*`);
+      break;
+    }
+    kept.push(line);
+    len = nextLen;
+  }
+  return kept.join('\n');
+}
+
+export async function cmdAuctionPools(src: CommandSource, poolArg?: string): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const { season } = await getOrCreateActiveSeason(guildId);
+
+  if (!poolArg) {
+    const { pools, aucState } = await getAuctionPoolsOverview(season.id);
+    const lines = pools.map((p, idx) => {
+      const badge = p.isLive ? ' 🔥 **LIVE**' : p.isNext ? ' ➡️ **NEXT**' : p.queued === 0 ? ' ✅' : '';
+      const statusParts = [
+        `**${p.queued}** left`,
+        p.sold > 0 ? `🔨 ${p.sold} sold` : null,
+        p.unsold > 0 ? `❌ ${p.unsold} unsold` : null,
+        p.retained > 0 ? `🔒 ${p.retained} ret` : null,
+      ]
+        .filter(Boolean)
+        .join(' • ');
+      return `**${idx + 1}. ${p.label}**${badge}\n> ${statusParts} *(Total ${p.total})*`;
+    });
+
+    const embed = new EmbedBuilder()
+      .setColor('#F59E0B')
+      .setTitle(`🏏 IPL Mega Auction Pools — ${season.name}`)
+      .setDescription(
+        `Auction draws players **randomly** within each pool. When a pool ends, the Auctioneer chooses whether to start the next pool or halt.\n\n` +
+          lines.join('\n')
+      )
+      .setFooter({
+        text: `Use /pools pool:<name> (or -pools m1 / ba1 / fa1) to see all players in a pool • Status: ${aucState?.status || 'IDLE'}`,
+      });
+
+    await replySource(src, { embeds: [embed] });
+    return;
+  }
+
+  const resolvedKey = resolveAuctionSetKey(poolArg);
+  if (!resolvedKey) {
+    await replySource(
+      src,
+      `❌ Unknown auction pool \`${poolArg}\`. Use \`/pools\` to list all pools (short codes: \`M1\`, \`M2\`, \`M3\`, \`BA1\`, \`BA2\`, \`WK1\`, \`AR1\`, \`AR2\`, \`AR3\`, \`FA1\`, \`FA2\`, \`FA3\`, \`SP1\`, \`UB1\`, \`UW1\`, \`UA1\`, \`UF1\`, \`UF2\`).`
+    );
+    return;
+  }
+
+  const detail = await getAuctionPoolDetail(season.id, resolvedKey);
+  const roleShort: Record<string, string> = {
+    BATTER: 'BAT',
+    WICKETKEEPER: 'WK',
+    ALL_ROUNDER: 'AR',
+    BOWLER: 'BOWL',
+  };
+
+  const queuedLines: string[] = [];
+  const retainedLines: string[] = [];
+  const soldLines: string[] = [];
+  const unsoldLines: string[] = [];
+
+  for (const item of detail.items) {
+    const p = item.player;
+    const flag = p.isOverseas ? '✈️' : '🇮🇳';
+    const tag = `${roleShort[p.primaryRole] || p.primaryRole} • ${p.overallRating}`;
+    if (item.roster?.acquiredVia === 'RETENTION') {
+      retainedLines.push(`• ${flag} **${p.name}** (${tag}) → ${item.roster.team.emoji} **${item.roster.team.code}** (${formatLakhs(item.roster.priceLakhs)})`);
+    } else if (item.lot?.status === 'SOLD' && item.lot.highestTeam) {
+      soldLines.push(`• ${flag} **${p.name}** (${tag}) → ${item.lot.highestTeam.emoji} **${item.lot.highestTeam.code}** (${formatLakhs(item.lot.currentBidLakhs)})`);
+    } else if (item.lot?.status === 'UNSOLD') {
+      unsoldLines.push(`• ${flag} **${p.name}** (${tag}) — Base ${formatLakhs(p.basePriceLakhs)}`);
+    } else {
+      queuedLines.push(`• ${flag} **${p.name}** (${tag}) — Base **${formatLakhs(p.basePriceLakhs)}**`);
+    }
+  }
+
+  const embed = new EmbedBuilder()
+    .setColor('#3B82F6')
+    .setTitle(`📋 Pool Details — ${detail.label}`)
+    .setDescription(
+      `**${detail.items.length} players** in this pool (` +
+        `🟢 **${queuedLines.length}** Queued • 🔨 **${soldLines.length}** Sold • 🔒 **${retainedLines.length}** Retained • ❌ **${unsoldLines.length}** Unsold)\n` +
+        `🎲 Auction draws **randomly** from the 🟢 Queued list when this pool runs.`
+    )
+    .addFields({
+      name: `🟢 Available in Pool (${queuedLines.length})`,
+      value: trimFieldLines(queuedLines, '*No queued players remaining in this pool*'),
+    });
+
+  if (soldLines.length > 0) {
+    embed.addFields({ name: `🔨 Sold (${soldLines.length})`, value: trimFieldLines(soldLines), inline: true });
+  }
+  if (retainedLines.length > 0) {
+    embed.addFields({ name: `🔒 Retained (${retainedLines.length})`, value: trimFieldLines(retainedLines), inline: true });
+  }
+  if (unsoldLines.length > 0) {
+    embed.addFields({ name: `❌ Unsold (${unsoldLines.length})`, value: trimFieldLines(unsoldLines), inline: true });
+  }
+
+  embed.setFooter({ text: `Start this pool: /auction start set:${detail.key}` });
+  await replySource(src, { embeds: [embed] });
+}
+
 export async function cmdAuctionSneakPeek(src: CommandSource, setFilter?: string): Promise<void> {
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
   const { season } = await getOrCreateActiveSeason(guildId);
-  const { totalRemaining, preview } = await getAuctionSetSneakPeek(season.id, setFilter);
+  const { totalRemaining, preview, resolvedSet } = await getAuctionSetSneakPeek(season.id, setFilter);
 
   if (preview.length === 0) {
     await replySource(src, 'ℹ️ No queued players remain in that auction set.');
@@ -736,9 +859,10 @@ export async function cmdAuctionSneakPeek(src: CommandSource, setFilter?: string
       `• **${l.player.name}** (${l.player.isOverseas ? '✈️' : '🇮🇳'} ${l.player.retentionCategory}) — OVR **${l.player.overallRating}** • Base **${formatLakhs(l.basePriceLakhs)}**`
   );
 
+  const label = resolvedSet ? AUCTION_SET_LABELS[resolvedSet] || resolvedSet : setFilter ? AUCTION_SET_LABELS[setFilter] || setFilter : 'All Queued Sets';
   const embed = new EmbedBuilder()
     .setColor('#9B59B6')
-    .setTitle(`👀 Auction Sneak Peek (${setFilter ? AUCTION_SET_LABELS[setFilter] || setFilter : 'All Queued Sets'})`)
+    .setTitle(`👀 Auction Sneak Peek (${label})`)
     .setDescription(
       `**${totalRemaining} players** waiting in queue. Random sample coming up:\n\n${lines.join('\n')}`
     );

@@ -81,7 +81,20 @@ export async function retainPlayerForTeam(opts: {
   teamOverride?: string;
   customPriceLakhs?: number;
   memberRoleIds?: string[];
-}): Promise<{ success: boolean; message: string }> {
+}): Promise<{
+  success: boolean;
+  message: string;
+  trackerPayload?: {
+    player: CricketPlayer;
+    team: { code: string; name: string; emoji: string; colorHex: string };
+    categoryLabel: string;
+    priceLakhs: number;
+    slotNumber: number;
+    maxRetentions: number;
+    remainingPurseLakhs: number;
+    rtmCardsLeft: number;
+  };
+}> {
   const season = await prisma.leagueSeason.findUnique({ where: { id: opts.seasonId } });
   if (!season) return { success: false, message: '❌ Active season not found.' };
 
@@ -253,6 +266,21 @@ export async function retainPlayerForTeam(opts: {
         `✅ ${team.emoji} **${team.name}** retained **${player.name}** (${tagLabel} • ${player.retentionCategory}) ` +
         `for **${formatLakhs(finalPriceLakhs)}**${pricingNote} [${newRetainedTotal}/${season.maxRetentions}]\n` +
         `🪪 **RTM Cards Left for Auction:** **${nextRtmCards}** • 💰 **Remaining Purse:** **${formatLakhs(newPurse)}**`,
+      trackerPayload: {
+        player,
+        team: {
+          code: team.code,
+          name: team.name,
+          emoji: team.emoji,
+          colorHex: team.colorHex,
+        },
+        categoryLabel: tagLabel,
+        priceLakhs: finalPriceLakhs,
+        slotNumber: newRetainedTotal,
+        maxRetentions: season.maxRetentions,
+        remainingPurseLakhs: newPurse,
+        rtmCardsLeft: nextRtmCards,
+      },
     };
   });
 }
@@ -264,7 +292,16 @@ export async function releaseRetainedPlayer(opts: {
   playerQuery: string;
   teamOverride?: string;
   memberRoleIds?: string[];
-}): Promise<{ success: boolean; message: string }> {
+}): Promise<{
+  success: boolean;
+  message: string;
+  trackerPayload?: {
+    playerName: string;
+    team: { code: string; name: string; emoji: string };
+    refundLakhs: number;
+    rtmCardsLeft: number;
+  };
+}> {
   const season = await prisma.leagueSeason.findUnique({ where: { id: opts.seasonId } });
   if (!season) return { success: false, message: '❌ Active season not found.' };
 
@@ -317,6 +354,16 @@ export async function releaseRetainedPlayer(opts: {
       message:
         `🔓 Released **${player.name}** back to the auction pool. Refunded **${formatLakhs(entry.priceLakhs)}** to ${team.emoji} **${team.name}**.\n` +
         `🪪 **RTM Cards Available for Auction:** **${nextRtmCards}**`,
+      trackerPayload: {
+        playerName: player.name,
+        team: {
+          code: team.code,
+          name: team.name,
+          emoji: team.emoji,
+        },
+        refundLakhs: entry.priceLakhs,
+        rtmCardsLeft: nextRtmCards,
+      },
     };
   });
 }

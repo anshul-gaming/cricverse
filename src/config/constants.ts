@@ -75,34 +75,100 @@ export function computeStatBasedRetentionPriceLakhs(player: {
 export const AUCTION_SET_ORDER = [
   'MARQUEE_1',
   'MARQUEE_2',
-  'CAPPED_BATTERS',
+  'MARQUEE_3',
+  'CAPPED_BATTERS_1',
+  'CAPPED_BATTERS_2',
   'CAPPED_WK',
-  'CAPPED_PACE_AR',
+  'CAPPED_PACE_AR_1',
+  'CAPPED_PACE_AR_2',
   'CAPPED_SPIN_AR',
-  'CAPPED_FAST',
+  'CAPPED_FAST_1',
+  'CAPPED_FAST_2',
+  'CAPPED_FAST_3',
   'CAPPED_SPIN',
   'UNCAPPED_BAT',
   'UNCAPPED_WK',
   'UNCAPPED_AR',
-  'UNCAPPED_BOWL',
+  'UNCAPPED_BOWL_1',
+  'UNCAPPED_BOWL_2',
 ] as const;
 
 export type AuctionSetKey = (typeof AUCTION_SET_ORDER)[number];
 
 export const AUCTION_SET_LABELS: Record<string, string> = {
-  MARQUEE_1: 'Marquee Set 1',
-  MARQUEE_2: 'Marquee Set 2',
+  MARQUEE_1: 'M1 — Marquee Set 1',
+  MARQUEE_2: 'M2 — Marquee Set 2',
+  MARQUEE_3: 'M3 — Marquee Set 3',
+  CAPPED_BATTERS_1: 'BA1 — Capped Batters Set 1',
+  CAPPED_BATTERS_2: 'BA2 — Capped Batters Set 2',
+  CAPPED_WK: 'WK1 — Capped Wicketkeepers',
+  CAPPED_PACE_AR_1: 'AR1 — Pace All-Rounders Set 1',
+  CAPPED_PACE_AR_2: 'AR2 — Pace All-Rounders Set 2',
+  CAPPED_SPIN_AR: 'AR3 — Spin All-Rounders',
+  CAPPED_FAST_1: 'FA1 — Fast Bowlers Set 1',
+  CAPPED_FAST_2: 'FA2 — Fast Bowlers Set 2',
+  CAPPED_FAST_3: 'FA3 — Fast Bowlers Set 3',
+  CAPPED_SPIN: 'SP1 — Spin Bowlers',
+  UNCAPPED_BAT: 'UB1 — Uncapped Batters',
+  UNCAPPED_WK: 'UW1 — Uncapped Wicketkeepers',
+  UNCAPPED_AR: 'UA1 — Uncapped All-Rounders',
+  UNCAPPED_BOWL_1: 'UF1 — Uncapped Bowlers Set 1',
+  UNCAPPED_BOWL_2: 'UF2 — Uncapped Bowlers Set 2',
+  // Legacy fallback labels
   CAPPED_BATTERS: 'Capped Batters',
-  CAPPED_WK: 'Capped Wicketkeepers',
   CAPPED_PACE_AR: 'Capped Pace All-Rounders',
-  CAPPED_SPIN_AR: 'Capped Spin All-Rounders',
   CAPPED_FAST: 'Capped Fast Bowlers',
-  CAPPED_SPIN: 'Capped Spin Bowlers',
-  UNCAPPED_BAT: 'Uncapped Batters',
-  UNCAPPED_WK: 'Uncapped Wicketkeepers',
-  UNCAPPED_AR: 'Uncapped All-Rounders',
   UNCAPPED_BOWL: 'Uncapped Bowlers',
 };
+
+export const AUCTION_SET_SHORT_CODES: Record<string, string> = {
+  M1: 'MARQUEE_1',
+  MARQUEE1: 'MARQUEE_1',
+  M2: 'MARQUEE_2',
+  MARQUEE2: 'MARQUEE_2',
+  M3: 'MARQUEE_3',
+  MARQUEE3: 'MARQUEE_3',
+  BA1: 'CAPPED_BATTERS_1',
+  BA2: 'CAPPED_BATTERS_2',
+  WK1: 'CAPPED_WK',
+  WK: 'CAPPED_WK',
+  AR1: 'CAPPED_PACE_AR_1',
+  AL1: 'CAPPED_PACE_AR_1',
+  AR2: 'CAPPED_PACE_AR_2',
+  AL2: 'CAPPED_PACE_AR_2',
+  AR3: 'CAPPED_SPIN_AR',
+  AL3: 'CAPPED_SPIN_AR',
+  FA1: 'CAPPED_FAST_1',
+  FA2: 'CAPPED_FAST_2',
+  FA3: 'CAPPED_FAST_3',
+  SP1: 'CAPPED_SPIN',
+  SP: 'CAPPED_SPIN',
+  UB1: 'UNCAPPED_BAT',
+  UB: 'UNCAPPED_BAT',
+  UW1: 'UNCAPPED_WK',
+  UW: 'UNCAPPED_WK',
+  UA1: 'UNCAPPED_AR',
+  UA: 'UNCAPPED_AR',
+  UF1: 'UNCAPPED_BOWL_1',
+  UF2: 'UNCAPPED_BOWL_2',
+};
+
+export function resolveAuctionSetKey(input?: string | null): AuctionSetKey | null {
+  if (!input) return null;
+  const cleaned = input.trim().toUpperCase().replace(/[\s-]+/g, '_');
+  if ((AUCTION_SET_ORDER as readonly string[]).includes(cleaned)) {
+    return cleaned as AuctionSetKey;
+  }
+  const compact = cleaned.replace(/_/g, '');
+  if (AUCTION_SET_SHORT_CODES[compact]) {
+    return AUCTION_SET_SHORT_CODES[compact] as AuctionSetKey;
+  }
+  // Fuzzy prefix/substring match against label or key
+  const matched = AUCTION_SET_ORDER.find(
+    (k) => k === cleaned || (AUCTION_SET_LABELS[k] || '').toUpperCase().includes(input.trim().toUpperCase())
+  );
+  return matched ?? null;
+}
 
 export const IPL_RETENTION_SLABS_LAKHS = [1800, 1400, 1100, 1800, 1400, 400] as const;
 

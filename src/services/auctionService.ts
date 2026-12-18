@@ -16,7 +16,13 @@ import {
   classifyCoreRetentionBucket,
   computeMaxSafeSpendLakhs,
   nextBidIncrementLakhs,
+  resolveAuctionSetKey,
 } from '../config/constants.js';
+import {
+  logSoldTrackerEvent,
+  logUnsoldTrackerEvent,
+  resolveAuctionTrackerChannelId,
+} from './auctionLogService.js';
 import { resolveTeamCode } from '../config/teams.js';
 import {
   formatBowlingStyleLabel,
@@ -43,6 +49,8 @@ interface BidHistoryItem {
 interface SeasonAuctionLoopState {
   continuous: boolean;
   setFilter?: string;
+  activePool?: string;
+  startedByUserId?: string;
   running: boolean;
   countdownVersion: number;
   inactivityTimer?: NodeJS.Timeout;
@@ -192,20 +200,27 @@ export async function buildAuctionPoolForSeason(seasonId: string, includeUnsold 
 
   const existingLots = await prisma.auctionLot.findMany({
     where: { seasonId },
-    select: { id: true, playerId: true, status: true, previousTeamId: true },
+    select: { id: true, playerId: true, status: true, auctionSet: true, previousTeamId: true },
   });
   const lotByPlayer = new Map(existingLots.map((l) => [l.playerId, l]));
 
-  // Backfill previousTeamId on queued lots if missing
+  const allPlayers = await prisma.cricketPlayer.findMany();
+  const playerById = new Map(allPlayers.map((p) => [p.id, p]));
+
+  // Backfill previousTeamId & updated IPL auctionSet on queued lots if needed
   for (const l of existingLots) {
-    if (l.status === 'QUEUED' && !l.previousTeamId) {
-      const mappedPrev = prevTeamIdByPlayerId.get(l.playerId);
-      if (mappedPrev) {
-        await prisma.auctionLot.update({
-          where: { id: l.id },
-          data: { previousTeamId: mappedPrev },
-        });
-      }
+    if (l.status !== 'QUEUED') continue;
+    const pSrc = playerById.get(l.playerId);
+    const mappedPrev = !l.previousTeamId ? prevTeamIdByPlayerId.get(l.playerId) : undefined;
+    const nextSet = pSrc && pSrc.auctionSet !== l.auctionSet ? pSrc.auctionSet : undefined;
+    if (mappedPrev || nextSet) {
+      await prisma.auctionLot.update({
+        where: { id: l.id },
+        data: {
+          ...(mappedPrev ? { previousTeamId: mappedPrev } : {}),
+          ...(nextSet ? { auctionSet: nextSet } : {}),
+        },
+      });
     }
   }
 
@@ -224,7 +239,6 @@ export async function buildAuctionPoolForSeason(seasonId: string, includeUnsold 
     return resetRes.count;
   }
 
-  const allPlayers = await prisma.cricketPlayer.findMany();
   const toQueue = allPlayers.filter((p) => !ownedIds.has(p.id) && !lotByPlayer.has(p.id));
 
   if (toQueue.length > 0) {
@@ -504,6 +518,168 @@ async function postTeamPursesSummary(client: Client, seasonId: string, channelId
   await ch.send({ embeds: [purseEmbed] }).catch(() => {});
 }
 
+async function findNextQueuedPool(
+  seasonId: string,
+  afterSetKey?: string
+): Promise<{ setKey: string; count: number } | null> {
+  const counts = await prisma.auctionLot.groupBy({
+    by: ['auctionSet'],
+    where: { seasonId, status: 'QUEUED' },
+    _count: { _all: true },
+  });
+  const countMap = new Map(counts.map((c) => [c.auctionSet, c._count._all]));
+  if (countMap.size === 0) return null;
+
+  const order = [...AUCTION_SET_ORDER] as string[];
+  const startIdx = afterSetKey ? Math.max(0, order.indexOf(afterSetKey) + 1) : 0;
+  const searchOrder = [...order.slice(startIdx), ...order.slice(0, startIdx)];
+  for (const key of searchOrder) {
+    const cnt = countMap.get(key) ?? 0;
+    if (cnt > 0) return { setKey: key, count: cnt };
+  }
+
+  const firstAny = counts[0];
+  return firstAny ? { setKey: firstAny.auctionSet, count: firstAny._count._all } : null;
+}
+
+async function pickRandomQueuedLotFromPool(seasonId: string, setKey: string) {
+  const lots = await prisma.auctionLot.findMany({
+    where: { seasonId, status: 'QUEUED', auctionSet: setKey },
+  });
+  if (lots.length === 0) return null;
+  return lots[Math.floor(Math.random() * lots.length)];
+}
+
+export async function announceAuctionPoolStart(
+  client: Client,
+  guildId: string,
+  seasonId: string,
+  channelId: string,
+  setKey: string,
+  opts?: { isAcceleratedUnsold?: boolean }
+): Promise<void> {
+  const ch = (await client.channels.fetch(channelId).catch(() => null)) as TextBasedChannel | null;
+  if (!ch || !('send' in ch)) return;
+
+  const [cfg, poolCount, trackerId] = await Promise.all([
+    prisma.guildConfig.findUnique({ where: { guildId }, select: { bidderRoleId: true } }),
+    prisma.auctionLot.count({ where: { seasonId, status: 'QUEUED', auctionSet: setKey } }),
+    resolveAuctionTrackerChannelId(client, guildId),
+  ]);
+
+  const poolLabel = AUCTION_SET_LABELS[setKey] || setKey;
+  const bidderPing = cfg?.bidderRoleId ? `<@&${cfg.bidderRoleId}> ` : '';
+  const heading = opts?.isAcceleratedUnsold
+    ? `♻️ ACCELERATED UNSOLD ROUND — ${poolLabel}`
+    : `📣 NOW PRESENTING POOL: ${poolLabel}`;
+
+  const embed = new EmbedBuilder()
+    .setColor('#F59E0B')
+    .setTitle(heading)
+    .setDescription(
+      `• **Players in Pool:** **${poolCount}** (drawn **randomly** from the IPL pot)\n` +
+        `• **Bidding:** Active \`@🔨 Auction Bidder\` managers type bid numbers directly (` +
+        '`2`, `4.5`, `50l`, `150`)\n' +
+        (trackerId ? `• **Live Tracker:** Sold & Unsold outcomes post in <#${trackerId}>` : '')
+    )
+    .setFooter({ text: 'First player stepping up onto the auction block momentarily...' });
+
+  await ch
+    .send({
+      content: `${bidderPing}🎬 **${poolLabel} IS STARTING NOW!**`,
+      embeds: [embed],
+      allowedMentions: cfg?.bidderRoleId ? { roles: [cfg.bidderRoleId] } : undefined,
+    })
+    .catch(() => {});
+
+  await wait(1800);
+}
+
+async function promptAuctioneerAfterPoolComplete(
+  client: Client,
+  seasonId: string,
+  loop: SeasonAuctionLoopState,
+  finishedPoolKey: string
+): Promise<void> {
+  const [state, nextPool, totalUnsold, soldInPool, unsoldInPool, guild] = await Promise.all([
+    prisma.auctionState.findUnique({ where: { seasonId } }),
+    findNextQueuedPool(seasonId, finishedPoolKey),
+    prisma.auctionLot.count({ where: { seasonId, status: 'UNSOLD' } }),
+    prisma.auctionLot.count({ where: { seasonId, auctionSet: finishedPoolKey, status: 'SOLD' } }),
+    prisma.auctionLot.count({ where: { seasonId, auctionSet: finishedPoolKey, status: 'UNSOLD' } }),
+    client.guilds.fetch(loop.guildId).catch(() => null),
+  ]);
+
+  const ownerId = loop.startedByUserId || state?.startedByUserId || guild?.ownerId || '';
+  const finishedLabel = AUCTION_SET_LABELS[finishedPoolKey] || finishedPoolKey;
+
+  await prisma.auctionState
+    .updateMany({
+      where: { seasonId },
+      data: { status: 'PAUSED', currentLotId: null },
+    })
+    .catch(() => {});
+
+  const ch = (await client.channels.fetch(loop.channelId).catch(() => null)) as TextBasedChannel | null;
+  if (!ch || !('send' in ch)) return;
+
+  const nextLine = nextPool
+    ? `**Up Next:** **${AUCTION_SET_LABELS[nextPool.setKey] || nextPool.setKey}** (**${nextPool.count}** players)`
+    : totalUnsold > 0
+    ? `**Up Next:** ♻️ **Accelerated Unsold Round** (**${totalUnsold}** unsold players)`
+    : '🏆 **All Pools Complete!** No queued or unsold players remain.';
+
+  const embed = new EmbedBuilder()
+    .setColor('#8B5CF6')
+    .setTitle(`🏁 Pool Completed: ${finishedLabel}`)
+    .setDescription(
+      `• **Pool Summary:** **${soldInPool}** Sold • **${unsoldInPool}** Unsold\n` +
+        `• ${nextLine}\n\n` +
+        (ownerId
+          ? `👑 <@${ownerId}> — Should we start the next pool now or halt the auction for now? *(Only you can choose)*`
+          : '👑 Auctioneer — Start the next pool or halt for now.')
+    );
+
+  const row = new ActionRowBuilder<ButtonBuilder>();
+  if (nextPool) {
+    const shortNext = (AUCTION_SET_LABELS[nextPool.setKey] || nextPool.setKey).slice(0, 45);
+    row.addComponents(
+      new ButtonBuilder()
+        .setCustomId(`auc:pool_next:${seasonId}:${nextPool.setKey}:${ownerId}`)
+        .setLabel(`Start ${shortNext}`)
+        .setStyle(ButtonStyle.Success)
+        .setEmoji('▶️'),
+      new ButtonBuilder()
+        .setCustomId(`auc:pool_halt:${seasonId}:${ownerId}`)
+        .setLabel('Halt For Now')
+        .setStyle(ButtonStyle.Secondary)
+        .setEmoji('⏸️')
+    );
+  } else if (totalUnsold > 0) {
+    row.addComponents(
+      new ButtonBuilder()
+        .setCustomId(`auc:pool_unsold:${seasonId}:${ownerId}`)
+        .setLabel(`Start Unsold Round (${totalUnsold})`)
+        .setStyle(ButtonStyle.Primary)
+        .setEmoji('♻️'),
+      new ButtonBuilder()
+        .setCustomId(`auc:pool_halt:${seasonId}:${ownerId}`)
+        .setLabel('Halt For Now')
+        .setStyle(ButtonStyle.Secondary)
+        .setEmoji('⏸️')
+    );
+  }
+
+  await ch
+    .send({
+      content: ownerId ? `<@${ownerId}>` : undefined,
+      embeds: [embed],
+      components: row.components.length > 0 ? [row] : [],
+      allowedMentions: ownerId ? { users: [ownerId] } : undefined,
+    })
+    .catch(() => {});
+}
+
 async function maybeScheduleNextContinuousLot(client: Client, seasonId: string) {
   const loop = activeSeasonLoops.get(seasonId);
   if (!loop || !loop.continuous || !loop.running) return;
@@ -512,9 +688,23 @@ async function maybeScheduleNextContinuousLot(client: Client, seasonId: string) 
     loop.nextLotTimer = undefined;
   }
 
+  const activePool = loop.activePool || loop.setFilter;
+  if (activePool) {
+    const remainingInPool = await prisma.auctionLot.count({
+      where: { seasonId, status: 'QUEUED', auctionSet: activePool },
+    });
+    if (remainingInPool === 0) {
+      loop.continuous = false;
+      loop.running = false;
+      await promptAuctioneerAfterPoolComplete(client, seasonId, loop, activePool);
+      return;
+    }
+  }
+
   const ch = (await client.channels.fetch(loop.channelId).catch(() => null)) as TextBasedChannel | null;
+  const poolLabel = activePool ? AUCTION_SET_LABELS[activePool] || activePool : 'Current Pool';
   if (ch && 'send' in ch) {
-    await ch.send('⏳ Next player up in **3 seconds...**').catch(() => {});
+    await ch.send(`⏳ Next random player from **${poolLabel}** in **3 seconds...**`).catch(() => {});
   }
 
   loop.nextLotTimer = setTimeout(async () => {
@@ -523,13 +713,16 @@ async function maybeScheduleNextContinuousLot(client: Client, seasonId: string) 
     const st = await prisma.auctionState.findUnique({ where: { seasonId } });
     if (st?.status === 'PAUSED' || st?.status === 'RTM_WINDOW' || st?.currentLotId) return;
 
+    const poolTarget = latestLoop.activePool || latestLoop.setFilter;
     const res = await startNextQueuedLot({
       client,
       seasonId,
       guildId: latestLoop.guildId,
       channelId: latestLoop.channelId,
-      setFilter: latestLoop.setFilter,
+      setFilter: poolTarget,
       continuous: true,
+      announcePool: false,
+      startedByUserId: latestLoop.startedByUserId || st?.startedByUserId || undefined,
     });
     if (!res.success && ch && 'send' in ch) {
       latestLoop.continuous = false;
@@ -547,6 +740,9 @@ export async function startNextQueuedLot(opts: {
   specificPlayerQuery?: string;
   setFilter?: string;
   continuous?: boolean;
+  announcePool?: boolean;
+  startedByUserId?: string;
+  isAcceleratedUnsold?: boolean;
 }): Promise<{ success: boolean; message: string; lotId?: string }> {
   await buildAuctionPoolForSeason(opts.seasonId, false);
   const guildObj = opts.client.guilds.cache.get(opts.guildId) || null;
@@ -569,6 +765,8 @@ export async function startNextQueuedLot(opts: {
   }
 
   let nextLot = null;
+  let resolvedPoolKey: string | undefined;
+
   if (opts.specificPlayerQuery) {
     const p = await findPlayerByQuery(opts.specificPlayerQuery);
     if (!p) {
@@ -605,24 +803,29 @@ export async function startNextQueuedLot(opts: {
         status: 'QUEUED',
       },
     });
+    resolvedPoolKey = nextLot.auctionSet;
   } else {
-    const setOrder = opts.setFilter ? [opts.setFilter] : [...AUCTION_SET_ORDER];
-    for (const setKey of setOrder) {
-      nextLot = await prisma.auctionLot.findFirst({
-        where: { seasonId: opts.seasonId, status: 'QUEUED', auctionSet: setKey },
-        orderBy: [{ player: { basePriceLakhs: 'desc' } }, { player: { overallRating: 'desc' } }],
-      });
-      if (nextLot) break;
-    }
-    if (!nextLot && !opts.setFilter) {
-      nextLot = await prisma.auctionLot.findFirst({
-        where: { seasonId: opts.seasonId, status: 'QUEUED' },
-        orderBy: [{ player: { overallRating: 'desc' } }],
-      });
+    const requestedSet = opts.setFilter ? resolveAuctionSetKey(opts.setFilter) || opts.setFilter : null;
+    if (requestedSet) {
+      resolvedPoolKey = requestedSet;
+      nextLot = await pickRandomQueuedLotFromPool(opts.seasonId, requestedSet);
+    } else {
+      const nextPool = await findNextQueuedPool(opts.seasonId);
+      if (nextPool) {
+        resolvedPoolKey = nextPool.setKey;
+        nextLot = await pickRandomQueuedLotFromPool(opts.seasonId, nextPool.setKey);
+      }
     }
   }
 
-  if (!nextLot) {
+  if (!nextLot || !resolvedPoolKey) {
+    const requestedLabel = opts.setFilter ? AUCTION_SET_LABELS[resolveAuctionSetKey(opts.setFilter) || opts.setFilter] || opts.setFilter : null;
+    if (requestedLabel) {
+      return {
+        success: false,
+        message: `ℹ️ No queued players remain in **${requestedLabel}**. Use \`/pools\` to inspect remaining pools or \`/auction unsold\` for the Unsold Round.`,
+      };
+    }
     await prisma.auctionState.upsert({
       where: { seasonId: opts.seasonId },
       update: { status: 'COMPLETED', currentLotId: null },
@@ -634,6 +837,12 @@ export async function startNextQueuedLot(opts: {
     };
   }
 
+  if (opts.announcePool) {
+    await announceAuctionPoolStart(opts.client, opts.guildId, opts.seasonId, opts.channelId, resolvedPoolKey, {
+      isAcceleratedUnsold: opts.isAcceleratedUnsold,
+    });
+  }
+
   const state = await prisma.auctionState.upsert({
     where: { seasonId: opts.seasonId },
     update: {
@@ -641,6 +850,7 @@ export async function startNextQueuedLot(opts: {
       channelId: opts.channelId,
       currentLotId: nextLot.id,
       currentSet: nextLot.auctionSet,
+      ...(opts.startedByUserId ? { startedByUserId: opts.startedByUserId } : {}),
     },
     create: {
       seasonId: opts.seasonId,
@@ -649,6 +859,7 @@ export async function startNextQueuedLot(opts: {
       channelId: opts.channelId,
       currentLotId: nextLot.id,
       currentSet: nextLot.auctionSet,
+      startedByUserId: opts.startedByUserId ?? null,
     },
   });
 
@@ -686,16 +897,19 @@ export async function startNextQueuedLot(opts: {
   const loop = getOrCreateLoopState(opts.seasonId, opts.guildId, opts.channelId);
   loop.continuous = opts.specificPlayerQuery ? false : Boolean(opts.continuous);
   loop.setFilter = opts.setFilter;
+  loop.activePool = resolvedPoolKey;
+  if (opts.startedByUserId) loop.startedByUserId = opts.startedByUserId;
   loop.running = true;
 
   await scheduleLotAutoClose(opts.client, opts.seasonId, nextLot.id, state.autoTimerSeconds * 1000, opts.guildId, opts.channelId);
 
+  const poolTitle = AUCTION_SET_LABELS[resolvedPoolKey] || resolvedPoolKey;
   return {
     success: true,
     lotId: nextLot.id,
     message:
-      `🔨 Brought **${rendered.lot.player.name}** onto the auction block!` +
-      (loop.continuous ? ' *(Auto-advance enabled — use `/auction stop` anytime)*' : ''),
+      `🔨 Brought **${rendered.lot.player.name}** from **${poolTitle}** onto the auction block!` +
+      (loop.continuous ? ' *(Auto-advances through this pool; will ask you before next pool)*' : ''),
   };
 }
 
@@ -958,6 +1172,8 @@ async function finalizeLotAward(
       data: { status: 'ACTIVE', currentLotId: null },
     });
 
+    const seasonRow = await tx.leagueSeason.findUniqueOrThrow({ where: { id: seasonId } });
+    const squadCount = await tx.teamRosterPlayer.count({ where: { teamId: winningTeam.id } });
     const newRemaining = winningTeam.totalPurseLakhs - (winningTeam.spentLakhs + opts.finalPriceLakhs);
     const newRtmLeft = opts.acquiredVia === 'RTM' ? Math.max(0, winningTeam.rtmCardsLeft - 1) : winningTeam.rtmCardsLeft;
     const headerVerb = opts.acquiredVia === 'RTM' ? '🪪 **RTM MATCHED!**' : '🔨 **SOLD!**';
@@ -965,10 +1181,16 @@ async function finalizeLotAward(
     return {
       alreadyClosed: false,
       channelId: lot.channelId,
+      guildId: seasonRow.guildId,
       winningTeam,
       player: lot.player,
       finalPriceLakhs: opts.finalPriceLakhs,
       acquiredVia: opts.acquiredVia,
+      remainingPurseLakhs: newRemaining,
+      squadCount,
+      maxSquadSize: seasonRow.maxSquadSize,
+      rtmCardsLeft: newRtmLeft,
+      rtmEnabled: seasonRow.rtmEnabled,
       message:
         `${headerVerb} **${lot.player.name}** ${opts.acquiredVia === 'RTM' ? 'retained via RTM by' : 'sold to'} ${winningTeam.emoji} **${winningTeam.name}** for **${formatLakhs(opts.finalPriceLakhs)}**!` +
         (opts.extraNote ? `\n${opts.extraNote}` : '') +
@@ -982,6 +1204,22 @@ async function finalizeLotAward(
   }
 
   await refreshLotMessage(client, lotId);
+
+  if (outcome.winningTeam && outcome.player && outcome.guildId) {
+    await logSoldTrackerEvent({
+      client,
+      guildId: outcome.guildId,
+      player: outcome.player,
+      team: outcome.winningTeam,
+      priceLakhs: outcome.finalPriceLakhs,
+      acquiredVia: outcome.acquiredVia,
+      remainingPurseLakhs: outcome.remainingPurseLakhs,
+      squadCount: outcome.squadCount,
+      maxSquadSize: outcome.maxSquadSize,
+      rtmCardsLeft: outcome.rtmCardsLeft,
+      rtmEnabled: outcome.rtmEnabled,
+    });
+  }
 
   if (outcome.channelId && outcome.winningTeam && outcome.player) {
     const ch = (await client.channels.fetch(outcome.channelId).catch(() => null)) as TextBasedChannel | null;
@@ -1117,6 +1355,8 @@ export async function settleActiveLot(
       return {
         kind: 'UNSOLD' as const,
         channelId: lot.channelId,
+        guildId: season.guildId,
+        player: lot.player,
         message: `❌ **UNSOLD!** **${lot.player.name}** goes into the Unsold Pool.`,
       };
     }
@@ -1196,6 +1436,11 @@ export async function settleActiveLot(
       const ch = (await client.channels.fetch(check.channelId).catch(() => null)) as TextBasedChannel | null;
       if (ch && 'send' in ch) await ch.send(check.message).catch(() => {});
     }
+    await logUnsoldTrackerEvent({
+      client,
+      guildId: check.guildId,
+      player: check.player,
+    });
     await maybeScheduleNextContinuousLot(client, seasonId);
     return { success: true, message: check.message };
   }
@@ -1644,8 +1889,9 @@ export async function resumeAuctionLoopsOnBoot(client: Client): Promise<void> {
 
 export async function getAuctionSetSneakPeek(seasonId: string, setFilter?: string) {
   await buildAuctionPoolForSeason(seasonId, false);
+  const resolved = setFilter ? resolveAuctionSetKey(setFilter) || setFilter : undefined;
   const where: any = { seasonId, status: 'QUEUED' };
-  if (setFilter) where.auctionSet = setFilter;
+  if (resolved) where.auctionSet = resolved;
 
   const queued = await prisma.auctionLot.findMany({
     where,
@@ -1654,5 +1900,184 @@ export async function getAuctionSetSneakPeek(seasonId: string, setFilter?: strin
     take: 25,
   });
   const shuffled = [...queued].sort(() => 0.5 - Math.random()).slice(0, 5);
-  return { totalRemaining: queued.length, preview: shuffled };
+  return { totalRemaining: queued.length, preview: shuffled, resolvedSet: resolved };
+}
+
+export async function getAuctionPoolsOverview(seasonId: string) {
+  await buildAuctionPoolForSeason(seasonId, false);
+  const [lotGroups, retainedRows, aucState] = await Promise.all([
+    prisma.auctionLot.groupBy({
+      by: ['auctionSet', 'status'],
+      where: { seasonId },
+      _count: { _all: true },
+    }),
+    prisma.teamRosterPlayer.findMany({
+      where: { seasonId, acquiredVia: 'RETENTION' },
+      include: { player: { select: { auctionSet: true } } },
+    }),
+    prisma.auctionState.findUnique({ where: { seasonId } }),
+  ]);
+
+  const statsMap = new Map<string, { queued: number; active: number; sold: number; unsold: number; retained: number }>();
+  const ensure = (k: string) => {
+    let row = statsMap.get(k);
+    if (!row) {
+      row = { queued: 0, active: 0, sold: 0, unsold: 0, retained: 0 };
+      statsMap.set(k, row);
+    }
+    return row;
+  };
+
+  for (const g of lotGroups) {
+    const r = ensure(g.auctionSet);
+    if (g.status === 'QUEUED') r.queued += g._count._all;
+    else if (g.status === 'ACTIVE' || g.status === 'RTM_WINDOW') r.active += g._count._all;
+    else if (g.status === 'SOLD') r.sold += g._count._all;
+    else if (g.status === 'UNSOLD') r.unsold += g._count._all;
+  }
+  for (const ret of retainedRows) {
+    ensure(ret.player.auctionSet).retained++;
+  }
+
+  const nextPool = await findNextQueuedPool(seasonId);
+  const pools = AUCTION_SET_ORDER.map((key) => {
+    const s = statsMap.get(key) || { queued: 0, active: 0, sold: 0, unsold: 0, retained: 0 };
+    return {
+      key,
+      label: AUCTION_SET_LABELS[key] || key,
+      ...s,
+      total: s.queued + s.active + s.sold + s.unsold + s.retained,
+      isLive: aucState?.currentSet === key && aucState?.status === 'ACTIVE',
+      isNext: nextPool?.setKey === key,
+    };
+  });
+
+  return { pools, aucState, nextPoolKey: nextPool?.setKey ?? null };
+}
+
+export async function getAuctionPoolDetail(seasonId: string, setKey: string) {
+  await buildAuctionPoolForSeason(seasonId, false);
+  const [players, lots, roster] = await Promise.all([
+    prisma.cricketPlayer.findMany({
+      where: { auctionSet: setKey },
+      orderBy: [{ overallRating: 'desc' }, { basePriceLakhs: 'desc' }, { name: 'asc' }],
+    }),
+    prisma.auctionLot.findMany({
+      where: { seasonId, auctionSet: setKey },
+      include: { highestTeam: true },
+    }),
+    prisma.teamRosterPlayer.findMany({
+      where: { seasonId, player: { auctionSet: setKey } },
+      include: { team: true },
+    }),
+  ]);
+
+  const lotByPlayer = new Map(lots.map((l) => [l.playerId, l]));
+  const rosterByPlayer = new Map(roster.map((r) => [r.playerId, r]));
+
+  return {
+    key: setKey,
+    label: AUCTION_SET_LABELS[setKey] || setKey,
+    items: players.map((p) => ({
+      player: p,
+      lot: lotByPlayer.get(p.id) || null,
+      roster: rosterByPlayer.get(p.id) || null,
+    })),
+  };
+}
+
+export async function handlePoolGateButtonInteraction(opts: {
+  client: Client;
+  action: 'pool_next' | 'pool_halt' | 'pool_unsold';
+  seasonId: string;
+  nextPoolKey?: string;
+  allowedUserId: string;
+  actorUserId: string;
+  guildId: string;
+  guildOwnerId?: string | null;
+  channelId: string;
+}): Promise<{
+  allowed: boolean;
+  updateContent: string;
+}> {
+  const isOwnerOrAuctioneer =
+    opts.actorUserId === opts.allowedUserId ||
+    (opts.guildOwnerId && opts.actorUserId === opts.guildOwnerId);
+
+  if (!isOwnerOrAuctioneer) {
+    return {
+      allowed: false,
+      updateContent: opts.allowedUserId
+        ? `❌ Only <@${opts.allowedUserId}> can choose whether to start the next pool or halt.`
+        : '❌ Only the Server Owner / Auctioneer can use pool controls.',
+    };
+  }
+
+  if (opts.action === 'pool_halt') {
+    stopContinuousAuction(opts.seasonId);
+    await prisma.auctionState
+      .updateMany({
+        where: { seasonId: opts.seasonId },
+        data: { status: 'PAUSED', currentLotId: null },
+      })
+      .catch(() => {});
+    return {
+      allowed: true,
+      updateContent: `⏸️ **Auction Halted** by <@${opts.actorUserId}>. Run \`/auction start\` anytime to pick up with the next pool!`,
+    };
+  }
+
+  if (opts.action === 'pool_unsold') {
+    const requeued = await buildAuctionPoolForSeason(opts.seasonId, true);
+    if (requeued === 0) {
+      return {
+        allowed: true,
+        updateContent: 'ℹ️ No unsold players remain to run.',
+      };
+    }
+    const nextPool = await findNextQueuedPool(opts.seasonId);
+    if (!nextPool) {
+      return {
+        allowed: true,
+        updateContent: 'ℹ️ No unsold players remain to run.',
+      };
+    }
+    void startNextQueuedLot({
+      client: opts.client,
+      seasonId: opts.seasonId,
+      guildId: opts.guildId,
+      channelId: opts.channelId,
+      setFilter: nextPool.setKey,
+      continuous: true,
+      announcePool: true,
+      startedByUserId: opts.actorUserId,
+      isAcceleratedUnsold: true,
+    });
+    return {
+      allowed: true,
+      updateContent: `♻️ <@${opts.actorUserId}> launched the **Accelerated Unsold Round** (**${requeued}** players re-queued, starting with **${AUCTION_SET_LABELS[nextPool.setKey] || nextPool.setKey}**)!`,
+    };
+  }
+
+  // pool_next
+  const targetPool = opts.nextPoolKey;
+  if (!targetPool) {
+    return { allowed: true, updateContent: '🏁 No next pool specified.' };
+  }
+  const label = AUCTION_SET_LABELS[targetPool] || targetPool;
+  void startNextQueuedLot({
+    client: opts.client,
+    seasonId: opts.seasonId,
+    guildId: opts.guildId,
+    channelId: opts.channelId,
+    setFilter: targetPool,
+    continuous: true,
+    announcePool: true,
+    startedByUserId: opts.actorUserId,
+  });
+
+  return {
+    allowed: true,
+    updateContent: `▶️ <@${opts.actorUserId}> started **${label}**!`,
+  };
 }

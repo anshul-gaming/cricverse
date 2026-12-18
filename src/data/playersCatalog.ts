@@ -594,10 +594,95 @@ const combined = [
   ...AUCTION_DEPTH_PLAYERS,
 ];
 
+const MARQUEE_1_SLUGS = new Set([
+  'jasprit-bumrah',
+  'virat-kohli',
+  'rashid-khan',
+  'suryakumar-yadav',
+  'jos-buttler',
+  'rishabh-pant',
+  'pat-cummins',
+  'sunil-narine',
+]);
+
+const MARQUEE_2_SLUGS = new Set([
+  'rohit-sharma',
+  'shubman-gill',
+  'yashasvi-jaiswal',
+  'shreyas-iyer',
+  'hardik-pandya',
+  'kl-rahul',
+  'heinrich-klaasen',
+  'travis-head',
+  'mitchell-starc',
+]);
+
 const seen = new Set<string>();
-export const ALL_REAL_PLAYERS: SeededPlayer[] = combined.filter((p) => {
+const rawDeduped: SeededPlayer[] = combined.filter((p) => {
   if (p.country.toLowerCase() === 'pakistan') return false;
   if (seen.has(p.slug)) return false;
   seen.add(p.slug);
   return true;
 });
+
+function assignIplPools(players: SeededPlayer[]): SeededPlayer[] {
+  const byBucket = {
+    CAPPED_BATTERS: [] as SeededPlayer[],
+    CAPPED_PACE_AR: [] as SeededPlayer[],
+    CAPPED_FAST: [] as SeededPlayer[],
+    UNCAPPED_BOWL: [] as SeededPlayer[],
+  };
+
+  for (const p of players) {
+    if (MARQUEE_1_SLUGS.has(p.slug) || MARQUEE_2_SLUGS.has(p.slug)) continue;
+    if (p.auctionSet === 'CAPPED_BATTERS') byBucket.CAPPED_BATTERS.push(p);
+    else if (p.auctionSet === 'CAPPED_PACE_AR') byBucket.CAPPED_PACE_AR.push(p);
+    else if (p.auctionSet === 'CAPPED_FAST') byBucket.CAPPED_FAST.push(p);
+    else if (p.auctionSet === 'UNCAPPED_BOWL') byBucket.UNCAPPED_BOWL.push(p);
+  }
+
+  const byRatingDesc = (a: SeededPlayer, b: SeededPlayer) =>
+    b.overallRating - a.overallRating || b.basePriceLakhs - a.basePriceLakhs || a.name.localeCompare(b.name);
+
+  byBucket.CAPPED_BATTERS.sort(byRatingDesc);
+  byBucket.CAPPED_PACE_AR.sort(byRatingDesc);
+  byBucket.CAPPED_FAST.sort(byRatingDesc);
+  byBucket.UNCAPPED_BOWL.sort(byRatingDesc);
+
+  const overrideMap = new Map<string, string>();
+  for (const p of players) {
+    if (MARQUEE_1_SLUGS.has(p.slug)) overrideMap.set(p.slug, 'MARQUEE_1');
+    else if (MARQUEE_2_SLUGS.has(p.slug)) overrideMap.set(p.slug, 'MARQUEE_2');
+    else if (p.auctionSet === 'MARQUEE_1' || p.auctionSet === 'MARQUEE_2') overrideMap.set(p.slug, 'MARQUEE_3');
+  }
+
+  const batMid = Math.ceil(byBucket.CAPPED_BATTERS.length / 2);
+  byBucket.CAPPED_BATTERS.forEach((p, idx) =>
+    overrideMap.set(p.slug, idx < batMid ? 'CAPPED_BATTERS_1' : 'CAPPED_BATTERS_2')
+  );
+
+  const arMid = Math.ceil(byBucket.CAPPED_PACE_AR.length / 2);
+  byBucket.CAPPED_PACE_AR.forEach((p, idx) =>
+    overrideMap.set(p.slug, idx < arMid ? 'CAPPED_PACE_AR_1' : 'CAPPED_PACE_AR_2')
+  );
+
+  const fastThird = Math.ceil(byBucket.CAPPED_FAST.length / 3);
+  byBucket.CAPPED_FAST.forEach((p, idx) =>
+    overrideMap.set(
+      p.slug,
+      idx < fastThird ? 'CAPPED_FAST_1' : idx < fastThird * 2 ? 'CAPPED_FAST_2' : 'CAPPED_FAST_3'
+    )
+  );
+
+  const uBowlMid = Math.ceil(byBucket.UNCAPPED_BOWL.length / 2);
+  byBucket.UNCAPPED_BOWL.forEach((p, idx) =>
+    overrideMap.set(p.slug, idx < uBowlMid ? 'UNCAPPED_BOWL_1' : 'UNCAPPED_BOWL_2')
+  );
+
+  return players.map((p) => {
+    const nextSet = overrideMap.get(p.slug);
+    return nextSet ? { ...p, auctionSet: nextSet } : p;
+  });
+}
+
+export const ALL_REAL_PLAYERS: SeededPlayer[] = assignIplPools(rawDeduped);

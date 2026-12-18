@@ -59,6 +59,10 @@ import {
   retainPlayerForTeam,
 } from '../services/retentionService.js';
 import {
+  logReleaseTrackerEvent,
+  logRetentionTrackerEvent,
+} from '../services/auctionLogService.js';
+import {
   assignTeamLeadershipRole,
   autoConfigurePlayingXi,
   buildAutoPlayingXi,
@@ -100,9 +104,10 @@ export async function cmdHelp(src: CommandSource): Promise<void> {
           '• `/team [code]` (`-team mi`) — Official Logo, Motto, Stadium, Purse & Star Showcase',
       },
       {
-        name: '🔨 Live Mega Auction (Number-Only Bidding)',
+        name: '🔨 Live Mega Auction (IPL Pools & Number-Only Bidding)',
         value:
-          '• `/auction start [set]` / `/auction stop` / `/auction next [player|set]`\n' +
+          '• `/pools [pool]` (`-pools [m1|ba1|fa1]`) — Browse all 18 IPL Auction Pools & live player counts\n' +
+          '• `/auction start [pool]` / `/auction stop` / `/auction next [player|pool]`\n' +
           '• **Only `@🔨 Auction Bidder` bids:** Simply type a number (`2`, `4.5`, `50l`, `150`) in `#auction-hall` (delegate via `/auction bidder assistant|manager`)\n' +
           '• `/auction roomlock` • `/auction status` • `/auction sneakpeek` • `/auction pause` • `/auction sold` • `/auction unsold`',
       },
@@ -468,6 +473,13 @@ export async function cmdRetain(
   });
 
   await replySource(src, res.message);
+  if (res.success && res.trackerPayload) {
+    await logRetentionTrackerEvent({
+      client: src.client,
+      guildId,
+      ...res.trackerPayload,
+    });
+  }
 }
 
 export async function cmdRelease(src: CommandSource, playerQuery: string, teamArg?: string): Promise<void> {
@@ -484,6 +496,13 @@ export async function cmdRelease(src: CommandSource, playerQuery: string, teamAr
     memberRoleIds: getSourceRoleIds(src),
   });
   await replySource(src, res.message);
+  if (res.success && res.trackerPayload) {
+    await logReleaseTrackerEvent({
+      client: src.client,
+      guildId,
+      ...res.trackerPayload,
+    });
+  }
 }
 
 export async function cmdRetentionsList(src: CommandSource): Promise<void> {
