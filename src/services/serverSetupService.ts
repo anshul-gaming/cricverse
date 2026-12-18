@@ -141,13 +141,43 @@ function normalizeChannelSlug(name: string): string {
 }
 
 async function clearBotAndLegacyMessages(ch: TextChannel, botId: string): Promise<void> {
+  if (!botId) return;
   const msgs = await ch.messages.fetch({ limit: 35 }).catch(() => null);
   if (!msgs) return;
+  const deletedLegacyIds = ['1547246386364551229', '1546968997822603265', '1546968930000572427'];
   for (const m of msgs.values()) {
-    if (m.author.bot || m.author.id === botId) {
+    // NEVER delete other bots' verification/rules (`rules_read`) or ticket (`create_ticket`) panels!
+    const hasProtectedPanelButton = m.components.some(
+      (row: any) =>
+        Array.isArray(row?.components) &&
+        row.components.some((c: any) => c.customId === 'rules_read' || c.customId === 'create_ticket')
+    );
+    if (hasProtectedPanelButton) continue;
+
+    if (m.author.id === botId) {
+      await m.delete().catch(() => {});
+      continue;
+    }
+
+    const bodyText = `${m.content || ''}\n${m.embeds.map((e) => `${e.title || ''}\n${e.description || ''}`).join('\n')}`;
+    if (deletedLegacyIds.some((id) => bodyText.includes(id))) {
       await m.delete().catch(() => {});
     }
   }
+}
+
+async function postOrEditBoardInPlace(
+  ch: TextChannel,
+  botId: string,
+  payload: { embeds: EmbedBuilder[]; components?: any[] }
+): Promise<void> {
+  const msgs = await ch.messages.fetch({ limit: 25 }).catch(() => null);
+  const existingSelf = botId && msgs ? msgs.find((m) => m.author.id === botId) : null;
+  if (existingSelf) {
+    await existingSelf.edit(payload).catch(() => {});
+    return;
+  }
+  await ch.send(payload).catch(() => {});
 }
 
 async function ensureCategory(
@@ -432,9 +462,43 @@ export async function syncEftpServerStructure(opts: {
     }
   }
 
-  // Permission helper builders
+  // Permission helper builders (preserve Unverified onboarding gate on every setup sync!)
+  await guild.roles.fetch().catch(() => null);
+  const unverifiedRole = guild.roles.cache.find((r) => r.name.toLowerCase() === 'unverified') || null;
+  const enforceUnverifiedDeny = async (targetCh: { permissionOverwrites: any }) => {
+    if (!unverifiedRole) return;
+    await targetCh.permissionOverwrites
+      .edit(unverifiedRole.id, {
+        ViewChannel: false,
+        SendMessages: false,
+        AddReactions: false,
+        Connect: false,
+      })
+      .catch(() => {});
+  };
+  const enforceUnverifiedReadOnly = async (targetCh: { permissionOverwrites: any }) => {
+    if (!unverifiedRole) return;
+    await targetCh.permissionOverwrites
+      .edit(unverifiedRole.id, {
+        ViewChannel: true,
+        ReadMessageHistory: true,
+        SendMessages: false,
+        AddReactions: false,
+      })
+      .catch(() => {});
+  };
+
   const readOnlyOverwrites: OverwriteResolvable[] = [
     { id: guild.id, deny: [PermissionFlagsBits.SendMessages], allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory] },
+    ...(unverifiedRole
+      ? [
+          {
+            id: unverifiedRole.id,
+            allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory],
+            deny: [PermissionFlagsBits.SendMessages, PermissionFlagsBits.AddReactions],
+          },
+        ]
+      : []),
     ...(botId
       ? [{ id: botId, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ManageMessages, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.AttachFiles] }]
       : []),
@@ -443,16 +507,24 @@ export async function syncEftpServerStructure(opts: {
 
   // 2. Build Categories & Channels
   const infoCat = await ensureCategory(guild, '🏛️ INFORMATION', 'information');
+  await enforceUnverifiedReadOnly(infoCat);
   const auctionCat = await ensureCategory(guild, '🔨 MEGA AUCTION & FRANCHISES', 'mega auction');
+  await enforceUnverifiedDeny(auctionCat);
   const matchCat = await ensureCategory(guild, '🏏 IPL SEASON & MATCHDAY', 'ipl season');
+  await enforceUnverifiedDeny(matchCat);
   const warRoomCat = await ensureCategory(guild, '🔒 TEAM WAR ROOMS', 'team war rooms', [
     { id: guild.id, deny: [PermissionFlagsBits.ViewChannel] },
+    ...(unverifiedRole
+      ? [{ id: unverifiedRole.id, deny: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] }]
+      : []),
     ...(botId
       ? [{ id: botId, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ManageChannels, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.AttachFiles] }]
       : []),
   ]);
   const communityCat = await ensureCategory(guild, '💬 CRICVERSE COMMUNITY', 'community');
+  await enforceUnverifiedDeny(communityCat);
   const voiceCat = await ensureCategory(guild, '🔊 VOICE CHANNELS', 'voice');
+  await enforceUnverifiedDeny(voiceCat);
 
   // Preserve & tidy Staff category channels
   const staffCat = guild.channels.cache.find(
@@ -518,12 +590,14 @@ export async function syncEftpServerStructure(opts: {
     parentId: infoCat.id,
     topic: 'Claim your IPL Franchise! Click Apply below or run /register <team>.',
   });
+  await enforceUnverifiedDeny(registration);
   const supportCh = await ensureTextChannel(guild, {
     name: '『🎫』support',
     slugMatch: 'support',
     parentId: infoCat.id,
     topic: 'League support, rule questions & commission requests.',
   });
+  await enforceUnverifiedReadOnly(supportCh);
 
   // MEGA AUCTION & FRANCHISES channels
   const auctionOverwrites: OverwriteResolvable[] = [
@@ -532,6 +606,9 @@ export async function syncEftpServerStructure(opts: {
       allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory],
       deny: [PermissionFlagsBits.SendMessages],
     },
+    ...(unverifiedRole
+      ? [{ id: unverifiedRole.id, deny: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] }]
+      : []),
     ...(botId
       ? [
           {
@@ -569,18 +646,19 @@ export async function syncEftpServerStructure(opts: {
     topic: 'Live IPL Mega Auction! Everyone can watch; ONLY @🔨 Auction Bidder coaches type bid numbers (e.g. 2, 4.5, 75l)!',
     overwrites: auctionOverwrites,
   });
-  await ensureTextChannel(guild, {
+  const franchisesCh = await ensureTextChannel(guild, {
     name: '『📋』franchises-and-retentions',
     slugMatch: 'franchises-and-retentions',
     parentId: auctionCat.id,
     topic: 'Run /teams, /retentions, /team, and /squad to view purses and retained cores.',
   });
-  await ensureTextChannel(guild, {
+  const scoutingCh = await ensureTextChannel(guild, {
     name: '『🔎』player-scouting',
     slugMatch: 'player-scouting',
     parentId: auctionCat.id,
     topic: 'Scout 280+ real IPL & international players via /player view & /player search.',
   });
+  await Promise.all([enforceUnverifiedDeny(franchisesCh), enforceUnverifiedDeny(scoutingCh)]);
   const coachesLounge = await ensureTextChannel(guild, {
     name: '『🎩』coaches-lounge',
     slugMatch: 'coaches-lounge',
@@ -588,6 +666,9 @@ export async function syncEftpServerStructure(opts: {
     topic: 'Private League Room for Franchise Managers & Coaches only.',
     overwrites: [
       { id: guild.id, deny: [PermissionFlagsBits.ViewChannel] },
+      ...(unverifiedRole
+        ? [{ id: unverifiedRole.id, deny: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] }]
+        : []),
       ...(botId
         ? [{ id: botId, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.AttachFiles] }]
         : []),
@@ -610,7 +691,7 @@ export async function syncEftpServerStructure(opts: {
     parentId: matchCat.id,
     topic: 'Live ball-by-ball IPL sims, IRL Playing XI graphics, 2D GIF highlights, Strategic Timeouts & DRS!',
   });
-  await ensureTextChannel(guild, {
+  const fixturesCh = await ensureTextChannel(guild, {
     name: '『🗓️』fixtures-and-results',
     slugMatch: 'fixtures-and-results',
     parentId: matchCat.id,
@@ -622,32 +703,39 @@ export async function syncEftpServerStructure(opts: {
     parentId: matchCat.id,
     topic: 'Official IPL Standings, NRR, Orange Cap, Purple Cap & MVP Race (/standings, /caps).',
   });
-  await ensureTextChannel(guild, {
+  const fantasyCh = await ensureTextChannel(guild, {
     name: '『🎯』fantasy-and-predictions',
     slugMatch: 'fantasy-and-predictions',
     parentId: matchCat.id,
     topic: 'Fantasy 5 contests, dynamic match odds & virtual betting (/fantasy, /odds, /predict).',
   });
+  await Promise.all([
+    enforceUnverifiedDeny(matchArena),
+    enforceUnverifiedDeny(fixturesCh),
+    enforceUnverifiedDeny(standings),
+    enforceUnverifiedDeny(fantasyCh),
+  ]);
 
   // COMMUNITY channels
-  await ensureTextChannel(guild, {
+  const generalCh = await ensureTextChannel(guild, {
     name: '『💬』general',
     slugMatch: 'general',
     parentId: communityCat.id,
     topic: 'General IPL banter & community discussion.',
   });
-  await ensureTextChannel(guild, {
+  const botCmdsCh = await ensureTextChannel(guild, {
     name: '『⚙️』bot-commands',
     slugMatch: 'bot-commands',
     parentId: communityCat.id,
     topic: 'Run public CricVerse commands here (/help, /player, /team, /standings, /fantasy). Note: /lineup & /tactics stay private!',
   });
-  await ensureTextChannel(guild, {
+  const clipsCh = await ensureTextChannel(guild, {
     name: '『📸』highlights-and-clips',
     slugMatch: ['highlights-and-clips', 'media-and-clips'],
     parentId: communityCat.id,
     topic: 'Share 2D match GIFs, super over finishes & season scorecards.',
   });
+  await Promise.all([enforceUnverifiedDeny(generalCh), enforceUnverifiedDeny(botCmdsCh), enforceUnverifiedDeny(clipsCh)]);
 
   // 3. STRICT ROLE-GATED PRIVATE TEAM WAR ROOMS (10 Franchises)
   const warRooms: Array<{ code: string; channelId: string; roleId: string }> = [];
@@ -660,6 +748,9 @@ export async function syncEftpServerStructure(opts: {
     // AND do NOT add staff/moderator roles here so rival coaches with mod perms still cannot peek!).
     const warRoomOverwrites: OverwriteResolvable[] = [
       { id: guild.id, deny: [PermissionFlagsBits.ViewChannel] },
+      ...(unverifiedRole
+        ? [{ id: unverifiedRole.id, deny: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] }]
+        : []),
       {
         id: teamRole.id,
         allow: [
@@ -757,15 +848,13 @@ export async function syncEftpServerStructure(opts: {
 
   await syncAllSeasonBidders(guild, season.id, guild.id).catch(() => 0);
 
-  // 5. Populate Fresh CricVerse Info Boards (clear old LeagueMaster/legacy messages cleanly when requested)
+  // 5. Populate Fresh CricVerse Info Boards (NEVER delete LeagueMaster verify/ticket panels!)
   if (opts.repostInfoBoards ?? true) {
     await Promise.all([
       clearBotAndLegacyMessages(welcome, botId),
       clearBotAndLegacyMessages(announcements, botId),
-      clearBotAndLegacyMessages(rules, botId),
       clearBotAndLegacyMessages(howToPlay, botId),
       clearBotAndLegacyMessages(registration, botId),
-      clearBotAndLegacyMessages(supportCh, botId),
     ]);
 
     const welcomeEmbed = new EmbedBuilder()
@@ -774,11 +863,11 @@ export async function syncEftpServerStructure(opts: {
       .setDescription(
         `You don't just watch the IPL here — **YOU RUN IT!** 💪\n\n` +
           `10 Managers take full control of India's biggest franchises from Mega Retention & Live Crores Auction all the way to ball-by-ball tactical matchdays.\n\n` +
-          `**Start Here:**\n` +
-          `• Read official rules in <#${rules.id}>\n` +
-          `• Learn every command & secret war room mechanic in <#${howToPlay.id}>\n` +
-          `• Apply for an open franchise in <#${registration.id}>\n` +
-          `• Pick up ${pingRole ? `<@&${pingRole.id}>` : '**Matchday Pings**'} for auction & live broadcast alerts!`
+          `**🔒 How to Unlock the Server & Get Started:**\n` +
+          `1️⃣ Head to <#${rules.id}>, read the server rules, and click **✅ Read** to unlock all channels!\n` +
+          `2️⃣ Read commands & secret war room mechanics in <#${howToPlay.id}>\n` +
+          `3️⃣ Claim an open franchise in <#${registration.id}> (` + '`/register`' + `)\n` +
+          `4️⃣ Watch <#${auction.id}> & <#${matchArena.id}> (${pingRole ? `<@&${pingRole.id}>` : '**Matchday Pings**'})`
       )
       .setFooter({ text: 'CRICVERSE — IPL TEAM MANAGER & AUCTION SIMULATOR' });
     await welcome.send({ embeds: [welcomeEmbed] }).catch(() => {});
@@ -813,8 +902,8 @@ export async function syncEftpServerStructure(opts: {
             '• Stay active for Mega Auctions and matchday lineups. Inactive managers may get an Assistant Coach or be replaced by Commissioners.',
         }
       )
-      .setFooter({ text: 'CricVerse • Official Rulebook' });
-    await rules.send({ embeds: [rulesEmbed] }).catch(() => {});
+      .setFooter({ text: 'Click ✅ Read below on the LeagueMaster Server Rules panel to verify & unlock the server! • CricVerse' });
+    await postOrEditBoardInPlace(rules, botId, { embeds: [rulesEmbed] });
 
     const guideEmbed = new EmbedBuilder()
       .setColor('#38BDF8')
@@ -892,9 +981,9 @@ export async function syncEftpServerStructure(opts: {
       .setTitle('🎫 CricVerse League Helpdesk')
       .setDescription(
         `Need help with franchise registrations, assistant coach assignments, purse checks, or match issues?\n\n` +
-          `Tag <@&${staffRoleRef?.id || coachRole?.id || ''}> or ping an Admin cleanly in this channel and include your franchise code (**MI, CSK, RCB, KKR, SRH, DC, RR, PBKS, LSG, GT**).`
+          `Click **🎫 Create Ticket** below for a private support thread, or ping <@&${staffRoleRef?.id || coachRole?.id || ''}> with your franchise code (**MI, CSK, RCB, KKR, SRH, DC, RR, PBKS, LSG, GT**).`
       );
-    await supportCh.send({ embeds: [supportEmbed] }).catch(() => {});
+    await postOrEditBoardInPlace(supportCh, botId, { embeds: [supportEmbed] });
   }
 
   return {

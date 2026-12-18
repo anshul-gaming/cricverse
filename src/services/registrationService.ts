@@ -114,6 +114,7 @@ export async function applyAuctionRoomPermissions(
   const bidderRoleId = await ensureAuctionBidderRole(guild, guildId);
   const botId = guild.members.me?.id;
   await guild.roles.fetch().catch(() => null);
+  const unverifiedRole = guild.roles.cache.find((r) => r.name.toLowerCase() === 'unverified') || null;
   const staffRoles = guild.roles.cache.filter(
     (r) =>
       r.id === cfg?.staffRoleId ||
@@ -124,6 +125,9 @@ export async function applyAuctionRoomPermissions(
     if (mode === 'unlock') {
       const overwrites: OverwriteResolvable[] = [
         { id: guild.roles.everyone.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] },
+        ...(unverifiedRole
+          ? [{ id: unverifiedRole.id, deny: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] }]
+          : []),
       ];
       await (chan as any).permissionOverwrites.set(overwrites);
       return { ok: true, channelId: chId, bidderRoleId };
@@ -137,6 +141,9 @@ export async function applyAuctionRoomPermissions(
             allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory],
             deny: [PermissionFlagsBits.SendMessages],
           },
+      ...(unverifiedRole
+        ? [{ id: unverifiedRole.id, deny: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] }]
+        : []),
       ...(botId
         ? [
             {
