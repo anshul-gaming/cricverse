@@ -3,6 +3,8 @@ import { RETAINED_AND_MARQUEE_PLAYERS } from './playersRetainedCore.js';
 import { EXTRA_BATTERS_AND_KEEPERS } from './playersBattersAndKeepers.js';
 import { EXTRA_ALL_ROUNDERS } from './playersAllRounders.js';
 import { EXTRA_BOWLERS } from './playersBowlers.js';
+import { EXTRA_ACTIVE_EXPANSION_PLAYERS } from './playersActiveAdditions.js';
+import { ICON_LEGEND_PLAYERS } from './playersIcons.js';
 
 // Additional real IPL & international T20 squad players for deep 10-team mega auctions
 const AUCTION_DEPTH_PLAYERS: SeededPlayer[] = [
@@ -591,7 +593,9 @@ const combined = [
   ...EXTRA_BATTERS_AND_KEEPERS,
   ...EXTRA_ALL_ROUNDERS,
   ...EXTRA_BOWLERS,
+  ...EXTRA_ACTIVE_EXPANSION_PLAYERS,
   ...AUCTION_DEPTH_PLAYERS,
+  ...ICON_LEGEND_PLAYERS,
 ];
 
 const MARQUEE_1_SLUGS = new Set([

@@ -1,4 +1,5 @@
 import { prisma } from '../database/prisma.js';
+import { ICON_AUCTION_SET } from '../config/constants.js';
 import { ALL_REAL_PLAYERS } from '../data/playersCatalog.js';
 import type { CricketPlayer } from '../../generated/prisma/client/client.js';
 
@@ -72,7 +73,7 @@ export async function ensurePlayerCatalogSeeded(): Promise<number> {
     if (src.auctionSet && row.auctionSet !== src.auctionSet) {
       data.auctionSet = src.auctionSet;
     }
-    if (src.basePriceLakhs && row.basePriceLakhs !== src.basePriceLakhs) {
+    if (src.basePriceLakhs !== undefined && row.basePriceLakhs !== src.basePriceLakhs) {
       data.basePriceLakhs = src.basePriceLakhs;
     }
     if (Object.keys(data).length > 0) {
@@ -141,6 +142,8 @@ export async function searchPlayers(opts: {
   }
   if (opts.auctionSet && opts.auctionSet !== 'ALL') {
     where.auctionSet = opts.auctionSet;
+  } else if (!opts.query?.trim()) {
+    where.auctionSet = { not: ICON_AUCTION_SET };
   }
   if (opts.bowlingCategory && opts.bowlingCategory !== 'ALL') {
     where.bowlingCategory = opts.bowlingCategory;

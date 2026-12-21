@@ -71,6 +71,11 @@ import {
   cmdCoManagerRemove,
   cmdCoManagerWork,
   cmdHelp,
+  cmdIconBoard,
+  cmdIconList,
+  cmdIconPick,
+  cmdIconRelease,
+  cmdIconToggle,
   cmdLineupAuto,
   cmdLineupLeadership,
   cmdLineupSet,
@@ -171,6 +176,25 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
             interaction.options.getString('team') || undefined
           );
           return;
+        case 'icon': {
+          const sub = interaction.options.getSubcommand();
+          if (sub === 'list') {
+            await cmdIconList(interaction, interaction.options.getString('team') || undefined);
+          } else if (sub === 'pick') {
+            await cmdIconPick(
+              interaction,
+              interaction.options.getString('player') || undefined,
+              interaction.options.getString('team') || undefined
+            );
+          } else if (sub === 'release') {
+            await cmdIconRelease(interaction, interaction.options.getString('team') || undefined);
+          } else if (sub === 'board') {
+            await cmdIconBoard(interaction);
+          } else if (sub === 'toggle') {
+            await cmdIconToggle(interaction, interaction.options.getBoolean('enabled') ?? undefined);
+          }
+          return;
+        }
         case 'release':
           await cmdRelease(
             interaction,

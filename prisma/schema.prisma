@@ -35,7 +35,7 @@ model LeagueSeason {
   name                  String               @default("Season 1")
   auctionType           String               @default("MEGA") // MEGA | MINI
   megaAuctionEnabled    Boolean              @default(true)
-  iconPicksEnabled      Boolean              @default(false)
+  iconPicksEnabled      Boolean              @default(true)
   rtmEnabled            Boolean              @default(true)
   status                String               @default("REGISTRATION") // REGISTRATION | RETENTION | AUCTION | SEASON | COMPLETED
   totalPurseLakhs       Int                  @default(9000) // ₹90 Cr

@@ -146,6 +146,18 @@ export const IPL_FRANCHISES: readonly FranchiseDefinition[] = [
     motto: 'Tuskers On The Charge',
     titlesCount: 0,
   },
+  {
+    code: 'RPS',
+    name: 'Rising Pune Supergiant',
+    shortName: 'Pune',
+    emoji: '🦅',
+    colorHex: '#C026D3',
+    homeVenue: 'MCA Stadium, Pune',
+    venueCapacity: 37406,
+    homePitchType: 'BALANCED',
+    motto: 'Rising To Glory',
+    titlesCount: 0,
+  },
 ] as const;
 
 export const FRANCHISE_MAP = new Map<string, FranchiseDefinition>(
@@ -174,8 +186,15 @@ export function resolveTeamCode(input: string): string | null {
     KERALA: 'KTK',
     KOCHITUSKERS: 'KTK',
     KOCHITUSKERSKERALA: 'KTK',
+    PUNE: 'RPS',
+    SUPERGIANT: 'RPS',
+    SUPERGIANTS: 'RPS',
+    RISINGPUNE: 'RPS',
+    RISINGPUNESUPERGIANT: 'RPS',
+    RISINGPUNESUPERGIANTS: 'RPS',
   };
-  if (aliases[norm]) return aliases[norm];
+  const compact = norm.replace(/[^A-Z0-9]/g, '');
+  if (aliases[norm] || aliases[compact]) return aliases[norm] || aliases[compact];
 
   const found = IPL_FRANCHISES.find(
     (f) => f.name.toUpperCase().includes(norm) || f.shortName.toUpperCase() === norm

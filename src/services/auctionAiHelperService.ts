@@ -9,6 +9,7 @@ import { prisma } from '../database/prisma.js';
 import {
   AUCTION_SET_LABELS,
   DEFAULT_MIN_RESERVE_PER_EMPTY_SLOT_LAKHS,
+  ICON_AUCTION_SET,
   computeMaxSafeSpendLakhs,
   isNoRtmExpansionTeam,
 } from '../config/constants.js';
@@ -353,15 +354,16 @@ export async function getSmartCandidatePoolPlayers(
   const allUnowned = await prisma.cricketPlayer.findMany({
     where: {
       id: { notIn: Array.from(ownedSet) },
+      auctionSet: { not: ICON_AUCTION_SET },
       ...(opts?.maxBasePriceLakhs ? { basePriceLakhs: { lte: opts.maxBasePriceLakhs } } : {}),
     },
     orderBy: [{ overallRating: 'desc' }],
   });
 
-  // Pre-auction: if expansion team KTK asks pre-retention, mark defaultTeamCode null as immediately retainable!
-  const isKtk = isNoRtmExpansionTeam(teamCode);
+  // Pre-auction: expansion teams (KTK / RPS) draft from Unassigned Pools
+  const isExpansion = isNoRtmExpansionTeam(teamCode);
   return {
-    sourceLabel: isKtk ? 'Available Players & KTK Expansion Pools' : 'Available Unowned Players',
+    sourceLabel: isExpansion ? `Available Players & ${teamCode} Expansion Pools` : 'Available Unowned Players',
     items: allUnowned.map((p) => ({ player: p, auctionSet: p.auctionSet, status: 'AVAILABLE' })),
   };
 }
@@ -534,7 +536,7 @@ export async function buildAuctionHelperMessagePayload(
         `• **Purse Left:** **${formatLakhs(analysis.remainingPurseLakhs)}** • **Slots to ${season.minSquadSize}:** **${analysis.slotsLeftToMin}**\n` +
         `• **Base Reserve Locked (${analysis.slotsLeftToMin} × ₹${DEFAULT_MIN_RESERVE_PER_EMPTY_SLOT_LAKHS}L):** **${formatLakhs(analysis.totalReserveLockedLakhs)}**\n` +
         `• **Max Safe Single Bid Right Now:** **${formatLakhs(analysis.maxSingleBidLakhs)}** *(Avg ${formatLakhs(analysis.avgPerMinSlotLakhs)}/slot)*` +
-        (isNoRtmExpansionTeam(team.code) ? '\n• **🐘 Expansion Status (KTK):** 0 RTMs — draft from Unassigned Pools!' : '') +
+        (isNoRtmExpansionTeam(team.code) ? `\n• **${team.emoji} Expansion Status (${team.code}):** 0 RTMs — draft from Unassigned Pools!` : '') +
         activeLotBanner
     )
     .addFields(

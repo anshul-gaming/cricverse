@@ -958,7 +958,8 @@ export async function syncEftpServerStructure(opts: {
           value:
             '• **Max 5 Retentions / RTMs** per franchise: up to **3 Capped Indians**, **1 Foreigner (Overseas)**, and **1 Uncapped Indian** from your previous season squad.\n' +
             '• **Stat-Based Valuation:** Retention cost scales with each player’s 0–100 ratings (**₹18.00 Cr Max**; role players ~₹6 Cr–₹12 Cr, uncapped up to ₹4 Cr).\n' +
-            '• **Unused Slots = 🪪 RTM Cards:** Skip a retention slot to gain a **Right To Match (RTM)** card for the Mega Auction *(Kochi Tuskers Kerala picks from Unassigned Pools with 0 RTMs)*.\n' +
+            '• **Unused Slots = 🪪 RTM Cards:** Skip a retention slot to gain a **Right To Match (RTM)** card for the Mega Auction *(Kochi Tuskers Kerala & Rising Pune Supergiant pick from Unassigned Pools with 0 RTMs)*.\n' +
+            '• **👑 Franchise Icon Picks:** Every franchise drafts **1 career-history Legend** (calibrated **91–92 OVR**) via `/icon pick`.\n' +
             '• **₹90.00 Cr Total Purse**, Squad Size **15–25 players** (₹20 L/slot reserve lock to 15), max **8 Overseas** in full squad.\n' +
             '• **Post-Pool Unsold Re-Auction:** Every team can nominate up to **5 Unsold players** to return after the 18 pools finish.',
         },
@@ -989,10 +990,11 @@ export async function syncEftpServerStructure(opts: {
       .setTitle('📘 HOW TO PLAY — CRICVERSE MANAGER MANUAL')
       .addFields(
         {
-          name: '📝 Phase 1: Claim Franchise & Retain Core',
+          name: '📝 Phase 1: Claim Franchise, Icon Legend & Retain Core',
           value:
             '• `/register <team>` — Apply for your IPL franchise\n' +
-            '• `/retainables [team]` — See your previous-season eligible players, stat-based prices (max ₹18 Cr) & remaining RTM cards\n' +
+            '• `/icon list [team]` • `/icon pick <player>` • `/icon board` — Draft 1 career-history **Icon Legend** (91–92 OVR, ₹0 fee)\n' +
+            '• `/retainables [team]` — See your eligible players, stat-based prices (max ₹18 Cr) & remaining RTM cards\n' +
             '• `/retain <player>` & `/release <player>` — Manage your 3 Capped IND / 1 Foreigner / 1 Uncapped IND picks\n' +
             '• `/retentions` • `/teams` • `/team <code>` — Inspect retentions, official logos, ratings & ₹ purses',
         },

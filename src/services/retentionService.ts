@@ -3,6 +3,7 @@ import {
   DEFAULT_MAX_CAPPED_INDIAN_RETENTIONS,
   DEFAULT_MAX_UNCAPPED_RETENTIONS,
   DEFAULT_MIN_RESERVE_PER_EMPTY_SLOT_LAKHS,
+  ICON_AUCTION_SET,
   MAX_RETENTION_PRICE_LAKHS,
   classifyCoreRetentionBucket,
   computeMaxSafeSpendLakhs,
@@ -45,7 +46,9 @@ export async function getEligiblePreviousSeasonPlayers(
   }
 
   const players = await prisma.cricketPlayer.findMany({
-    where: isNoRtmExpansionTeam(teamCode) ? { defaultTeamCode: null } : { defaultTeamCode: teamCode },
+    where: isNoRtmExpansionTeam(teamCode)
+      ? { defaultTeamCode: null, auctionSet: { not: ICON_AUCTION_SET } }
+      : { defaultTeamCode: teamCode, auctionSet: { not: ICON_AUCTION_SET } },
     orderBy: [{ overallRating: 'desc' }, { name: 'asc' }],
   });
   return {
@@ -136,6 +139,12 @@ export async function retainPlayerForTeam(opts: {
     return {
       success: false,
       message: `❌ Could not find real player matching \`${opts.playerQuery}\`. Try \`/player search\` to inspect exact names.`,
+    };
+  }
+  if (player.auctionSet === ICON_AUCTION_SET) {
+    return {
+      success: false,
+      message: `👑 **${player.name}** is a Franchise Icon Legend! Draft Icon Legends using \`/icon pick player:${player.name}\` instead of \`/retain\`.`,
     };
   }
 

@@ -15,6 +15,7 @@ import {
   DEFAULT_MAX_CAPPED_INDIAN_RETENTIONS,
   DEFAULT_MAX_UNCAPPED_RETENTIONS,
   DEFAULT_MIN_RESERVE_PER_EMPTY_SLOT_LAKHS,
+  ICON_AUCTION_SET,
   MAX_UNSOLD_NOMINATIONS_PER_TEAM,
   classifyCoreRetentionBucket,
   computeMaxSafeSpendLakhs,
@@ -213,7 +214,7 @@ export async function buildAuctionPoolForSeason(seasonId: string, includeUnsold 
   });
   const lotByPlayer = new Map(existingLots.map((l) => [l.playerId, l]));
 
-  const allPlayers = await prisma.cricketPlayer.findMany();
+  const allPlayers = (await prisma.cricketPlayer.findMany()).filter((p) => p.auctionSet !== ICON_AUCTION_SET);
   const playerById = new Map(allPlayers.map((p) => [p.id, p]));
 
   // Backfill previousTeamId, updated IPL auctionSet, & basePriceLakhs on queued lots if needed

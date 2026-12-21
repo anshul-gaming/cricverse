@@ -13,6 +13,11 @@ import {
   cmdCoManagerRemove,
   cmdCoManagerWork,
   cmdHelp,
+  cmdIconBoard,
+  cmdIconList,
+  cmdIconPick,
+  cmdIconRelease,
+  cmdIconToggle,
   cmdLineupAuto,
   cmdLineupLeadership,
   cmdLineupSet,
@@ -190,6 +195,28 @@ export async function onMessageCreate(message: Message): Promise<void> {
       case 'retentionlist':
         await cmdRetentionsList(message);
         return;
+
+      case 'icon':
+      case 'icons': {
+        const sub = args[0]?.toLowerCase();
+        if (!sub || sub === 'list') {
+          await cmdIconList(message, sub === 'list' ? args[1] : undefined);
+        } else if (sub === 'board' || sub === 'status') {
+          await cmdIconBoard(message);
+        } else if (sub === 'release' || sub === 'remove' || sub === 'drop') {
+          await cmdIconRelease(message, args[1] || undefined);
+        } else if (sub === 'toggle' || sub === 'enable' || sub === 'disable') {
+          const val = sub === 'enable' ? true : sub === 'disable' ? false : args[1] ? args[1].toLowerCase() === 'on' || args[1].toLowerCase() === 'true' : undefined;
+          await cmdIconToggle(message, val);
+        } else if (sub === 'pick' || sub === 'claim' || sub === 'draft') {
+          await cmdIconPick(message, args.slice(1).join(' ') || undefined);
+        } else if (FRANCHISE_MAP.has(sub.toUpperCase())) {
+          await cmdIconList(message, sub);
+        } else {
+          await cmdIconPick(message, [sub, ...args.slice(1)].join(' '));
+        }
+        return;
+      }
 
       case 'player':
       case 'scout':

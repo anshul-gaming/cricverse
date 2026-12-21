@@ -198,3 +198,50 @@ export async function logBulkRetentionTrackerEvent(opts: {
 
   await postToTracker(opts.client, opts.guildId, embed);
 }
+
+export async function logIconPickTrackerEvent(opts: {
+  client: Client;
+  guildId: string;
+  player: {
+    name: string;
+    overallRating: number;
+    primaryRole: string;
+    allRounderType: string;
+    bowlingCategory: string;
+    bowlingStyle: string;
+    isOverseas: boolean;
+    country: string;
+  };
+  team: { code: string; name: string; emoji: string; colorHex: string };
+  priceLakhs: number;
+  eraNote: string;
+  remainingPurseLakhs: number;
+}): Promise<void> {
+  const embed = new EmbedBuilder()
+    .setColor(opts.team.colorHex as `#${string}`)
+    .setTitle(`👑 ICON DRAFTED — ${opts.player.name} → ${opts.team.emoji} ${opts.team.code}`)
+    .setDescription(
+      `**Franchise:** ${opts.team.emoji} **${opts.team.name}**\n` +
+        `**Legend:** **${opts.player.name}** (${opts.player.isOverseas ? `✈️ ${opts.player.country}` : '🇮🇳 India'} • ${formatPlayerRoleTag(opts.player)} • **OVR ${opts.player.overallRating}**)\n` +
+        `**Era:** *${opts.eraNote}* • **Fee:** ${opts.priceLakhs === 0 ? '₹0 (Franchise Icon)' : formatLakhs(opts.priceLakhs)}\n` +
+        `**Purse Left:** **${formatLakhs(opts.remainingPurseLakhs)}**`
+    )
+    .setTimestamp();
+
+  await postToTracker(opts.client, opts.guildId, embed);
+}
+
+export async function logIconReleaseTrackerEvent(opts: {
+  client: Client;
+  guildId: string;
+  playerName: string;
+  teamCode: string;
+}): Promise<void> {
+  const embed = new EmbedBuilder()
+    .setColor('#64748B')
+    .setTitle(`👑🔓 ICON RELEASED — ${opts.playerName} (${opts.teamCode})`)
+    .setDescription(`**${opts.teamCode}** released Franchise Icon **${opts.playerName}** before lock.`)
+    .setTimestamp();
+
+  await postToTracker(opts.client, opts.guildId, embed);
+}

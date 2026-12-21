@@ -838,7 +838,7 @@ export async function submitManagerApplication(opts: {
   if (!teamCode) {
     return {
       success: false,
-      message: `❌ Unknown IPL franchise \`${opts.teamInput}\`. Choose from: **MI, CSK, RCB, KKR, SRH, DC, RR, PBKS, LSG, GT, KTK**.`,
+      message: `❌ Unknown IPL franchise \`${opts.teamInput}\`. Choose from: **MI, CSK, RCB, KKR, SRH, DC, RR, PBKS, LSG, GT, KTK, RPS**.`,
     };
   }
 

@@ -10,8 +10,10 @@ export const DEFAULT_MAX_OVERSEAS_SQUAD = 8;
 export const MAX_XI_OVERSEAS = 4;
 export const DEFAULT_MIN_RESERVE_PER_EMPTY_SLOT_LAKHS = 20; // ₹20 L minimum base price per missing slot (10 left = ₹2.00 Cr locked)
 export const MAX_UNSOLD_NOMINATIONS_PER_TEAM = 5;
+export const ICON_AUCTION_SET = 'ICON_LEGEND';
+export const ICON_PICK_FEE_LAKHS = 0; // Equal ₹0 Cr Franchise Icon bonus (keeps ₹90 Cr auction purse fair)
 
-export const EXPANSION_POOL_RETENTION_TEAMS = new Set<string>(['KTK']);
+export const EXPANSION_POOL_RETENTION_TEAMS = new Set<string>(['KTK', 'RPS']);
 
 export function isNoRtmExpansionTeam(teamCode?: string | null): boolean {
   return Boolean(teamCode && EXPANSION_POOL_RETENTION_TEAMS.has(teamCode.trim().toUpperCase()));

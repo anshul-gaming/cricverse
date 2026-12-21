@@ -89,6 +89,42 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
       ),
 
     new SlashCommandBuilder()
+      .setName('icon')
+      .setDescription('Draft 1 calibrated 91–92 OVR Franchise Icon Legend from your team career history')
+      .addSubcommand((sc) =>
+        sc
+          .setName('list')
+          .setDescription('Browse all 12 franchise Icon lists or view granular 0–100 ratings for one team')
+          .addStringOption((o) =>
+            o.setName('team').setDescription('Optional specific franchise').setRequired(false).addChoices(...TEAM_CHOICES)
+          )
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('pick')
+          .setDescription('Draft your franchise Icon Legend (1 per team, 91–92 OVR)')
+          .addStringOption((o) => o.setName('player').setDescription('Icon Legend name (omit to view list)').setRequired(false))
+          .addStringOption((o) =>
+            o.setName('team').setDescription('Admin override: franchise code').setRequired(false).addChoices(...TEAM_CHOICES)
+          )
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('release')
+          .setDescription('Release your drafted Icon Legend before lock so you can switch')
+          .addStringOption((o) =>
+            o.setName('team').setDescription('Admin override: franchise code').setRequired(false).addChoices(...TEAM_CHOICES)
+          )
+      )
+      .addSubcommand((sc) => sc.setName('board').setDescription('View all 12 franchises’ drafted Icon Legends'))
+      .addSubcommand((sc) =>
+        sc
+          .setName('toggle')
+          .setDescription('Admin: enable or pause Franchise Icon Picks')
+          .addBooleanOption((o) => o.setName('enabled').setDescription('True to enable, false to pause').setRequired(false))
+      ),
+
+    new SlashCommandBuilder()
       .setName('player')
       .setDescription('Scout real IPL & international players and their 0-100 ratings')
       .addSubcommand((sc) =>
@@ -521,7 +557,7 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
           .addIntegerOption((o) => o.setName('purse_cr').setDescription('Purse in Crores ₹ (default 90)').setRequired(false))
           .addIntegerOption((o) => o.setName('max_retentions').setDescription('Max retentions + RTMs (default 5)').setRequired(false))
           .addIntegerOption((o) => o.setName('max_overseas').setDescription('Max foreigner/overseas retentions (default 1)').setRequired(false))
-          .addBooleanOption((o) => o.setName('icon_picks').setDescription('Enable Icon Picks? (default false)').setRequired(false))
+          .addBooleanOption((o) => o.setName('icon_picks').setDescription('Enable Icon Picks? (default true)').setRequired(false))
           .addBooleanOption((o) => o.setName('rtm').setDescription('Enable RTM cards? (default true)').setRequired(false))
       )
       .addSubcommand((sc) =>

@@ -76,9 +76,17 @@ import {
   retainPlayerForTeam,
 } from '../services/retentionService.js';
 import {
+  logIconPickTrackerEvent,
+  logIconReleaseTrackerEvent,
   logReleaseTrackerEvent,
   logRetentionTrackerEvent,
 } from '../services/auctionLogService.js';
+import {
+  buildIconBoardEmbed,
+  buildIconListEmbed,
+  pickFranchiseIcon,
+  releaseFranchiseIcon,
+} from '../services/iconService.js';
 import {
   assignTeamLeadershipRole,
   autoConfigurePlayingXi,
@@ -107,11 +115,12 @@ export async function cmdHelp(src: CommandSource): Promise<void> {
     .setDescription('All commands work with **Slash (`/`)** or **Prefix (`-`)**!')
     .addFields(
       {
-        name: '📝 Registration & Retentions',
+        name: '📝 Registration, Retentions & Icon Legends',
         value:
           '• `/register <team> [note]` (`-register mi`)\n' +
           '• `/teams` (`-teams`) — View all IPL franchises, managers & purses\n' +
-          '• `/retainables [team]` (`-retainables mi`, `-eligible`) — See players you can retain & ₹ prices *(KTK picks from Unassigned Pools, 0 RTMs)*\n' +
+          '• `/icon list [team]` / `/icon pick <player>` / `/icon release` / `/icon board` (`-icon ...`) — Draft **1 calibrated 91–92 OVR Legend** from your team career history!\n' +
+          '• `/retainables [team]` (`-retainables mi`, `-eligible`) — See players you can retain & ₹ prices *(KTK & RPS pick from Unassigned Pools, 0 RTMs)*\n' +
           '• `/retain <player> [price]` (`-retain Rohit Sharma`) — Retain an eligible player\n' +
           '• `/release <player>` (`-release ...`) — Undo retention before lock\n' +
           '• `/retentions` (`-retentions`) — All-team Mega Retention Board',
@@ -2369,4 +2378,95 @@ export async function cmdCoManagerLeave(src: CommandSource): Promise<void> {
     selfResign: true,
   });
   await replySource(src, { content: res.message, ephemeral: !res.success });
+}
+
+export async function cmdIconList(src: CommandSource, teamInput?: string): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const { season } = await getOrCreateActiveSeason(guildId);
+  const embed = await buildIconListEmbed(season.id, teamInput);
+  await replySource(src, { embeds: [embed] });
+}
+
+export async function cmdIconPick(
+  src: CommandSource,
+  playerQuery?: string,
+  teamOverride?: string
+): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  if (!playerQuery?.trim()) {
+    await cmdIconList(src, teamOverride);
+    return;
+  }
+  const user = getSourceUser(src);
+  const { config, season } = await getOrCreateActiveSeason(guildId);
+  const res = await pickFranchiseIcon({
+    seasonId: season.id,
+    actorUserId: user.id,
+    isAdmin: isStaffOrAdmin(src, config.staffRoleId),
+    memberRoleIds: getSourceRoleIds(src),
+    playerQuery: playerQuery.trim(),
+    teamOverride,
+  });
+  await replySource(src, { content: res.message, ephemeral: !res.success });
+  if (res.success && res.trackerPayload) {
+    await logIconPickTrackerEvent({
+      client: src.client,
+      guildId,
+      ...res.trackerPayload,
+    });
+  }
+}
+
+export async function cmdIconRelease(src: CommandSource, teamOverride?: string): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const user = getSourceUser(src);
+  const { config, season } = await getOrCreateActiveSeason(guildId);
+  const res = await releaseFranchiseIcon({
+    seasonId: season.id,
+    actorUserId: user.id,
+    isAdmin: isStaffOrAdmin(src, config.staffRoleId),
+    memberRoleIds: getSourceRoleIds(src),
+    teamOverride,
+  });
+  await replySource(src, { content: res.message, ephemeral: !res.success });
+  if (res.success && res.teamCode && res.playerName) {
+    await logIconReleaseTrackerEvent({
+      client: src.client,
+      guildId,
+      playerName: res.playerName,
+      teamCode: res.teamCode,
+    });
+  }
+}
+
+export async function cmdIconBoard(src: CommandSource): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const { season } = await getOrCreateActiveSeason(guildId);
+  const embed = await buildIconBoardEmbed(season.id);
+  await replySource(src, { embeds: [embed] });
+}
+
+export async function cmdIconToggle(src: CommandSource, enabled?: boolean): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const { config, season } = await getOrCreateActiveSeason(guildId);
+  if (!isStaffOrAdmin(src, config.staffRoleId)) {
+    await replySource(src, { content: '❌ Only Admins / Commissioners can enable or pause Icon Picks.', ephemeral: true });
+    return;
+  }
+  const nextVal = enabled ?? !season.iconPicksEnabled;
+  await prisma.leagueSeason.update({
+    where: { id: season.id },
+    data: { iconPicksEnabled: nextVal },
+  });
+  await replySource(
+    src,
+    nextVal
+      ? '👑 **Franchise Icon Picks Enabled!** Every team can now draft 1 Icon Legend (91–92 OVR) using `/icon pick`.'
+      : '🔒 **Franchise Icon Picks Paused!** Existing Icon picks are preserved.'
+  );
 }

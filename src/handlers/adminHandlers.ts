@@ -65,7 +65,7 @@ export async function cmdAdminMegaAuction(
     totalPurseLakhs: opts.purseCr ? opts.purseCr * 100 : state.season.totalPurseLakhs,
     maxRetentions: opts.maxRetentions ?? state.season.maxRetentions,
     maxOverseasRetentions: opts.maxOverseas ?? state.season.maxOverseasRetentions,
-    iconPicksEnabled: opts.iconPicks ?? false,
+    iconPicksEnabled: opts.iconPicks ?? state.season.iconPicksEnabled,
     rtmEnabled: opts.rtm ?? true,
   });
 
