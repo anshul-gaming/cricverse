@@ -371,7 +371,7 @@ export const FRANCHISE_ICON_DEFINITIONS: FranchiseIconDefinition[] = [
     fieldingOvr: 82, keepingOvr: 20, temperament: 90, fitness: 85,
   }),
 
-  // ================= RPS (Strictly Non-CSK / Non-RR Exclusives!) =================
+  // ================= RPS =================
   makeIcon(
     'RPS',
     '2016 RPS Marquee • Match-Winning 100s Powerhouse',
@@ -386,28 +386,27 @@ export const FRANCHISE_ICON_DEFINITIONS: FranchiseIconDefinition[] = [
   ),
   makeIcon(
     'RPS',
-    '2017 RPS Finalist Hero • 324 Runs & Clutch Finishes',
+    '2016 RPS All-Rounder • New-Ball Swing & Lower-Order Power',
     {
-      name: 'Manoj Tiwary', country: 'India', age: 37, primaryRole: 'BATTER',
-      battingHand: 'RHB', battingOrderHint: 'MIDDLE_ORDER', bowlingCategory: 'SPIN', bowlingStyle: 'LEG_SPIN',
-      batVsPace: 91, batVsSpin: 92, batPower: 87, batTiming: 93,
-      paceSpeed: 18, paceSwing: 16, paceDeath: 15, spinTurn: 48, spinControl: 48,
-      fieldingOvr: 88, keepingOvr: 20, temperament: 93, fitness: 85,
-    },
-    'Zero CSK/RR appearances'
+      name: 'Irfan Pathan', country: 'India', age: 35, primaryRole: 'ALL_ROUNDER',
+      allRounderType: 'PACE_ALL_ROUNDER', battingHand: 'LHB', battingOrderHint: 'LOWER_ORDER',
+      bowlingCategory: 'FAST', bowlingStyle: 'LEFT_ARM_FAST',
+      batVsPace: 85, batVsSpin: 86, batPower: 86, batTiming: 86,
+      paceSpeed: 88, paceSwing: 97, paceDeath: 91, spinTurn: 20, spinControl: 22,
+      fieldingOvr: 87, keepingOvr: 20, temperament: 93, fitness: 85,
+    }
   ),
   makeIcon(
     'RPS',
-    '2017 RPS All-Rounder Hero • Death Bowling & Big Hits',
+    '2016 RPS Power-Hitting Pace All-Rounder • Clutch Sixes & Seam',
     {
-      name: 'Dan Christian', country: 'Australia', age: 38, primaryRole: 'ALL_ROUNDER',
-      allRounderType: 'PACE_ALL_ROUNDER', battingHand: 'RHB', battingOrderHint: 'FINISHER',
+      name: 'Albie Morkel', country: 'South Africa', age: 36, primaryRole: 'ALL_ROUNDER',
+      allRounderType: 'PACE_ALL_ROUNDER', battingHand: 'LHB', battingOrderHint: 'FINISHER',
       bowlingCategory: 'FAST', bowlingStyle: 'RIGHT_ARM_MEDIUM',
-      batVsPace: 89, batVsSpin: 87, batPower: 93, batTiming: 86,
-      paceSpeed: 88, paceSwing: 89, paceDeath: 95, spinTurn: 20, spinControl: 22,
-      fieldingOvr: 89, keepingOvr: 20, temperament: 92, fitness: 86,
-    },
-    'Zero CSK/RR appearances'
+      batVsPace: 92, batVsSpin: 89, batPower: 97, batTiming: 88,
+      paceSpeed: 89, paceSwing: 88, paceDeath: 89, spinTurn: 20, spinControl: 22,
+      fieldingOvr: 88, keepingOvr: 20, temperament: 92, fitness: 85,
+    }
   ),
   makeIcon(
     'RPS',

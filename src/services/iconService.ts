@@ -308,7 +308,7 @@ export async function buildIconListEmbed(seasonId: string, teamCodeInput?: strin
     .setTitle(`👑 CricVerse Franchise Icon Lists (${IPL_FRANCHISES.length} Franchises • 91–92 OVR)`)
     .setDescription(
       `**Status:** ${statusTag}\n` +
-        `Every franchise can draft **1 Legend** from its career history (*zero active-pool duplicates, RPS lists strictly zero CSK/RR players*).\n` +
+        `Every franchise can draft **1 Legend** from its career history (*all 48 Icons excluded from regular auction pools*).\n` +
         `Run \`/icon list team:<code>\` for detailed 0–100 ratings or \`/icon pick player:<name>\` to lock yours in!`
     );
 

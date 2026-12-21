@@ -84,6 +84,15 @@ export async function ensurePlayerCatalogSeeded(): Promise<number> {
     }
   }
 
+  const validIconSlugs = ALL_REAL_PLAYERS.filter((p) => p.auctionSet === ICON_AUCTION_SET).map((p) => p.slug);
+  await prisma.cricketPlayer.deleteMany({
+    where: {
+      auctionSet: ICON_AUCTION_SET,
+      slug: { notIn: validIconSlugs },
+      rosterEntries: { none: {} },
+    },
+  });
+
   seededOnce = true;
   return await prisma.cricketPlayer.count();
 }
