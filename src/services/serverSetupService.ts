@@ -15,7 +15,7 @@ import {
 import { prisma } from '../database/prisma.js';
 import { IPL_FRANCHISES } from '../config/teams.js';
 import { getOrCreateActiveSeason } from './seasonService.js';
-import { syncAllSeasonBidders } from './registrationService.js';
+import { findServerOnboardingRoles, syncAllSeasonBidders } from './registrationService.js';
 
 const LEGACY_ROLE_NAMES = new Set(
   [
@@ -473,8 +473,7 @@ export async function syncEftpServerStructure(opts: {
   }
 
   // Permission helper builders (preserve Unverified onboarding gate on every setup sync!)
-  await guild.roles.fetch().catch(() => null);
-  const unverifiedRole = guild.roles.cache.find((r) => r.name.toLowerCase() === 'unverified') || null;
+  const { unverifiedRole } = await findServerOnboardingRoles(guild);
   const enforceUnverifiedDeny = async (targetCh: { permissionOverwrites: any }) => {
     if (!unverifiedRole) return;
     await targetCh.permissionOverwrites
@@ -928,9 +927,9 @@ export async function syncEftpServerStructure(opts: {
       .setTitle('🏟️ WELCOME TO CRICVERSE')
       .setDescription(
         `You don't just watch the IPL here — **YOU RUN IT!** 💪\n\n` +
-          `10 Managers take full control of India's biggest franchises from Mega Retention & Live Crores Auction all the way to ball-by-ball tactical matchdays.\n\n` +
+          `${IPL_FRANCHISES.length} Managers take full control of India's biggest franchises from Mega Retention & Live Crores Auction all the way to ball-by-ball tactical matchdays.\n\n` +
           `**🔒 How to Unlock the Server & Get Started:**\n` +
-          `1️⃣ Head to <#${rules.id}>, read the server rules, and click **✅ Read** to unlock all channels!\n` +
+          `1️⃣ Head to <#${rules.id}>, read the server rules, and click **✅ Read & Unlock Server** to unlock all channels!\n` +
           `2️⃣ Read commands & secret war room mechanics in <#${howToPlay.id}>\n` +
           `3️⃣ Claim an open franchise in <#${registration.id}> (` + '`/register`' + `)\n` +
           `4️⃣ Watch <#${auction.id}> & <#${matchArena.id}> (${pingRole ? `<@&${pingRole.id}>` : '**Matchday Pings**'})`
@@ -940,12 +939,18 @@ export async function syncEftpServerStructure(opts: {
 
     const rulesEmbed = new EmbedBuilder()
       .setColor('#22C55E')
-      .setTitle('📜 CRICVERSE IPL LEAGUE & WAR ROOM RULES')
+      .setTitle('📜 CRICVERSE SERVER & IPL LEAGUE RULES')
       .addFields(
+        {
+          name: '0. Community Conduct & Fair Play',
+          value:
+            '• Follow **Discord ToS & Community Guidelines**, keep chats respectful, and avoid spam, NSFW, or harassment.\n' +
+            '• No multi-accounting, alternate-account bidding, or colluding/tanking auction prices.',
+        },
         {
           name: '1. Franchise Ownership & Privacy',
           value:
-            '• **11 Teams = 11 Managers.** Once assigned, you receive your Franchise Role and access to your private `#war-room`.\n' +
+            `• **${IPL_FRANCHISES.length} Teams = ${IPL_FRANCHISES.length} Managers.** Once assigned, you receive your Franchise Role and access to your private \`#war-room\`.\n` +
             '• **Lineups & Tactics are Confidential:** Rival teams cannot see your `#war-room`, Playing XI, or `/tactics` before match kickoff.',
         },
         {
@@ -954,7 +959,8 @@ export async function syncEftpServerStructure(opts: {
             '• **Max 5 Retentions / RTMs** per franchise: up to **3 Capped Indians**, **1 Foreigner (Overseas)**, and **1 Uncapped Indian** from your previous season squad.\n' +
             '• **Stat-Based Valuation:** Retention cost scales with each player’s 0–100 ratings (**₹18.00 Cr Max**; role players ~₹6 Cr–₹12 Cr, uncapped up to ₹4 Cr).\n' +
             '• **Unused Slots = 🪪 RTM Cards:** Skip a retention slot to gain a **Right To Match (RTM)** card for the Mega Auction *(Kochi Tuskers Kerala picks from Unassigned Pools with 0 RTMs)*.\n' +
-            '• **₹90.00 Cr Total Purse**, Squad Size **15–25 players**, max **8 Overseas** in full squad.',
+            '• **₹90.00 Cr Total Purse**, Squad Size **15–25 players** (₹20 L/slot reserve lock to 15), max **8 Overseas** in full squad.\n' +
+            '• **Post-Pool Unsold Re-Auction:** Every team can nominate up to **5 Unsold players** to return after the 18 pools finish.',
         },
         {
           name: '3. Matchday Playing XI Regulations',
@@ -965,11 +971,18 @@ export async function syncEftpServerStructure(opts: {
         {
           name: '4. Conduct & Activity',
           value:
-            '• Stay active for Mega Auctions and matchday lineups. Inactive managers may get an Assistant Coach or be replaced by Commissioners.',
+            '• Stay active for Mega Auctions and matchday lineups. Inactive managers may get a Co-Manager or be replaced by Commissioners.',
         }
       )
-      .setFooter({ text: 'Click ✅ Read below on the LeagueMaster Server Rules panel to verify & unlock the server! • CricVerse' });
-    await postOrEditBoardInPlace(rules, botId, { embeds: [rulesEmbed] });
+      .setFooter({ text: 'Click ✅ Read & Unlock Server below to verify your account & unlock all channels! • CricVerse' });
+    const rulesVerifyRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder()
+        .setCustomId('rules:accept')
+        .setLabel('Read & Unlock Server')
+        .setEmoji('✅')
+        .setStyle(ButtonStyle.Success)
+    );
+    await postOrEditBoardInPlace(rules, botId, { embeds: [rulesEmbed], components: [rulesVerifyRow] });
 
     const guideEmbed = new EmbedBuilder()
       .setColor('#38BDF8')
@@ -988,7 +1001,9 @@ export async function syncEftpServerStructure(opts: {
           value:
             '• `/player view <name>` & `/player search` — Check 0–100 ratings (`BAT`, `PACE`, `SPIN`, `FLD`, `WK`, `TMP`)\n' +
             '• `/pools [pool]` — Browse all 18 IPL Auction Pools (`M1`, `M2`, `BA1`, `FA1`, etc.)\n' +
-            '• **Number-Only Live Bidding in <#' + auction.id + '>:** ONLY the active `@🔨 Auction Bidder` (1 per team — delegate via `/auction bidder assistant`) can type bid numbers (`2` = ₹2 Cr, `4.5` = ₹4.50 Cr, `50` / `50l` = ₹50 L)!\n' +
+            '• `/auction helper [player]` — Smart AI Scout for squad gaps, ₹20L/slot reserve lock & live bid caps\n' +
+            '• `/auction nominate` — Pick up to **5 Unsold players** per team for post-pool Re-Auction\n' +
+            '• **Number-Only Live Bidding in <#' + auction.id + '>:** ONLY the active `@🔨 Auction Bidder` (1 per team — delegate via `/auction bidder assistant`) can type bid numbers (`2` = ₹2 Cr, `4.5` = ₹4.50 Cr, `20l` = ₹20 L)!\n' +
             '• Live **Sold / RTM / Unsold / Retained** tracker posts in <#' + auctionTracker.id + '>',
         },
         {

@@ -22,6 +22,7 @@ import {
   CO_MANAGER_PRESETS,
   approveApplication,
   assignOrUpdateTeamCoManager,
+  findServerOnboardingRoles,
   hasTeamDuty,
   isMemberAdvisor,
   rejectApplication,
@@ -468,6 +469,48 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
     if (interaction.isButton()) {
       const parts = interaction.customId.split(':');
       const scope = parts[0];
+
+      if (scope === 'rules' && parts[1] === 'accept') {
+        if (!interaction.guild) return;
+        await interaction.deferReply({ ephemeral: true });
+        try {
+          const [{ unverifiedRole, memberRole }, member] = await Promise.all([
+            findServerOnboardingRoles(interaction.guild),
+            interaction.guild.members.fetch(interaction.user.id).catch(() => null),
+          ]);
+          if (!member) {
+            await interaction.editReply('❌ Could not load your server profile. Please try again.');
+            return;
+          }
+
+          const hadUnverified = Boolean(unverifiedRole && member.roles.cache.has(unverifiedRole.id));
+          const addedMember = Boolean(memberRole && !member.roles.cache.has(memberRole.id));
+
+          if (hadUnverified && unverifiedRole) {
+            await member.roles.remove(unverifiedRole, 'Accepted CricVerse rules & unlocked server');
+          }
+          if (addedMember && memberRole) {
+            await member.roles.add(memberRole, 'Accepted CricVerse rules & unlocked server').catch(() => {});
+          }
+
+          const { config } = await getOrCreateActiveSeason(interaction.guild.id, interaction.guild.name);
+          if (!hadUnverified && !addedMember) {
+            await interaction.editReply(
+              `✅ You are already verified!${config.registrationChannelId ? ` Head to <#${config.registrationChannelId}> to claim or manage a team.` : ''}`
+            );
+            return;
+          }
+
+          await interaction.editReply(
+            `✅ **Rules Accepted — Server Unlocked!**\n` +
+              `Welcome to **CricVerse**! Check <#${config.registrationChannelId || interaction.channelId}> to apply for a franchise or explore the community chats.`
+          );
+        } catch (err) {
+          logger.error({ err, userId: interaction.user.id }, 'Failed rules verification');
+          await interaction.editReply('❌ Could not verify your roles due to a permission issue. Please ping Staff.');
+        }
+        return;
+      }
 
       if (scope === 'reg') {
         if (!interaction.guildId) return;

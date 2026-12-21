@@ -41,6 +41,7 @@ async function bootstrap() {
     { ensurePlayerCatalogSeeded },
     { resumeAuctionLoopsOnBoot },
     { startKeepAliveWorker },
+    { findServerOnboardingRoles },
   ] = await Promise.all([
     import('./utils/logger.js'),
     import('./database/prisma.js'),
@@ -51,6 +52,7 @@ async function bootstrap() {
     import('./services/playerService.js'),
     import('./services/auctionService.js'),
     import('./services/keepAliveService.js'),
+    import('./services/registrationService.js'),
   ]);
 
   logger.info({ port }, 'Initializing CricVerse — IPL Team Manager & Simulator Engine...');
@@ -92,6 +94,18 @@ async function bootstrap() {
 
   client.on('guildCreate', async (guild) => {
     await syncSlashCommandsForGuild(client, guild.id).catch(() => {});
+  });
+
+  client.on('guildMemberAdd', async (member) => {
+    if (member.user.bot) return;
+    try {
+      const { unverifiedRole, memberRole } = await findServerOnboardingRoles(member.guild);
+      if (unverifiedRole && (!memberRole || !member.roles.cache.has(memberRole.id))) {
+        await member.roles.add(unverifiedRole, 'CricVerse onboarding: await rules verification').catch(() => {});
+      }
+    } catch {
+      // ignore onboarding fallback error
+    }
   });
 
   client.on('messageCreate', async (message) => {

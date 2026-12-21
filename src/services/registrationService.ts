@@ -1493,3 +1493,21 @@ export async function assignAssistantCoach(opts: {
     preset: 'FULL',
   });
 }
+
+/**
+ * Resolves the server's onboarding verification roles (`Unverified` gate and `✅ Member` unlocked role).
+ */
+export async function findServerOnboardingRoles(guild: Guild): Promise<{
+  unverifiedRole: import('discord.js').Role | null;
+  memberRole: import('discord.js').Role | null;
+}> {
+  await guild.roles.fetch().catch(() => null);
+  const unverifiedRole =
+    guild.roles.cache.find((r) => r.name.trim().toLowerCase() === 'unverified') || null;
+  const memberRole =
+    guild.roles.cache.find((r) => {
+      const n = r.name.trim().toLowerCase();
+      return n === '✅ member' || n === 'member';
+    }) || null;
+  return { unverifiedRole, memberRole };
+}
