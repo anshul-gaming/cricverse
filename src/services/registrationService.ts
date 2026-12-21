@@ -238,7 +238,8 @@ export function getEffectiveBidderId(team: {
  */
 export async function resolveAuthorizedAuctionBidder(
   seasonId: string,
-  userId: string
+  userId: string,
+  guild?: Guild | null
 ): Promise<{
   authorized: boolean;
   team?: FranchiseTeam;
@@ -259,6 +260,14 @@ export async function resolveAuthorizedAuctionBidder(
       authorized: false,
       error: '❌ Only designated **Franchise Bidders** (`@🔨 Auction Bidder`) can bid in the auction!',
     };
+  }
+
+  if (guild && (await isUserAdvisorInGuild(guild, associated.guildId, userId))) {
+    return {
+      authorized: false,
+      relatedTeam: associated,
+      error: '❌ Users with the **🎓 Advisor** role cannot bid or hold a team!',
+    } as any;
   }
 
   const activeBidderId = getEffectiveBidderId(associated);
@@ -304,6 +313,188 @@ export async function ensureAuctionBidderRole(guild: Guild, guildId: string): Pr
   return role?.id || null;
 }
 
+export async function ensureAdvisorRole(guild: Guild, guildId: string): Promise<string | null> {
+  const cfg = await prisma.guildConfig.findUnique({ where: { guildId } });
+  await guild.roles.fetch().catch(() => null);
+  let role = cfg?.advisorRoleId ? guild.roles.cache.get(cfg.advisorRoleId) : undefined;
+  if (!role) {
+    role = guild.roles.cache.find((r) => {
+      const low = r.name.toLowerCase();
+      return low === '🎓 advisor' || low === 'advisor' || low.includes('advisor');
+    });
+  }
+  if (!role) {
+    role =
+      (await guild.roles
+        .create({
+          name: '🎓 Advisor',
+          color: '#14B8A6',
+          hoist: true,
+          mentionable: true,
+          reason: 'CricVerse League Advisor Role (War Room visibility to help managers, cannot claim teams)',
+        })
+        .catch(() => null)) ?? undefined;
+  }
+  if (role && cfg?.advisorRoleId !== role.id) {
+    await prisma.guildConfig
+      .update({
+        where: { guildId },
+        data: { advisorRoleId: role.id },
+      })
+      .catch(() => {});
+  }
+  return role?.id || null;
+}
+
+export function isMemberAdvisor(
+  member: GuildMember | { roles?: any } | null | undefined,
+  advisorRoleId?: string | null
+): boolean {
+  if (!member || !('roles' in member) || !member.roles) return false;
+  const cache = 'cache' in member.roles ? member.roles.cache : null;
+  if (cache) {
+    if (advisorRoleId && cache.has(advisorRoleId)) return true;
+    for (const r of cache.values()) {
+      if (typeof r?.name === 'string' && r.name.toLowerCase().includes('advisor')) return true;
+    }
+    return false;
+  }
+  if (Array.isArray(member.roles) && advisorRoleId) {
+    return member.roles.includes(advisorRoleId);
+  }
+  return false;
+}
+
+export async function isUserAdvisorInGuild(
+  guild: Guild | null | undefined,
+  guildId: string,
+  userId: string
+): Promise<boolean> {
+  if (!guild) return false;
+  const cfg = await prisma.guildConfig.findUnique({
+    where: { guildId },
+    select: { advisorRoleId: true },
+  }).catch(() => null);
+  const member = await guild.members.fetch(userId).catch(() => null);
+  return isMemberAdvisor(member, cfg?.advisorRoleId);
+}
+
+export async function syncAdvisorChannelPermissions(
+  guild: Guild,
+  guildId: string,
+  seasonId?: string
+): Promise<{ advisorRoleId: string | null; updatedChannels: number }> {
+  const advisorRoleId = await ensureAdvisorRole(guild, guildId);
+  if (!advisorRoleId) return { advisorRoleId: null, updatedChannels: 0 };
+
+  const cfg = await prisma.guildConfig.findUnique({ where: { guildId } });
+  const teams = seasonId
+    ? await prisma.franchiseTeam.findMany({ where: { seasonId } })
+    : [];
+  const teamOfficeIds = new Set(teams.map((t) => t.officeChannelId).filter((id): id is string => Boolean(id)));
+
+  await guild.channels.fetch().catch(() => null);
+  let updatedChannels = 0;
+
+  for (const ch of guild.channels.cache.values()) {
+    if (ch.type !== ChannelType.GuildText || !('permissionOverwrites' in ch)) continue;
+    const norm = ch.name.toLowerCase().replace(/[^a-z0-9-]+/g, '');
+    const isWarRoom = teamOfficeIds.has(ch.id) || norm.endsWith('war-room');
+    const isCoachesLounge = norm.includes('coaches-lounge');
+    const isAuctionHall = (cfg?.auctionChannelId && ch.id === cfg.auctionChannelId) || norm.includes('auction-hall');
+
+    if (isWarRoom || isCoachesLounge) {
+      await ch.permissionOverwrites
+        .edit(advisorRoleId, {
+          ViewChannel: true,
+          SendMessages: true,
+          ReadMessageHistory: true,
+          EmbedLinks: true,
+          AttachFiles: true,
+          UseApplicationCommands: true,
+        })
+        .then(() => {
+          updatedChannels++;
+        })
+        .catch(() => {});
+    } else if (isAuctionHall) {
+      await ch.permissionOverwrites
+        .edit(advisorRoleId, {
+          ViewChannel: true,
+          ReadMessageHistory: true,
+        })
+        .then(() => {
+          updatedChannels++;
+        })
+        .catch(() => {});
+    }
+  }
+
+  return { advisorRoleId, updatedChannels };
+}
+
+export async function toggleGuildAdvisorRole(opts: {
+  guild: Guild;
+  guildId: string;
+  seasonId: string;
+  targetUserId: string;
+  targetIsBot?: boolean;
+  mode?: 'toggle' | 'add' | 'remove';
+}): Promise<{ success: boolean; message: string }> {
+  if (opts.targetIsBot) {
+    return { success: false, message: '❌ Bots cannot be assigned the **🎓 Advisor** role.' };
+  }
+
+  const advisorRoleId = await ensureAdvisorRole(opts.guild, opts.guildId);
+  if (!advisorRoleId) {
+    return { success: false, message: '❌ Failed to create/find the **🎓 Advisor** role (check Manage Roles permission).' };
+  }
+
+  const member = await opts.guild.members.fetch(opts.targetUserId).catch(() => null);
+  if (!member) {
+    return { success: false, message: `❌ Could not find user <@${opts.targetUserId}> in this server.` };
+  }
+
+  const currentlyAdvisor = isMemberAdvisor(member, advisorRoleId);
+  const mode = opts.mode || 'toggle';
+  const shouldRemove = mode === 'remove' || (mode === 'toggle' && currentlyAdvisor);
+
+  if (shouldRemove) {
+    if (!currentlyAdvisor) {
+      return { success: false, message: `ℹ️ <@${opts.targetUserId}> does not have the **🎓 Advisor** role.` };
+    }
+    for (const r of member.roles.cache.values()) {
+      if (r.id === advisorRoleId || r.name.toLowerCase().includes('advisor')) {
+        await member.roles.remove(r.id).catch(() => {});
+      }
+    }
+    return {
+      success: true,
+      message: `✅ Removed **🎓 Advisor** from <@${opts.targetUserId}>. They may now apply for or join a franchise.`,
+    };
+  }
+
+  const existingTeam = await resolveUserTeam(opts.seasonId, opts.targetUserId);
+  if (existingTeam) {
+    return {
+      success: false,
+      message:
+        `❌ <@${opts.targetUserId}> currently holds a team role on ${existingTeam.emoji} **${existingTeam.name}**!\n` +
+        `Remove them first (\`/admin sack ${existingTeam.code}\` or \`/comanager remove\`) because **🎓 Advisors** can see all War Rooms and cannot hold a team.`,
+    };
+  }
+
+  await member.roles.add(advisorRoleId);
+  const syncRes = await syncAdvisorChannelPermissions(opts.guild, opts.guildId, opts.seasonId);
+  return {
+    success: true,
+    message:
+      `🎓 <@${opts.targetUserId}> is now a league **<@&${advisorRoleId}>**!\n` +
+      `• **Permissions Synced:** Can view & advise in **${syncRes.updatedChannels} rooms** (all War Rooms, Coaches Lounge & Auction Hall)\n` +
+      `• **Team Restriction:** Blocked from taking, managing, or bidding for any franchise.`,
+  };
+}
+
 export async function syncMemberBidderRole(
   guild: Guild | null,
   guildId: string,
@@ -335,6 +526,7 @@ export async function applyAuctionRoomPermissions(
   }
 
   const bidderRoleId = await ensureAuctionBidderRole(guild, guildId);
+  const advisorRoleId = await ensureAdvisorRole(guild, guildId);
   const botId = guild.members.me?.id;
   await guild.roles.fetch().catch(() => null);
   const unverifiedRole = guild.roles.cache.find((r) => r.name.toLowerCase() === 'unverified') || null;
@@ -392,6 +584,14 @@ export async function applyAuctionRoomPermissions(
                 PermissionFlagsBits.SendMessages,
                 PermissionFlagsBits.ReadMessageHistory,
               ],
+            },
+          ]
+        : []),
+      ...(advisorRoleId
+        ? [
+            {
+              id: advisorRoleId,
+              allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory],
             },
           ]
         : []),
@@ -647,6 +847,14 @@ export async function submitManagerApplication(opts: {
     return { success: false, message: '🔒 Manager registrations are currently closed.' };
   }
 
+  if (await isUserAdvisorInGuild(opts.guild, opts.guildId, opts.userId)) {
+    return {
+      success: false,
+      message:
+        '🎓 You hold the **Advisor** role and can see every team’s private War Room to help managers — Advisors cannot apply for or take a team!',
+    };
+  }
+
   const alreadyManages = teams.find((t) => t.managerId === opts.userId);
   if (alreadyManages) {
     return {
@@ -763,6 +971,13 @@ export async function approveApplication(
     };
   }
 
+  if (await isUserAdvisorInGuild(guild, app.guildId, app.userId)) {
+    return {
+      success: false,
+      message: `❌ <@${app.userId}> holds the **🎓 Advisor** role (full War Room access) and cannot take a franchise! Remove their Advisor role first.`,
+    };
+  }
+
   const team = await prisma.franchiseTeam.findUnique({
     where: { seasonId_code: { seasonId: app.seasonId, code: app.teamCode } },
   });
@@ -826,6 +1041,13 @@ export async function assignTeamManager(opts: {
     where: { seasonId_code: { seasonId: opts.seasonId, code } },
   });
   if (!team) return { success: false, message: '❌ Team not found.' };
+
+  if (await isUserAdvisorInGuild(opts.guild, opts.guildId, opts.userId)) {
+    return {
+      success: false,
+      message: `❌ <@${opts.userId}> holds the **🎓 Advisor** role (full War Room access) and cannot take a team! Remove their Advisor role first via \`/admin advisor\`.`,
+    };
+  }
 
   const previousTeam = await prisma.franchiseTeam.findFirst({
     where: { seasonId: opts.seasonId, managerId: opts.userId },
@@ -979,6 +1201,13 @@ export async function assignOrUpdateTeamCoManager(opts: {
     return {
       success: false,
       message: `❌ <@${opts.targetUserId}> is already the **Head Manager** of ${team.emoji} **${team.name}**! Pick a teammate or friend to share duties with.`,
+    };
+  }
+
+  if (await isUserAdvisorInGuild(opts.guild, opts.guildId, opts.targetUserId)) {
+    return {
+      success: false,
+      message: `❌ <@${opts.targetUserId}> holds the **🎓 Advisor** role and can see all War Rooms, so they cannot take or co-manage a team! Remove their Advisor role first.`,
     };
   }
 

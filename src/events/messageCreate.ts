@@ -60,6 +60,7 @@ import {
   cmdStandings,
 } from '../handlers/auctionAndMatchHandlers.js';
 import {
+  cmdAdminAdvisor,
   cmdAdminAssign,
   cmdAdminAssistant,
   cmdAdminAutoFillSquads,
@@ -515,6 +516,19 @@ export async function onMessageCreate(message: Message): Promise<void> {
             return;
           }
           await cmdAdminAssistant(message, team, targetId);
+        } else if (sub === 'advisor') {
+          const targetUser = message.mentions.users.first();
+          const targetId = targetUser?.id || args[0]?.replace(/[<@!>]/g, '');
+          const modeArg = args.find((a) => ['add', 'remove', 'toggle'].includes(a.toLowerCase()))?.toLowerCase() as
+            | 'add'
+            | 'remove'
+            | 'toggle'
+            | undefined;
+          if (!targetId) {
+            await message.reply('Usage: `-admin advisor @user [add|remove|toggle]`');
+            return;
+          }
+          await cmdAdminAdvisor(message, targetId, targetUser?.bot ?? false, modeArg || 'toggle');
         } else if (sub === 'purse') {
           if (!args[0] || !args[1]) {
             await message.reply('Usage: `-admin purse <team> <+5cr|-2cr>`');

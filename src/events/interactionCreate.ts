@@ -22,6 +22,7 @@ import {
   approveApplication,
   assignOrUpdateTeamCoManager,
   hasTeamDuty,
+  isMemberAdvisor,
   rejectApplication,
   removeTeamCoManager,
   submitManagerApplication,
@@ -109,6 +110,7 @@ import {
   cmdStandings,
 } from '../handlers/auctionAndMatchHandlers.js';
 import {
+  cmdAdminAdvisor,
   cmdAdminAssign,
   cmdAdminAssistant,
   cmdAdminAutoFillSquads,
@@ -396,6 +398,14 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
               interaction.options.getString('team', true),
               interaction.options.getUser('user')?.id ?? null
             );
+          } else if (sub === 'advisor') {
+            const target = interaction.options.getUser('user', true);
+            await cmdAdminAdvisor(
+              interaction,
+              target.id,
+              target.bot,
+              (interaction.options.getString('mode') as 'toggle' | 'add' | 'remove' | null) || 'toggle'
+            );
           } else if (sub === 'purse') {
             await cmdAdminPurse(
               interaction,
@@ -439,6 +449,13 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         const { config, teams } = await getOrCreateActiveSeason(interaction.guildId);
 
         if (parts[1] === 'open_select') {
+          if (isMemberAdvisor(interaction.member as any, config.advisorRoleId)) {
+            await interaction.reply({
+              content: '🎓 Users with the **Advisor** role can see every franchise War Room to help managers and cannot apply for a team!',
+              ephemeral: true,
+            });
+            return;
+          }
           const openTeams = teams.filter((t) => !t.managerId);
           if (openTeams.length === 0) {
             await interaction.reply({ content: '❌ All 10 IPL teams already have managers!', ephemeral: true });

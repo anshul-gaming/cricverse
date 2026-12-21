@@ -523,6 +523,23 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
       )
       .addSubcommand((sc) =>
         sc
+          .setName('advisor')
+          .setDescription('Grant or remove @Advisor (can view all War Rooms to help managers, cannot take a team)')
+          .addUserOption((o) => o.setName('user').setDescription('Member to toggle/set Advisor role').setRequired(true))
+          .addStringOption((o) =>
+            o
+              .setName('mode')
+              .setDescription('Add, remove, or toggle Advisor role (default: toggle)')
+              .setRequired(false)
+              .addChoices(
+                { name: 'Toggle', value: 'toggle' },
+                { name: 'Add @Advisor', value: 'add' },
+                { name: 'Remove @Advisor', value: 'remove' }
+              )
+          )
+      )
+      .addSubcommand((sc) =>
+        sc
           .setName('purse')
           .setDescription('Add or deduct purse balance for a team')
           .addStringOption((o) => o.setName('team').setDescription('Team').setRequired(true).addChoices(...TEAM_CHOICES))

@@ -385,6 +385,7 @@ export async function syncEftpServerStructure(opts: {
     standings: TextChannel;
   };
   coachRole: Role | null;
+  advisorRole: Role | null;
   warRooms: Array<{ code: string; channelId: string; roleId: string }>;
 }> {
   const { guild, client } = opts;
@@ -424,6 +425,15 @@ export async function syncEftpServerStructure(opts: {
     hoist: false,
     mentionable: true,
     reason: 'CricVerse Live Auction Active Bidder Role (1 per Franchise)',
+  });
+
+  const advisorRole = await ensureRole(guild, {
+    name: '🎓 Advisor',
+    keywords: ['advisor'],
+    color: '#14B8A6',
+    hoist: true,
+    mentionable: true,
+    reason: 'CricVerse League Advisor Role (War Room visibility to help managers, cannot take teams)',
   });
 
   const staffRoles = guild.roles.cache.filter((r) =>
@@ -676,10 +686,40 @@ export async function syncEftpServerStructure(opts: {
       ...(unverifiedRole
         ? [{ id: unverifiedRole.id, deny: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] }]
         : []),
+      ...(advisorRole
+        ? [
+            {
+              id: advisorRole.id,
+              allow: [
+                PermissionFlagsBits.ViewChannel,
+                PermissionFlagsBits.SendMessages,
+                PermissionFlagsBits.ReadMessageHistory,
+                PermissionFlagsBits.EmbedLinks,
+                PermissionFlagsBits.AttachFiles,
+                PermissionFlagsBits.UseApplicationCommands,
+              ],
+            },
+          ]
+        : []),
       ...(botId
         ? [{ id: botId, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.AttachFiles] }]
         : []),
       ...(coachRole ? [{ id: coachRole.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] }] : []),
+      ...(advisorRole
+        ? [
+            {
+              id: advisorRole.id,
+              allow: [
+                PermissionFlagsBits.ViewChannel,
+                PermissionFlagsBits.SendMessages,
+                PermissionFlagsBits.ReadMessageHistory,
+                PermissionFlagsBits.EmbedLinks,
+                PermissionFlagsBits.AttachFiles,
+                PermissionFlagsBits.UseApplicationCommands,
+              ],
+            },
+          ]
+        : []),
       ...Array.from(teamRolesByCode.values()).map((r) => ({
         id: r.id,
         allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory],
@@ -769,6 +809,21 @@ export async function syncEftpServerStructure(opts: {
           PermissionFlagsBits.UseApplicationCommands,
         ],
       },
+      ...(advisorRole
+        ? [
+            {
+              id: advisorRole.id,
+              allow: [
+                PermissionFlagsBits.ViewChannel,
+                PermissionFlagsBits.SendMessages,
+                PermissionFlagsBits.ReadMessageHistory,
+                PermissionFlagsBits.EmbedLinks,
+                PermissionFlagsBits.AttachFiles,
+                PermissionFlagsBits.UseApplicationCommands,
+              ],
+            },
+          ]
+        : []),
       ...(botId
         ? [
             {
@@ -852,6 +907,7 @@ export async function syncEftpServerStructure(opts: {
       standingsChannelId: standings.id,
       coachRoleId: coachRole?.id ?? null,
       bidderRoleId: bidderRole?.id ?? null,
+      advisorRoleId: advisorRole?.id ?? null,
       staffRoleId: staffRoleRef?.id ?? null,
     },
   });
@@ -1013,6 +1069,7 @@ export async function syncEftpServerStructure(opts: {
       standings,
     },
     coachRole,
+    advisorRole,
     warRooms,
   };
 }

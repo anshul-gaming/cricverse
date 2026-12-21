@@ -26,6 +26,7 @@ import {
   assignAssistantCoach,
   assignTeamManager,
   sackTeamManager,
+  toggleGuildAdvisorRole,
 } from '../services/registrationService.js';
 import { logBulkRetentionTrackerEvent } from '../services/auctionLogService.js';
 
@@ -340,4 +341,23 @@ export async function cmdAdminSetLogo(src: CommandSource, teamArg: string, logoU
       ? `✅ Updated custom logo URL for **${code}**!`
       : `✅ Restored bundled official IPL logo for **${code}**!`
   );
+}
+
+export async function cmdAdminAdvisor(
+  src: CommandSource,
+  targetUserId: string,
+  targetIsBot = false,
+  mode: 'toggle' | 'add' | 'remove' = 'toggle'
+): Promise<void> {
+  const state = await requireAdmin(src);
+  if (!state || !src.guild) return;
+  const res = await toggleGuildAdvisorRole({
+    guild: src.guild,
+    guildId: state.config.guildId,
+    seasonId: state.season.id,
+    targetUserId,
+    targetIsBot,
+    mode,
+  });
+  await replySource(src, { content: res.message, ephemeral: !res.success });
 }

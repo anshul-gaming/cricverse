@@ -21,6 +21,7 @@ model GuildConfig {
   standingsChannelId    String?
   coachRoleId           String?
   bidderRoleId          String?
+  advisorRoleId         String?
   staffRoleId           String?
   slashSignature        String?
   createdAt             DateTime @default(now())

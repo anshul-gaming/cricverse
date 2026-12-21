@@ -952,7 +952,11 @@ export async function placeAuctionBid(opts: {
       return { success: false, message: `❌ Team \`${code}\` not found in this season.` };
     }
   } else {
-    const bidderCheck = await resolveAuthorizedAuctionBidder(season.id, opts.userId);
+    const bidderCheck = await resolveAuthorizedAuctionBidder(
+      season.id,
+      opts.userId,
+      opts.client.guilds.cache.get(season.guildId)
+    );
     if (!bidderCheck.authorized || !bidderCheck.team) {
       return {
         success: false,

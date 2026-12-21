@@ -59,6 +59,7 @@ import {
   assignOrUpdateTeamCoManager,
   formatTeamStaffInline,
   getEffectiveBidderId,
+  isMemberAdvisor,
   parseCoManagers,
   removeTeamCoManager,
   resolveCoManagerPresetKey,
@@ -149,7 +150,7 @@ export async function cmdHelp(src: CommandSource): Promise<void> {
         name: '⚙️ Commissioner / Admin',
         value:
           '• `/setup` • `/admin megaauction` • `/admin loadeftp` • `/admin stimulus <bonus> [threshold]`\n' +
-          '• `/admin assign` • `/admin sack` • `/admin assistant` • `/admin purse` • `/admin autofillsquads`',
+          '• `/admin assign` • `/admin sack` • `/admin assistant` • `/admin advisor` • `/admin purse` • `/admin autofillsquads`',
       }
     )
     .setFooter({ text: 'CricVerse — Where Legends Are Made!' });
@@ -197,6 +198,7 @@ export async function cmdSetup(src: CommandSource): Promise<void> {
             `• Match Arena: <#${res.channels.matchArena.id}>\n` +
             `• Points Table & Caps: <#${res.channels.standings.id}>\n` +
             (res.coachRole ? `• Coaches Role: <@&${res.coachRole.id}>\n` : '') +
+            (res.advisorRole ? `• Advisor Role: <@&${res.advisorRole.id}> *(sees all War Rooms, cannot take a team)*\n` : '') +
             `• Private War Rooms Created/Synced: **${res.warRooms.length}/10 franchises** (strict role-locked privacy)`
         ),
     ],
@@ -210,9 +212,16 @@ export async function cmdRegister(src: CommandSource, teamArg?: string, note?: s
     return;
   }
   const user = getSourceUser(src);
+  const { config, teams } = await getOrCreateActiveSeason(guildId);
+  if (isMemberAdvisor(src.member as any, config.advisorRoleId)) {
+    await replySource(src, {
+      content: '🎓 Users with the **Advisor** role can see every team’s War Room to help managers and cannot take a team!',
+      ephemeral: true,
+    });
+    return;
+  }
 
   if (!teamArg) {
-    const { teams } = await getOrCreateActiveSeason(guildId);
     const openTeams = teams.filter((t) => !t.managerId);
     if (openTeams.length === 0) {
       await replySource(src, '❌ All 10 IPL franchises currently have managers assigned!');
