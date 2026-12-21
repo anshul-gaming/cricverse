@@ -153,16 +153,12 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
       .addSubcommand((sc) =>
         sc
           .setName('bidder')
-          .setDescription('View or delegate your franchise @Auction Bidder authority (Manager vs Assistant)')
+          .setDescription('View or delegate your franchise @Auction Bidder authority (Manager vs Co-Manager)')
           .addStringOption((o) =>
             o
               .setName('target')
-              .setDescription('Switch bidder between Manager and Assistant Coach')
+              .setDescription('manager, assistant (Co-Manager), or mention @Co-Manager')
               .setRequired(false)
-              .addChoices(
-                { name: 'Manager (Default / Self)', value: 'manager' },
-                { name: 'Assistant Coach', value: 'assistant' }
-              )
           )
           .addStringOption((o) =>
             o.setName('team').setDescription('Admin override: team code').setRequired(false).addChoices(...TEAM_CHOICES)
@@ -233,6 +229,72 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
       .setDescription('Inspect a franchise squad, roles, overseas slots & purse')
       .addStringOption((o) =>
         o.setName('team').setDescription('Team code (defaults to your team)').setRequired(false).addChoices(...TEAM_CHOICES)
+      ),
+
+    new SlashCommandBuilder()
+      .setName('comanager')
+      .setDescription('Appoint Co-Managers & distribute Retentions, Auction, Lineup & Tactics work')
+      .addSubcommand((sc) =>
+        sc
+          .setName('panel')
+          .setDescription('Open interactive Co-Manager & Work Distribution Hub')
+          .addStringOption((o) =>
+            o.setName('team').setDescription('Admin override: team code').setRequired(false).addChoices(...TEAM_CHOICES)
+          )
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('assign')
+          .setDescription('Appoint a server member as your Franchise Co-Manager (grants War Room & Role)')
+          .addUserOption((o) => o.setName('user').setDescription('Member to appoint').setRequired(true))
+          .addStringOption((o) =>
+            o
+              .setName('role')
+              .setDescription('Initial work preset to assign')
+              .setRequired(false)
+              .addChoices(
+                { name: '🤝 Full Co-Manager (Retentions + Lineup + Tactics)', value: 'FULL' },
+                { name: '🔨 Auction & Retentions Lead (+ @Auction Bidder)', value: 'AUCTION' },
+                { name: '🧠 Tactics & Matchday Coach (Pre-Plan + Live Controls)', value: 'TACTICS' },
+                { name: '📋 Lineup & Squad Director (XI + Retentions + C/VC/WK)', value: 'LINEUP' }
+              )
+          )
+          .addStringOption((o) =>
+            o.setName('team').setDescription('Admin override: team code').setRequired(false).addChoices(...TEAM_CHOICES)
+          )
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('work')
+          .setDescription('Change an existing Co-Manager’s assigned work preset')
+          .addUserOption((o) => o.setName('user').setDescription('Existing Co-Manager').setRequired(true))
+          .addStringOption((o) =>
+            o
+              .setName('role')
+              .setDescription('Work preset to assign')
+              .setRequired(true)
+              .addChoices(
+                { name: '🤝 Full Co-Manager (Retentions + Lineup + Tactics)', value: 'FULL' },
+                { name: '🔨 Auction & Retentions Lead (+ @Auction Bidder)', value: 'AUCTION' },
+                { name: '🧠 Tactics & Matchday Coach (Pre-Plan + Live Controls)', value: 'TACTICS' },
+                { name: '📋 Lineup & Squad Director (XI + Retentions + C/VC/WK)', value: 'LINEUP' }
+              )
+          )
+          .addStringOption((o) =>
+            o.setName('team').setDescription('Admin override: team code').setRequired(false).addChoices(...TEAM_CHOICES)
+          )
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('remove')
+          .setDescription('Remove a Co-Manager from your franchise and revoke War Room access')
+          .addUserOption((o) => o.setName('user').setDescription('Co-Manager to remove').setRequired(true))
+          .addStringOption((o) =>
+            o.setName('team').setDescription('Admin override: team code').setRequired(false).addChoices(...TEAM_CHOICES)
+          )
+      )
+      .addSubcommand((sc) =>
+        sc.setName('leave').setDescription('Step down voluntarily from your Co-Manager position')
       ),
 
     new SlashCommandBuilder()

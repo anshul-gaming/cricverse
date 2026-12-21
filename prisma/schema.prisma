@@ -124,6 +124,7 @@ model FranchiseTeam {
   homePitchType        String             @default("BALANCED") // FLAT_HIGHWAY | PACE_BOUNCE | SPIN_TURNER | BALANCED
   managerId            String?
   assistantId          String?
+  coManagersJson       String             @default("[]")
   activeBidderId       String?
   roleId               String?
   officeChannelId      String?

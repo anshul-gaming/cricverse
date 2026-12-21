@@ -159,12 +159,13 @@ export async function startNewSeason(
     const prevByCode = new Map(prev.teams.map((t) => [t.code, t]));
     for (const team of teams) {
       const old = prevByCode.get(team.code);
-      if (old && (old.managerId || old.assistantId || old.roleId || old.officeChannelId)) {
+      if (old && (old.managerId || old.assistantId || old.coManagersJson !== '[]' || old.roleId || old.officeChannelId)) {
         await prisma.franchiseTeam.update({
           where: { id: team.id },
           data: {
             managerId: old.managerId,
             assistantId: old.assistantId,
+            coManagersJson: old.coManagersJson,
             roleId: old.roleId,
             officeChannelId: old.officeChannelId,
           },

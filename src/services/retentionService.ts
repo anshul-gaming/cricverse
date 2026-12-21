@@ -10,7 +10,7 @@ import {
 import { resolveTeamCode } from '../config/teams.js';
 import { formatLakhs } from '../utils/formatters.js';
 import { findPlayerByQuery } from './playerService.js';
-import { resolveUserTeam } from './registrationService.js';
+import { hasTeamDuty, resolveUserTeam } from './registrationService.js';
 import type { CricketPlayer } from '../../generated/prisma/client/client.js';
 
 export async function getEligiblePreviousSeasonPlayers(
@@ -116,8 +116,15 @@ export async function retainPlayerForTeam(opts: {
   if (!team) {
     return {
       success: false,
-      message: '❌ You are not assigned as Manager or Assistant Coach of any IPL team yet. Use `/register` first!',
+      message: '❌ You are not assigned as Manager or Co-Manager of any IPL team yet. Use `/register` or ask a Manager to appoint you via `/comanager`!',
     };
+  }
+  const retainAuth = hasTeamDuty(team, opts.actorUserId, 'RETENTIONS', {
+    isAdmin: opts.isAdmin,
+    memberRoleIds: opts.memberRoleIds || [],
+  });
+  if (!retainAuth.allowed) {
+    return { success: false, message: retainAuth.error || '❌ You are not authorized for Retentions.' };
   }
 
   const player = await findPlayerByQuery(opts.playerQuery);
@@ -320,6 +327,13 @@ export async function releaseRetainedPlayer(opts: {
     team = await resolveUserTeam(season.id, opts.actorUserId, opts.memberRoleIds || []);
   }
   if (!team) return { success: false, message: '❌ You do not manage an IPL team.' };
+  const releaseAuth = hasTeamDuty(team, opts.actorUserId, 'RETENTIONS', {
+    isAdmin: opts.isAdmin,
+    memberRoleIds: opts.memberRoleIds || [],
+  });
+  if (!releaseAuth.allowed) {
+    return { success: false, message: releaseAuth.error || '❌ You are not authorized for Retentions.' };
+  }
 
   const player = await findPlayerByQuery(opts.playerQuery);
   if (!player) return { success: false, message: `❌ Player \`${opts.playerQuery}\` not found.` };

@@ -2,7 +2,7 @@ import { prisma } from '../database/prisma.js';
 import { MAX_XI_OVERSEAS } from '../config/constants.js';
 import { resolveTeamCode } from '../config/teams.js';
 import { findPlayerByQuery } from './playerService.js';
-import { resolveUserTeam } from './registrationService.js';
+import { hasTeamDuty, resolveUserTeam, type CoManagerDuty } from './registrationService.js';
 import type { CricketPlayer, FranchiseTeam, TeamRosterPlayer } from '../../generated/prisma/client/client.js';
 import {
   BOWLING_LINE_MAP,
@@ -431,19 +431,17 @@ export async function resolveAuthorizedTeam(
   userId: string,
   isAdmin: boolean,
   teamOverride?: string,
-  memberRoleIds: string[] = []
+  memberRoleIds: string[] = [],
+  requiredDuty?: CoManagerDuty
 ): Promise<{ team: (FranchiseTeam & { roster: RosterWithPlayer[] }) | null; error?: string }> {
   if (teamOverride) {
     const code = resolveTeamCode(teamOverride);
     if (!code) return { team: null, error: `❌ Unknown IPL team \`${teamOverride}\`.` };
     const t = await getTeamWithSquad(seasonId, code);
     if (!t) return { team: null, error: `❌ Team **${code}** not found.` };
-    const hasTeamRole = Boolean(t.roleId && memberRoleIds.includes(t.roleId));
-    if (!isAdmin && t.managerId !== userId && t.assistantId !== userId && !hasTeamRole) {
-      return {
-        team: null,
-        error: `🔒 **Top Secret!** You don't manage ${t.emoji} **${t.name}** — tactics & lineups are restricted to their franchise room.`,
-      };
+    const auth = hasTeamDuty(t, userId, requiredDuty, { isAdmin, memberRoleIds });
+    if (!auth.allowed) {
+      return { team: null, error: auth.error };
     }
     return { team: t };
   }
@@ -452,8 +450,12 @@ export async function resolveAuthorizedTeam(
   if (!managed) {
     return {
       team: null,
-      error: '❌ You do not manage an IPL team in this season. Claim a franchise via `/register` or ask an admin for your Franchise Role.',
+      error: '❌ You do not manage an IPL team in this season. Claim a franchise via `/register` or ask a Manager to appoint you via `/comanager`.',
     };
+  }
+  const auth = hasTeamDuty(managed, userId, requiredDuty, { isAdmin, memberRoleIds });
+  if (!auth.allowed) {
+    return { team: null, error: auth.error };
   }
   const full = await getTeamWithSquad(seasonId, managed.code);
   return { team: full };

@@ -7,6 +7,11 @@ import { placeAuctionBid } from '../services/auctionService.js';
 import { handleCricVerseGitPull, handleCricVerseGitPullBack } from '../services/gitService.js';
 import { logger } from '../utils/logger.js';
 import {
+  cmdCoManagerAssign,
+  cmdCoManagerLeave,
+  cmdCoManagerPanel,
+  cmdCoManagerRemove,
+  cmdCoManagerWork,
   cmdHelp,
   cmdLineupAuto,
   cmdLineupLeadership,
@@ -274,6 +279,43 @@ export async function onMessageCreate(message: Message): Promise<void> {
       case 'roster':
         await cmdSquad(message, args[0]);
         return;
+
+      case 'comanager':
+      case 'comgr':
+      case 'co-manager':
+      case 'staff':
+      case 'assistant': {
+        const sub = args.shift()?.toLowerCase() || 'panel';
+        if (sub === 'assign' || sub === 'add' || sub === 'hire') {
+          const targetUser = message.mentions.users.first();
+          const roleArg = args.find((a) => !a.startsWith('<@'));
+          if (!targetUser) {
+            await message.reply('Usage: `-comanager assign @user [full|auction|tactics|lineup]`');
+            return;
+          }
+          await cmdCoManagerAssign(message, targetUser.id, targetUser.bot, roleArg);
+        } else if (sub === 'work' || sub === 'role' || sub === 'duty') {
+          const targetUser = message.mentions.users.first();
+          const roleArg = args.find((a) => !a.startsWith('<@'));
+          if (!targetUser || !roleArg) {
+            await message.reply('Usage: `-comanager work @user <full|auction|tactics|lineup>`');
+            return;
+          }
+          await cmdCoManagerWork(message, targetUser.id, roleArg);
+        } else if (sub === 'remove' || sub === 'kick' || sub === 'fire') {
+          const targetId = message.mentions.users.first()?.id || args[0]?.replace(/[<@!>]/g, '');
+          if (!targetId) {
+            await message.reply('Usage: `-comanager remove @user`');
+            return;
+          }
+          await cmdCoManagerRemove(message, targetId);
+        } else if (sub === 'leave' || sub === 'resign') {
+          await cmdCoManagerLeave(message);
+        } else {
+          await cmdCoManagerPanel(message, sub !== 'panel' && sub !== 'view' ? sub : args[0]);
+        }
+        return;
+      }
 
       case 'lineup':
       case 'xi': {

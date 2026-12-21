@@ -831,7 +831,8 @@ export async function syncEftpServerStructure(opts: {
             `• \`/lineup view\` — Preview your IRL broadcast Playing XI graphic with player portraits\n` +
             `• \`/lineup set <11 comma-separated names>\` or \`/lineup auto\` — Set secret batting order & Impact Bench\n` +
             `• \`/lineup captain\` / \`vicecaptain\` / \`keeper\` — Appoint matchday leadership\n` +
-            `• \`/tactics\` — Configure Powerplay/Middle/Death plans, 2D Field Setup & Bowling Line\n\n` +
+            `• \`/tactics\` — Configure Powerplay/Middle/Death plans, 2D Field Setup & Bowling Line\n` +
+            `• \`/comanager\` — Appoint Co-Managers & split Auction, Retentions, Lineup & Tactics duties\n\n` +
             `**Home Venue:** ${team.homeVenue} (${team.homePitchType})`
         )
         .setFooter({ text: `Role-Locked: @${teamRole.name} • CricVerse` });

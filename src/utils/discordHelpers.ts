@@ -3,21 +3,22 @@ import {
   GuildMember,
   Message,
   PermissionFlagsBits,
+  type Interaction,
   type InteractionReplyOptions,
   type MessagePayload,
 } from 'discord.js';
 
 export type CommandSource = ChatInputCommandInteraction | Message;
 
-export function getSourceGuildId(src: CommandSource): string | null {
+export function getSourceGuildId(src: Interaction | Message): string | null {
   return src.guildId ?? null;
 }
 
-export function getSourceUser(src: CommandSource) {
+export function getSourceUser(src: Interaction | Message) {
   return src instanceof Message ? src.author : src.user;
 }
 
-export function isStaffOrAdmin(src: CommandSource, staffRoleId?: string | null): boolean {
+export function isStaffOrAdmin(src: Interaction | Message, staffRoleId?: string | null): boolean {
   if (!src.guild) return false;
   const user = getSourceUser(src);
   if (user.id === src.guild.ownerId) return true;

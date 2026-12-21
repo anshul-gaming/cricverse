@@ -15,6 +15,7 @@ import { FIELD_PRESET_MAP, FIELD_PRESET_ORDER, BOWLING_LINE_MAP, BOWLING_LINE_OR
 import { renderCricketEventGif, renderFieldSettingMap } from '../renderers/cricketGifRenderer.js';
 import { getPowerplayOversCount, rollDrsDecisionOutcome } from './matchVariance.js';
 import { resolveLineup, type DrsAppealCandidate, type MatchSessionRuntime, type TeamInput } from './matchEngine.js';
+import { hasTeamDuty } from './registrationService.js';
 import {
   resolvePlannedOverTactics,
   type PhaseBattingAggression,
@@ -67,10 +68,8 @@ function isAuthorizedCoach(
   interaction: ButtonInteraction | StringSelectMenuInteraction,
   team: TeamInput
 ): boolean {
-  if (interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) return true;
-  if (team.managerId && interaction.user.id === team.managerId) return true;
-  if (team.assistantId && interaction.user.id === team.assistantId) return true;
-  return false;
+  const isAdmin = Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.Administrator));
+  return hasTeamDuty(team, interaction.user.id, 'TACTICS', { isAdmin }).allowed;
 }
 
 function resolveControlledTeam(
@@ -84,14 +83,8 @@ function resolveControlledTeam(
   if (explicitSide === homeTeam.id) return isAuthorizedCoach(interaction, homeTeam) ? homeTeam : null;
   if (explicitSide === awayTeam.id) return isAuthorizedCoach(interaction, awayTeam) ? awayTeam : null;
 
-  const ownsHome = Boolean(
-    (homeTeam.managerId && interaction.user.id === homeTeam.managerId) ||
-      (homeTeam.assistantId && interaction.user.id === homeTeam.assistantId)
-  );
-  const ownsAway = Boolean(
-    (awayTeam.managerId && interaction.user.id === awayTeam.managerId) ||
-      (awayTeam.assistantId && interaction.user.id === awayTeam.assistantId)
-  );
+  const ownsHome = hasTeamDuty(homeTeam, interaction.user.id, 'TACTICS').allowed;
+  const ownsAway = hasTeamDuty(awayTeam, interaction.user.id, 'TACTICS').allowed;
   if (ownsHome && !ownsAway) return homeTeam;
   if (ownsAway && !ownsHome) return awayTeam;
 

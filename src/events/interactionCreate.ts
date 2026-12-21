@@ -18,9 +18,17 @@ import { logger } from '../utils/logger.js';
 import { getOrCreateActiveSeason } from '../services/seasonService.js';
 import { findPlayerByQuery } from '../services/playerService.js';
 import {
+  CO_MANAGER_PRESETS,
   approveApplication,
+  assignOrUpdateTeamCoManager,
+  hasTeamDuty,
   rejectApplication,
+  removeTeamCoManager,
   submitManagerApplication,
+  switchTeamActiveBidder,
+  updateCoManagerDuties,
+  type CoManagerDuty,
+  type CoManagerPresetKey,
 } from '../services/registrationService.js';
 import {
   handlePoolGateButtonInteraction,
@@ -43,7 +51,13 @@ import {
   updateTeamTactics,
 } from '../services/squadService.js';
 import {
+  buildCoManagerPanelPayload,
   buildTacticsMessagePayload,
+  cmdCoManagerAssign,
+  cmdCoManagerLeave,
+  cmdCoManagerPanel,
+  cmdCoManagerRemove,
+  cmdCoManagerWork,
   cmdHelp,
   cmdLineupAuto,
   cmdLineupLeadership,
@@ -222,6 +236,38 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         case 'squad':
           await cmdSquad(interaction, interaction.options.getString('team') || undefined);
           return;
+        case 'comanager': {
+          const sub = interaction.options.getSubcommand();
+          if (sub === 'assign') {
+            const target = interaction.options.getUser('user', true);
+            await cmdCoManagerAssign(
+              interaction,
+              target.id,
+              target.bot,
+              interaction.options.getString('role') || undefined,
+              interaction.options.getString('team') || undefined
+            );
+          } else if (sub === 'work') {
+            const target = interaction.options.getUser('user', true);
+            await cmdCoManagerWork(
+              interaction,
+              target.id,
+              interaction.options.getString('role', true),
+              interaction.options.getString('team') || undefined
+            );
+          } else if (sub === 'remove') {
+            await cmdCoManagerRemove(
+              interaction,
+              interaction.options.getUser('user', true).id,
+              interaction.options.getString('team') || undefined
+            );
+          } else if (sub === 'leave') {
+            await cmdCoManagerLeave(interaction);
+          } else {
+            await cmdCoManagerPanel(interaction, interaction.options.getString('team') || undefined);
+          }
+          return;
+        }
         case 'lineup': {
           const sub = interaction.options.getSubcommand();
           if (sub === 'view') {
@@ -531,6 +577,118 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         }
       }
 
+      if ((parts[0] === 'cmtog' || parts[0] === 'cmbtn') && interaction.guildId) {
+        const sub = parts[1];
+        const teamId = parts[2];
+        const targetId = parts[3];
+        const { config, season } = await getOrCreateActiveSeason(interaction.guildId);
+        const admin = isStaffOrAdmin(interaction, config.staffRoleId);
+        const team = await prisma.franchiseTeam.findUnique({ where: { id: teamId } });
+        if (!team) {
+          await interaction.reply({ content: '❌ Franchise not found.', ephemeral: true });
+          return;
+        }
+
+        if (parts[0] === 'cmbtn' && sub === 'refresh') {
+          const memberRoles = (interaction.member as any)?.roles?.cache;
+          const auth = hasTeamDuty(team, interaction.user.id, undefined, {
+            isAdmin: admin,
+            memberRoleIds: memberRoles ? Array.from(memberRoles.keys()) : [],
+          });
+          if (!auth.allowed) {
+            await interaction.reply({ content: auth.error || '❌ Unauthorized.', ephemeral: true });
+            return;
+          }
+          await interaction.update(await buildCoManagerPanelPayload(teamId, targetId));
+          return;
+        }
+
+        if (parts[0] === 'cmbtn' && sub === 'leave') {
+          const res = await removeTeamCoManager({
+            seasonId: season.id,
+            guildId: interaction.guildId,
+            guild: interaction.guild || null,
+            actorId: interaction.user.id,
+            isAdmin: false,
+            targetUserId: interaction.user.id,
+            selfResign: true,
+          });
+          if (!res.success) {
+            await interaction.reply({ content: res.message, ephemeral: true });
+            return;
+          }
+          await interaction.update(await buildCoManagerPanelPayload(teamId));
+          await interaction.followUp({ content: res.message, ephemeral: true }).catch(() => {});
+          return;
+        }
+
+        if (!admin && team.managerId !== interaction.user.id) {
+          await interaction.reply({
+            content: `❌ Only **${team.code}**'s Head Manager${team.managerId ? ` (<@${team.managerId}>)` : ''} can assign or modify Co-Manager duties!`,
+            ephemeral: true,
+          });
+          return;
+        }
+
+        if (parts[0] === 'cmbtn' && sub === 'claimbidder') {
+          const res = await switchTeamActiveBidder({
+            seasonId: season.id,
+            guildId: interaction.guildId,
+            guild: interaction.guild || null,
+            requesterId: interaction.user.id,
+            isAdmin: admin,
+            targetArg: 'manager',
+            teamArg: admin ? team.code : undefined,
+          });
+          if (!res.success) {
+            await interaction.reply({ content: res.message, ephemeral: true });
+            return;
+          }
+          await interaction.update(await buildCoManagerPanelPayload(teamId));
+          await interaction.followUp({ content: res.message, ephemeral: true }).catch(() => {});
+          return;
+        }
+
+        if (parts[0] === 'cmbtn' && sub === 'remove' && targetId) {
+          const res = await removeTeamCoManager({
+            seasonId: season.id,
+            guildId: interaction.guildId,
+            guild: interaction.guild || null,
+            actorId: interaction.user.id,
+            isAdmin: admin,
+            targetUserId: targetId,
+            teamInput: team.code,
+          });
+          if (!res.success) {
+            await interaction.reply({ content: res.message, ephemeral: true });
+            return;
+          }
+          await interaction.update(await buildCoManagerPanelPayload(teamId));
+          await interaction.followUp({ content: res.message, ephemeral: true }).catch(() => {});
+          return;
+        }
+
+        if (parts[0] === 'cmtog' && targetId) {
+          const res = await updateCoManagerDuties({
+            seasonId: season.id,
+            guildId: interaction.guildId,
+            guild: interaction.guild || null,
+            actorId: interaction.user.id,
+            isAdmin: admin,
+            targetUserId: targetId,
+            teamInput: team.code,
+            toggleDuty: sub as CoManagerDuty,
+          });
+          if (!res.success) {
+            await interaction.reply({ content: res.message, ephemeral: true });
+            return;
+          }
+          await interaction.update(await buildCoManagerPanelPayload(teamId, targetId));
+          return;
+        }
+        return;
+      }
+
       if ((parts[0] === 'tacnav' || parts[0] === 'tacphase' || parts[0] === 'tacbtn') && interaction.guildId) {
         const sub = parts[1];
         const teamId = parts[2];
@@ -694,6 +852,41 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
       }
     }
 
+    // ================= USER SELECT MENU INTERACTIONS =================
+    if (interaction.isUserSelectMenu() && interaction.guildId) {
+      const parts = interaction.customId.split(':');
+      if (parts[0] === 'cmsel' && parts[1] === 'adduser') {
+        const teamId = parts[2];
+        const targetUser = interaction.users.first();
+        if (!targetUser) return;
+        const { config, season } = await getOrCreateActiveSeason(interaction.guildId);
+        const admin = isStaffOrAdmin(interaction, config.staffRoleId);
+        const team = await prisma.franchiseTeam.findUnique({ where: { id: teamId } });
+        if (!team) {
+          await interaction.reply({ content: '❌ Franchise not found.', ephemeral: true });
+          return;
+        }
+        const res = await assignOrUpdateTeamCoManager({
+          seasonId: season.id,
+          guildId: interaction.guildId,
+          guild: interaction.guild || null,
+          actorId: interaction.user.id,
+          isAdmin: admin,
+          targetUserId: targetUser.id,
+          targetIsBot: targetUser.bot,
+          teamInput: team.code,
+          preset: 'FULL',
+        });
+        if (!res.success) {
+          await interaction.reply({ content: res.message, ephemeral: true });
+          return;
+        }
+        await interaction.update(await buildCoManagerPanelPayload(teamId, targetUser.id));
+        await interaction.followUp({ content: res.message, ephemeral: true }).catch(() => {});
+        return;
+      }
+    }
+
     // ================= SELECT MENU INTERACTIONS =================
     if (interaction.isStringSelectMenu()) {
       if (interaction.customId.startsWith('lmt:')) {
@@ -701,6 +894,58 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         return;
       }
       const parts = interaction.customId.split(':');
+
+      if ((parts[0] === 'cmsel' || parts[0] === 'cmset') && interaction.guildId) {
+        const sub = parts[1];
+        const teamId = parts[2];
+        const targetId = parts[3];
+        const { config, season } = await getOrCreateActiveSeason(interaction.guildId);
+        const admin = isStaffOrAdmin(interaction, config.staffRoleId);
+        const team = await prisma.franchiseTeam.findUnique({ where: { id: teamId } });
+        if (!team) {
+          await interaction.reply({ content: '❌ Franchise not found.', ephemeral: true });
+          return;
+        }
+        if (parts[0] === 'cmsel' && sub === 'target') {
+          const pickedUserId = interaction.values[0];
+          const memberRoles = (interaction.member as any)?.roles?.cache;
+          const auth = hasTeamDuty(team, interaction.user.id, undefined, {
+            isAdmin: admin,
+            memberRoleIds: memberRoles ? Array.from(memberRoles.keys()) : [],
+          });
+          if (!auth.allowed) {
+            await interaction.reply({ content: auth.error || '❌ Unauthorized.', ephemeral: true });
+            return;
+          }
+          await interaction.update(await buildCoManagerPanelPayload(teamId, pickedUserId));
+          return;
+        }
+        if (parts[0] === 'cmset' && sub === 'preset' && targetId) {
+          const presetKey = interaction.values[0] as CoManagerPresetKey;
+          const res = await updateCoManagerDuties({
+            seasonId: season.id,
+            guildId: interaction.guildId,
+            guild: interaction.guild || null,
+            actorId: interaction.user.id,
+            isAdmin: admin,
+            targetUserId: targetId,
+            teamInput: team.code,
+            preset: presetKey,
+          });
+          if (!res.success) {
+            await interaction.reply({ content: res.message, ephemeral: true });
+            return;
+          }
+          await interaction.update(await buildCoManagerPanelPayload(teamId, targetId));
+          if (CO_MANAGER_PRESETS[presetKey]?.grantBidder) {
+            await interaction.followUp({
+              content: `🔨 Transferred **\`@🔨 Auction Bidder\`** role & Retentions lead to <@${targetId}>!`,
+              ephemeral: true,
+            }).catch(() => {});
+          }
+          return;
+        }
+      }
       if (parts[0] === 'reg' && parts[1] === 'pick_team' && interaction.guildId) {
         const teamCode = interaction.values[0];
         const res = await submitManagerApplication({
@@ -1051,10 +1296,14 @@ async function authorizeTacticsInteraction(interaction: any, teamId: string) {
   }
   const admin = isStaffOrAdmin(interaction, config.staffRoleId);
   const memberRoles = interaction.member?.roles?.cache;
-  const hasTeamRole = Boolean(team.roleId && memberRoles?.has?.(team.roleId));
-  if (!admin && team.managerId !== interaction.user.id && team.assistantId !== interaction.user.id && !hasTeamRole) {
+  const roleIds: string[] = memberRoles ? Array.from(memberRoles.keys()) : [];
+  const auth = hasTeamDuty(team, interaction.user.id, 'TACTICS', {
+    isAdmin: admin,
+    memberRoleIds: roleIds,
+  });
+  if (!auth.allowed) {
     await interaction.reply({
-      content: '❌ Only this franchise Manager or Assistant Coach can change tactics!',
+      content: auth.error || '❌ Only this franchise Manager or authorized Tactics Co-Manager can change tactics!',
       ephemeral: true,
     });
     return null;

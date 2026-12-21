@@ -7,6 +7,7 @@ import {
   EmbedBuilder,
   GuildMember,
   StringSelectMenuBuilder,
+  UserSelectMenuBuilder,
 } from 'discord.js';
 import { prisma } from '../database/prisma.js';
 import { FRANCHISE_MAP, IPL_FRANCHISES, resolveTeamCode } from '../config/teams.js';
@@ -51,7 +52,21 @@ import {
 import { getActiveLiveConditionSnapshotForTeam } from '../services/liveMatchConsole.js';
 import { getOrCreateActiveSeason } from '../services/seasonService.js';
 import { findPlayerByQuery, searchPlayers } from '../services/playerService.js';
-import { resolveUserTeam, submitManagerApplication } from '../services/registrationService.js';
+import {
+  CO_MANAGER_PRESETS,
+  DUTY_META,
+  MAX_CO_MANAGERS_PER_TEAM,
+  assignOrUpdateTeamCoManager,
+  formatTeamStaffInline,
+  getEffectiveBidderId,
+  parseCoManagers,
+  removeTeamCoManager,
+  resolveCoManagerPresetKey,
+  resolveUserTeam,
+  submitManagerApplication,
+  updateCoManagerDuties,
+  type CoManagerPresetKey,
+} from '../services/registrationService.js';
 import {
   getEligiblePreviousSeasonPlayers,
   getSeasonRetentionSummary,
@@ -115,9 +130,10 @@ export async function cmdHelp(src: CommandSource): Promise<void> {
           '• `/auction roomlock` • `/auction status` • `/auction sneakpeek` • `/auction pause` • `/auction sold` • `/auction unsold`',
       },
       {
-        name: '🔒 Squad, Playing XI Showcase & Secret Tactics',
+        name: '🔒 Squad, Co-Managers, XI & Tactics',
         value:
-          '• `/squad [team]` (`-squad csk`) — Full roster & purse\n' +
+          '• `/squad [team]` (`-squad csk`) — Full roster, staff & purse\n' +
+          '• `/comanager [assign|work|remove|leave]` (`-comanager`) — Appoint Co-Managers & distribute Auction, Retentions, Lineup & Tactics duties!\n' +
           '• `/lineup view|auto|set|captain|vicecaptain|keeper` — **Private!** Generates IRL Playing XI graphic with player photos\n' +
           '• `/tactics` (`-tactics`) — **Private War Room** phase tactics, per-batter tempo/intent, per-bowler fields/plans, vs-batsman matchups & Over 1–20 planner',
       },
@@ -284,7 +300,8 @@ export async function cmdTeams(src: CommandSource): Promise<void> {
     const s = statsMap.get(t.id) || { total: 0, overseas: 0 };
     const remaining = t.totalPurseLakhs - t.spentLakhs;
     const mgr = t.managerId ? `<@${t.managerId}>` : '*Vacant*';
-    const ast = t.assistantId ? ` (Asst: <@${t.assistantId}>)` : '';
+    const staffInline = formatTeamStaffInline(t);
+    const ast = staffInline ? ` (Co: ${staffInline})` : '';
     const rtmTag = season.rtmEnabled ? ` | 🪪 RTM: **${t.rtmCardsLeft}**` : '';
     return `${t.emoji} **${t.code}** | Mgr: ${mgr}${ast} | Squad: **${s.total}/${season.maxSquadSize}** (✈️ ${s.overseas}/${season.maxOverseasSquad}) | Purse: **${formatLakhs(remaining)}**${rtmTag}`;
   });
@@ -699,6 +716,7 @@ export async function cmdTeamInfo(src: CommandSource, teamArg?: string): Promise
 
   const logoAtt = getTeamLogoAttachment(team.code);
   const files: AttachmentBuilder[] = [];
+  const staffLine = formatTeamStaffInline(team);
   const embed = new EmbedBuilder()
     .setColor(team.colorHex as `#${string}`)
     .setTitle(`${team.emoji} ${team.name} — Franchise Profile`)
@@ -707,6 +725,7 @@ export async function cmdTeamInfo(src: CommandSource, teamArg?: string): Promise
         `**Manager:** ${team.managerId ? `<@${team.managerId}>` : '*Vacant*'} • ` +
         `**Purse Left:** **${formatLakhs(remPurse)}** • ` +
         `**Record:** **${team.won}W-${team.lost}L** (${team.points} pts • NRR \`${formatNrr(nrr)}\`)\n` +
+        (staffLine ? `**Co-Managers:** ${staffLine}\n` : '') +
         `**Home Ground:** ${team.homeVenue}`
     );
 
@@ -805,13 +824,15 @@ export async function cmdSquad(src: CommandSource, teamArg?: string): Promise<vo
   }
 
   const remPurse = team.totalPurseLakhs - team.spentLakhs;
+  const staffLine = formatTeamStaffInline(team);
   const embed = new EmbedBuilder()
     .setColor(team.colorHex as `#${string}`)
     .setTitle(`${team.emoji} ${team.name} — Squad (${team.roster.length}/${season.maxSquadSize})`)
     .setDescription(
       `**Manager:** ${team.managerId ? `<@${team.managerId}>` : '*Vacant*'} • ` +
         `**Overseas:** ${overseasCount}/${season.maxOverseasSquad} • ` +
-        `**Purse Left:** ${formatLakhs(remPurse)} / ${formatLakhs(team.totalPurseLakhs)}`
+        `**Purse Left:** ${formatLakhs(remPurse)} / ${formatLakhs(team.totalPurseLakhs)}` +
+        (staffLine ? `\n**Co-Managers:** ${staffLine}` : '')
     )
     .addFields(
       { name: `🏏 Batters (${byCat.Batters.length})`, value: byCat.Batters.join('\n') || '*None*' },
@@ -936,7 +957,8 @@ export async function cmdLineupAuto(src: CommandSource, teamArg?: string): Promi
     user.id,
     isStaffOrAdmin(src, config.staffRoleId),
     teamArg,
-    getSourceRoleIds(src)
+    getSourceRoleIds(src),
+    'LINEUP'
   );
   if (!team) {
     await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
@@ -957,7 +979,8 @@ export async function cmdLineupSet(src: CommandSource, playersCsv: string, teamA
     user.id,
     isStaffOrAdmin(src, config.staffRoleId),
     teamArg,
-    getSourceRoleIds(src)
+    getSourceRoleIds(src),
+    'LINEUP'
   );
   if (!team) {
     await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
@@ -983,7 +1006,8 @@ export async function cmdLineupLeadership(
     user.id,
     isStaffOrAdmin(src, config.staffRoleId),
     undefined,
-    getSourceRoleIds(src)
+    getSourceRoleIds(src),
+    'LINEUP'
   );
   if (!team) {
     await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
@@ -2039,7 +2063,8 @@ export async function cmdTactics(src: CommandSource): Promise<void> {
     user.id,
     isStaffOrAdmin(src, config.staffRoleId),
     undefined,
-    getSourceRoleIds(src)
+    getSourceRoleIds(src),
+    'TACTICS'
   );
   if (!team) {
     await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
@@ -2057,4 +2082,276 @@ export async function cmdTactics(src: CommandSource): Promise<void> {
 
   const payload = await buildTacticsMessagePayload(team.id);
   await replySource(src, { ...payload, ephemeral: outsideWarRoom });
+}
+
+export async function buildCoManagerPanelPayload(teamId: string, selectedUserId?: string) {
+  const team = await prisma.franchiseTeam.findUniqueOrThrow({ where: { id: teamId } });
+  const coManagers = parseCoManagers(team);
+  const activeTarget =
+    (selectedUserId ? coManagers.find((c) => c.userId === selectedUserId) : null) || coManagers[0] || null;
+  const activeBidderId = getEffectiveBidderId(team);
+
+  const staffLines =
+    coManagers.length > 0
+      ? coManagers.map((cm, idx) => {
+          const isTarget = activeTarget?.userId === cm.userId;
+          const isBidder = activeBidderId === cm.userId;
+          const badges = [
+            cm.duties.includes('RETENTIONS') ? '🔒 Retain' : null,
+            cm.duties.includes('LINEUP') ? '📋 Lineup' : null,
+            cm.duties.includes('TACTICS') ? '🧠 Tactics & Live' : null,
+            isBidder ? '🔨 **Active Bidder**' : cm.duties.includes('AUCTION') ? '🔨 Auction Ready' : null,
+          ]
+            .filter(Boolean)
+            .join(' • ');
+          return `${isTarget ? '👉 ' : ''}**#${idx + 1}** <@${cm.userId}> — **${cm.roleTitle}**\n┗ ${badges || '*View Only*'}`;
+        })
+      : ['*No Co-Managers appointed yet — pick any server member below or run `/comanager assign @user`!*'];
+
+  const embed = new EmbedBuilder()
+    .setColor(team.colorHex as `#${string}`)
+    .setTitle(`🤝 Franchise Co-Managers & Work Distribution — ${team.emoji} ${team.name}`)
+    .setDescription(
+      `Distribute franchise work freely between your **Head Manager** and up to **${MAX_CO_MANAGERS_PER_TEAM} Co-Managers**. Every Co-Manager gets your private ${team.roleId ? `<@&${team.roleId}>` : 'Franchise Role'} & ${team.officeChannelId ? `<#${team.officeChannelId}>` : 'War Room'} access automatically!\n\n` +
+        `👑 **Head Manager:** ${team.managerId ? `<@${team.managerId}>` : '*Vacant*'} *(Full Authority)*\n` +
+        `🔨 **Active Auction Bidder (\`@🔨 Auction Bidder\`):** ${activeBidderId ? `<@${activeBidderId}>` : '*None*'} *(1 per team)*\n\n` +
+        `**📋 Assigned Co-Managers (${coManagers.length}/${MAX_CO_MANAGERS_PER_TEAM}):**\n` +
+        staffLines.join('\n')
+    )
+    .addFields({
+      name: '🧩 Work Domains You Can Split',
+      value:
+        '• 🔒 **Retentions & Releases** (`/retain`, `/release`)\n' +
+        '• 📋 **Lineup & Leadership** (`/lineup set/auto`, `C/VC/WK`)\n' +
+        '• 🧠 **Tactics & Live Match** (`/tactics`, 2D Fields, DRS, Timeouts)\n' +
+        '• 🔨 **Auction & RTM** (Transfers `@🔨 Auction Bidder` in 1 click)',
+    });
+
+  const rows: any[] = [];
+
+  if (coManagers.length > 0 && activeTarget) {
+    rows.push(
+      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+        new StringSelectMenuBuilder()
+          .setCustomId(`cmsel:target:${team.id}`)
+          .setPlaceholder(`Editing Co-Manager #${coManagers.findIndex((c) => c.userId === activeTarget.userId) + 1}`)
+          .addOptions(
+            coManagers.map((cm, i) => ({
+              label: `Co-Manager #${i + 1} (${cm.roleTitle})`.slice(0, 95),
+              value: cm.userId,
+              description: `Duties: ${cm.duties.map((d) => DUTY_META[d].shortTag).join(', ') || 'View Only'}`.slice(0, 95),
+              default: cm.userId === activeTarget.userId,
+            }))
+          )
+      )
+    );
+
+    rows.push(
+      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+        new StringSelectMenuBuilder()
+          .setCustomId(`cmset:preset:${team.id}:${activeTarget.userId}`)
+          .setPlaceholder(`Role Preset: ${activeTarget.roleTitle}`.slice(0, 140))
+          .addOptions(
+            (['FULL', 'AUCTION', 'TACTICS', 'LINEUP'] as CoManagerPresetKey[]).map((key) => {
+              const def = CO_MANAGER_PRESETS[key];
+              return {
+                label: `${def.emoji} ${def.label}`.slice(0, 95),
+                value: key,
+                description: def.description.slice(0, 95),
+                default: activeTarget.preset === key,
+              };
+            })
+          )
+      )
+    );
+
+    const hasRetain = activeTarget.duties.includes('RETENTIONS');
+    const hasLineup = activeTarget.duties.includes('LINEUP');
+    const hasTactics = activeTarget.duties.includes('TACTICS');
+    const isBidder = activeBidderId === activeTarget.userId;
+
+    rows.push(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`cmtog:RETENTIONS:${team.id}:${activeTarget.userId}`)
+          .setLabel('Retentions')
+          .setEmoji('🔒')
+          .setStyle(hasRetain ? ButtonStyle.Success : ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId(`cmtog:LINEUP:${team.id}:${activeTarget.userId}`)
+          .setLabel('Lineup & XI')
+          .setEmoji('📋')
+          .setStyle(hasLineup ? ButtonStyle.Success : ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId(`cmtog:TACTICS:${team.id}:${activeTarget.userId}`)
+          .setLabel('Tactics & Live')
+          .setEmoji('🧠')
+          .setStyle(hasTactics ? ButtonStyle.Success : ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId(`cmtog:AUCTION:${team.id}:${activeTarget.userId}`)
+          .setLabel(isBidder ? 'Bidder: ACTIVE' : 'Give Bidder')
+          .setEmoji('🔨')
+          .setStyle(isBidder ? ButtonStyle.Primary : ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId(`cmbtn:remove:${team.id}:${activeTarget.userId}`)
+          .setLabel('Remove')
+          .setEmoji('🗑️')
+          .setStyle(ButtonStyle.Danger)
+      )
+    );
+  }
+
+  if (coManagers.length < MAX_CO_MANAGERS_PER_TEAM) {
+    rows.push(
+      new ActionRowBuilder<UserSelectMenuBuilder>().addComponents(
+        new UserSelectMenuBuilder()
+          .setCustomId(`cmsel:adduser:${team.id}`)
+          .setPlaceholder(`➕ Appoint Co-Manager (${coManagers.length}/${MAX_CO_MANAGERS_PER_TEAM} slots used)`)
+          .setMinValues(1)
+          .setMaxValues(1)
+      )
+    );
+  }
+
+  const utilBtns = [
+    new ButtonBuilder()
+      .setCustomId(`cmbtn:refresh:${team.id}`)
+      .setLabel('Refresh')
+      .setEmoji('🔄')
+      .setStyle(ButtonStyle.Secondary),
+  ];
+  if (team.managerId && activeBidderId !== team.managerId) {
+    utilBtns.push(
+      new ButtonBuilder()
+        .setCustomId(`cmbtn:claimbidder:${team.id}`)
+        .setLabel('Reclaim Bidder (Manager)')
+        .setEmoji('🔨')
+        .setStyle(ButtonStyle.Primary)
+    );
+  }
+  if (coManagers.length > 0) {
+    utilBtns.push(
+      new ButtonBuilder()
+        .setCustomId(`cmbtn:leave:${team.id}`)
+        .setLabel('Step Down (Co-Mgr)')
+        .setEmoji('🚪')
+        .setStyle(ButtonStyle.Secondary)
+    );
+  }
+  rows.push(new ActionRowBuilder<ButtonBuilder>().addComponents(utilBtns));
+
+  return { embeds: [embed], components: rows };
+}
+
+export async function cmdCoManagerPanel(src: CommandSource, teamArg?: string): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const user = getSourceUser(src);
+  const { config, season } = await getOrCreateActiveSeason(guildId);
+  const { team, error } = await resolveAuthorizedTeam(
+    season.id,
+    user.id,
+    isStaffOrAdmin(src, config.staffRoleId),
+    teamArg,
+    getSourceRoleIds(src)
+  );
+  if (!team) {
+    await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
+    return;
+  }
+  const outsideWarRoom = Boolean(team.officeChannelId && src.channelId !== team.officeChannelId);
+  const payload = await buildCoManagerPanelPayload(team.id);
+  await replySource(src, { ...payload, ephemeral: outsideWarRoom });
+}
+
+export async function cmdCoManagerAssign(
+  src: CommandSource,
+  targetUserId: string,
+  targetIsBot = false,
+  roleArg?: string,
+  teamArg?: string
+): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const user = getSourceUser(src);
+  const { config, season } = await getOrCreateActiveSeason(guildId);
+  const preset = roleArg ? resolveCoManagerPresetKey(roleArg) || 'FULL' : 'FULL';
+  const res = await assignOrUpdateTeamCoManager({
+    seasonId: season.id,
+    guildId,
+    guild: src.guild || null,
+    actorId: user.id,
+    isAdmin: isStaffOrAdmin(src, config.staffRoleId),
+    targetUserId,
+    targetIsBot,
+    teamInput: teamArg,
+    preset,
+  });
+  const isPrivate = Boolean(res.team?.officeChannelId && src.channelId !== res.team.officeChannelId);
+  await replySource(src, { content: res.message, ephemeral: !res.success || isPrivate });
+}
+
+export async function cmdCoManagerWork(
+  src: CommandSource,
+  targetUserId: string,
+  roleArg: string,
+  teamArg?: string
+): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const user = getSourceUser(src);
+  const { config, season } = await getOrCreateActiveSeason(guildId);
+  const preset = resolveCoManagerPresetKey(roleArg);
+  if (!preset) {
+    await replySource(src, {
+      content: '❌ Unknown work role! Use `FULL`, `AUCTION`, `TACTICS`, or `LINEUP` (or toggle individual tasks in `/comanager panel`).',
+      ephemeral: true,
+    });
+    return;
+  }
+  const res = await updateCoManagerDuties({
+    seasonId: season.id,
+    guildId,
+    guild: src.guild || null,
+    actorId: user.id,
+    isAdmin: isStaffOrAdmin(src, config.staffRoleId),
+    targetUserId,
+    teamInput: teamArg,
+    preset,
+  });
+  await replySource(src, { content: res.message, ephemeral: !res.success });
+}
+
+export async function cmdCoManagerRemove(src: CommandSource, targetUserId: string, teamArg?: string): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const user = getSourceUser(src);
+  const { config, season } = await getOrCreateActiveSeason(guildId);
+  const res = await removeTeamCoManager({
+    seasonId: season.id,
+    guildId,
+    guild: src.guild || null,
+    actorId: user.id,
+    isAdmin: isStaffOrAdmin(src, config.staffRoleId),
+    targetUserId,
+    teamInput: teamArg,
+  });
+  await replySource(src, { content: res.message, ephemeral: !res.success });
+}
+
+export async function cmdCoManagerLeave(src: CommandSource): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const user = getSourceUser(src);
+  const { season } = await getOrCreateActiveSeason(guildId);
+  const res = await removeTeamCoManager({
+    seasonId: season.id,
+    guildId,
+    guild: src.guild || null,
+    actorId: user.id,
+    isAdmin: false,
+    targetUserId: user.id,
+    selfResign: true,
+  });
+  await replySource(src, { content: res.message, ephemeral: !res.success });
 }
