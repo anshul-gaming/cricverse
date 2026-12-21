@@ -134,6 +134,18 @@ export const IPL_FRANCHISES: readonly FranchiseDefinition[] = [
     motto: 'Aava De',
     titlesCount: 1,
   },
+  {
+    code: 'KTK',
+    name: 'Kochi Tuskers Kerala',
+    shortName: 'Kochi',
+    emoji: '🐘',
+    colorHex: '#7C3AED',
+    homeVenue: 'Jawaharlal Nehru Stadium, Kochi',
+    venueCapacity: 40000,
+    homePitchType: 'SPIN_TURNER',
+    motto: 'Tuskers On The Charge',
+    titlesCount: 0,
+  },
 ] as const;
 
 export const FRANCHISE_MAP = new Map<string, FranchiseDefinition>(
@@ -157,6 +169,11 @@ export function resolveTeamCode(input: string): string | null {
     KXIP: 'PBKS',
     LUCKNOW: 'LSG',
     GUJARAT: 'GT',
+    KOCHI: 'KTK',
+    TUSKERS: 'KTK',
+    KERALA: 'KTK',
+    KOCHITUSKERS: 'KTK',
+    KOCHITUSKERSKERALA: 'KTK',
   };
   if (aliases[norm]) return aliases[norm];
 

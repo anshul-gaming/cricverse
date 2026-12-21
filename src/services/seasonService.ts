@@ -12,6 +12,7 @@ import {
   MAX_RETENTION_PRICE_LAKHS,
   classifyCoreRetentionBucket,
   computeStatBasedRetentionPriceLakhs,
+  isNoRtmExpansionTeam,
 } from '../config/constants.js';
 import { ensurePlayerCatalogSeeded, findPlayerByQuery } from './playerService.js';
 import type { FranchiseTeam, GuildConfig, LeagueSeason } from '../../generated/prisma/client/client.js';
@@ -48,8 +49,13 @@ export async function ensureSeasonTeams(seasonId: string, guildId: string, purse
           homeVenue: def.homeVenue,
           homePitchType: def.homePitchType,
           totalPurseLakhs: purseLakhs,
-          rtmCardsLeft: DEFAULT_MAX_RETENTIONS,
+          rtmCardsLeft: isNoRtmExpansionTeam(def.code) ? 0 : DEFAULT_MAX_RETENTIONS,
         },
+      });
+    } else if (isNoRtmExpansionTeam(def.code) && (await prisma.franchiseTeam.findUnique({ where: { seasonId_code: { seasonId, code: def.code } }, select: { rtmCardsLeft: true } }))?.rtmCardsLeft) {
+      await prisma.franchiseTeam.updateMany({
+        where: { seasonId, code: def.code, rtmCardsLeft: { not: 0 } },
+        data: { rtmCardsLeft: 0 },
       });
     }
   }
@@ -401,7 +407,10 @@ export async function syncTeamRtmCardsForSeason(seasonId: string): Promise<void>
 
   for (const team of teams) {
     const used = usedByTeam.get(team.id) ?? 0;
-    const expectedRtmLeft = season.rtmEnabled ? Math.max(0, season.maxRetentions - used) : 0;
+    const expectedRtmLeft =
+      season.rtmEnabled && !isNoRtmExpansionTeam(team.code)
+        ? Math.max(0, season.maxRetentions - used)
+        : 0;
     if (team.rtmCardsLeft !== expectedRtmLeft) {
       await prisma.franchiseTeam.update({
         where: { id: team.id },

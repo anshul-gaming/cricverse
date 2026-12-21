@@ -4,6 +4,7 @@ import {
   ButtonBuilder,
   ButtonStyle,
   EmbedBuilder,
+  StringSelectMenuBuilder,
   type Client,
   type TextBasedChannel,
 } from 'discord.js';
@@ -13,11 +14,19 @@ import {
   AUCTION_SET_ORDER,
   DEFAULT_MAX_CAPPED_INDIAN_RETENTIONS,
   DEFAULT_MAX_UNCAPPED_RETENTIONS,
+  DEFAULT_MIN_RESERVE_PER_EMPTY_SLOT_LAKHS,
+  MAX_UNSOLD_NOMINATIONS_PER_TEAM,
   classifyCoreRetentionBucket,
   computeMaxSafeSpendLakhs,
   nextBidIncrementLakhs,
   resolveAuctionSetKey,
 } from '../config/constants.js';
+import {
+  analyzeTeamAuctionState,
+  evaluatePlayerFitForTeam,
+  getSmartCandidatePoolPlayers,
+} from './auctionAiHelperService.js';
+import { resolveAuthorizedTeam } from './squadService.js';
 import {
   logSoldTrackerEvent,
   logUnsoldTrackerEvent,
@@ -200,25 +209,27 @@ export async function buildAuctionPoolForSeason(seasonId: string, includeUnsold 
 
   const existingLots = await prisma.auctionLot.findMany({
     where: { seasonId },
-    select: { id: true, playerId: true, status: true, auctionSet: true, previousTeamId: true },
+    select: { id: true, playerId: true, status: true, auctionSet: true, basePriceLakhs: true, previousTeamId: true },
   });
   const lotByPlayer = new Map(existingLots.map((l) => [l.playerId, l]));
 
   const allPlayers = await prisma.cricketPlayer.findMany();
   const playerById = new Map(allPlayers.map((p) => [p.id, p]));
 
-  // Backfill previousTeamId & updated IPL auctionSet on queued lots if needed
+  // Backfill previousTeamId, updated IPL auctionSet, & basePriceLakhs on queued lots if needed
   for (const l of existingLots) {
     if (l.status !== 'QUEUED') continue;
     const pSrc = playerById.get(l.playerId);
     const mappedPrev = !l.previousTeamId ? prevTeamIdByPlayerId.get(l.playerId) : undefined;
     const nextSet = pSrc && pSrc.auctionSet !== l.auctionSet ? pSrc.auctionSet : undefined;
-    if (mappedPrev || nextSet) {
+    const nextBase = pSrc && pSrc.basePriceLakhs !== l.basePriceLakhs ? pSrc.basePriceLakhs : undefined;
+    if (mappedPrev || nextSet || nextBase) {
       await prisma.auctionLot.update({
         where: { id: l.id },
         data: {
           ...(mappedPrev ? { previousTeamId: mappedPrev } : {}),
           ...(nextSet ? { auctionSet: nextSet } : {}),
+          ...(nextBase ? { basePriceLakhs: nextBase } : {}),
         },
       });
     }
@@ -626,7 +637,7 @@ async function promptAuctioneerAfterPoolComplete(
   const nextLine = nextPool
     ? `**Up Next:** **${AUCTION_SET_LABELS[nextPool.setKey] || nextPool.setKey}** (**${nextPool.count}** players)`
     : totalUnsold > 0
-    ? `**Up Next:** ♻️ **Accelerated Unsold Round** (**${totalUnsold}** unsold players)`
+    ? `**All Regular Pools Complete!** ♻️ **Unsold Nomination Round Open** (**${totalUnsold}** unsold players — every team may nominate up to **${MAX_UNSOLD_NOMINATIONS_PER_TEAM}** players for Re-Auction!)`
     : '🏆 **All Pools Complete!** No queued or unsold players remain.';
 
   const embed = new EmbedBuilder()
@@ -635,7 +646,11 @@ async function promptAuctioneerAfterPoolComplete(
     .setDescription(
       `• **Pool Summary:** **${soldInPool}** Sold • **${unsoldInPool}** Unsold\n` +
         `• ${nextLine}\n\n` +
-        (ownerId
+        (!nextPool && totalUnsold > 0
+          ? `🎟️ Managers: Click **Pick My 5 Unsold Players** below (or run \`/auction nominate <player>\`) to submit up to **${MAX_UNSOLD_NOMINATIONS_PER_TEAM} picks** for Re-Auction!\n` +
+            `• Mandatory Squad Rule: **15 players min** (**₹${DEFAULT_MIN_RESERVE_PER_EMPTY_SLOT_LAKHS}L** per empty slot locked) • Needs? Run \`/auction helper\`!\n` +
+            (ownerId ? `👑 <@${ownerId}> — Click **Start Nominated Re-Auction** once teams submit their picks!` : '')
+          : ownerId
           ? `👑 <@${ownerId}> — Should we start the next pool now or halt the auction for now? *(Only you can choose)*`
           : '👑 Auctioneer — Start the next pool or halt for now.')
     );
@@ -658,8 +673,18 @@ async function promptAuctioneerAfterPoolComplete(
   } else if (totalUnsold > 0) {
     row.addComponents(
       new ButtonBuilder()
-        .setCustomId(`auc:pool_unsold:${seasonId}:${ownerId}`)
-        .setLabel(`Start Unsold Round (${totalUnsold})`)
+        .setCustomId(`auc:nom_open:${seasonId}`)
+        .setLabel(`Pick My ${MAX_UNSOLD_NOMINATIONS_PER_TEAM} Unsold`)
+        .setStyle(ButtonStyle.Success)
+        .setEmoji('🎟️'),
+      new ButtonBuilder()
+        .setCustomId(`auc:nom_board:${seasonId}`)
+        .setLabel('View Nominations')
+        .setStyle(ButtonStyle.Secondary)
+        .setEmoji('📋'),
+      new ButtonBuilder()
+        .setCustomId(`auc:pool_unsold_nominated:${seasonId}:${ownerId}`)
+        .setLabel('Start Nominated Re-Auction')
         .setStyle(ButtonStyle.Primary)
         .setEmoji('♻️'),
       new ButtonBuilder()
@@ -1990,9 +2015,348 @@ export async function getAuctionPoolDetail(seasonId: string, setKey: string) {
   };
 }
 
+export async function nominateUnsoldPlayerForTeam(opts: {
+  seasonId: string;
+  actorUserId: string;
+  isAdmin: boolean;
+  memberRoleIds?: string[];
+  playerQuery: string;
+  teamOverride?: string;
+}): Promise<{ success: boolean; message: string; teamId?: string }> {
+  const { team, error } = await resolveAuthorizedTeam(
+    opts.seasonId,
+    opts.actorUserId,
+    opts.isAdmin,
+    opts.teamOverride,
+    opts.memberRoleIds || [],
+    'AUCTION'
+  );
+  if (!team) {
+    return { success: false, message: error || '❌ Only Franchise Managers or Auction Co-Managers can nominate Unsold players.' };
+  }
+
+  const player = await findPlayerByQuery(opts.playerQuery);
+  if (!player) {
+    return { success: false, message: `❌ Player matching \`${opts.playerQuery}\` not found.` };
+  }
+
+  const unsoldLot = await prisma.auctionLot.findUnique({
+    where: { seasonId_playerId: { seasonId: opts.seasonId, playerId: player.id } },
+  });
+  if (!unsoldLot || unsoldLot.status !== 'UNSOLD') {
+    return {
+      success: false,
+      message: `❌ **${player.name}** is not currently in the **UNSOLD** pool (status: \`${unsoldLot?.status || 'NOT_IN_AUCTION'}\`).`,
+    };
+  }
+
+  const currentCount = await prisma.unsoldNomination.count({
+    where: { seasonId: opts.seasonId, teamId: team.id },
+  });
+  const alreadyMine = await prisma.unsoldNomination.findUnique({
+    where: { seasonId_teamId_playerId: { seasonId: opts.seasonId, teamId: team.id, playerId: player.id } },
+  });
+  if (alreadyMine) {
+    return {
+      success: false,
+      teamId: team.id,
+      message: `ℹ️ ${team.emoji} **${team.code}** already nominated **${player.name}** (${currentCount}/${MAX_UNSOLD_NOMINATIONS_PER_TEAM}).`,
+    };
+  }
+  if (currentCount >= MAX_UNSOLD_NOMINATIONS_PER_TEAM) {
+    return {
+      success: false,
+      teamId: team.id,
+      message: `❌ ${team.emoji} **${team.code}** already nominated the max **${MAX_UNSOLD_NOMINATIONS_PER_TEAM}/${MAX_UNSOLD_NOMINATIONS_PER_TEAM}** Unsold players! Remove one first in \`/auction nominate\`.`,
+    };
+  }
+
+  await prisma.unsoldNomination.create({
+    data: { seasonId: opts.seasonId, teamId: team.id, playerId: player.id },
+  });
+  const newCount = currentCount + 1;
+  return {
+    success: true,
+    teamId: team.id,
+    message: `🎟️ ${team.emoji} **${team.code}** nominated **${player.name}** (${formatLakhs(player.basePriceLakhs)} base) for Re-Auction! [**${newCount}/${MAX_UNSOLD_NOMINATIONS_PER_TEAM}**]`,
+  };
+}
+
+export async function removeUnsoldNominationForTeam(opts: {
+  seasonId: string;
+  teamId: string;
+  playerQueryOrId: string;
+}): Promise<{ success: boolean; message: string }> {
+  const existing = await prisma.unsoldNomination.findMany({
+    where: { seasonId: opts.seasonId, teamId: opts.teamId },
+    include: { player: true },
+  });
+  const low = opts.playerQueryOrId.trim().toLowerCase();
+  const hit = existing.find(
+    (x) => x.playerId === opts.playerQueryOrId || x.player.name.toLowerCase().includes(low)
+  );
+  if (!hit) {
+    return { success: false, message: `❌ \`${opts.playerQueryOrId}\` is not in your Unsold nominations.` };
+  }
+  await prisma.unsoldNomination.delete({ where: { id: hit.id } });
+  return {
+    success: true,
+    message: `🗑️ Removed **${hit.player.name}** from your Re-Auction nominations (${existing.length - 1}/${MAX_UNSOLD_NOMINATIONS_PER_TEAM}).`,
+  };
+}
+
+export async function autoNominateAiUnsoldForTeam(seasonId: string, teamId: string): Promise<{
+  success: boolean;
+  addedNames: string[];
+  totalCount: number;
+}> {
+  const analysis = await analyzeTeamAuctionState(seasonId, teamId);
+  const existing = await prisma.unsoldNomination.findMany({
+    where: { seasonId, teamId },
+  });
+  const existingIds = new Set(existing.map((e) => e.playerId));
+  const slotsFree = Math.max(0, MAX_UNSOLD_NOMINATIONS_PER_TEAM - existing.length);
+  if (slotsFree === 0) {
+    return { success: true, addedNames: [], totalCount: existing.length };
+  }
+
+  const { items } = await getSmartCandidatePoolPlayers(seasonId, analysis.team.code, { onlyUnsold: true });
+  const ranked = items
+    .filter((i) => !existingIds.has(i.player.id))
+    .map((i) => ({ player: i.player, eval: evaluatePlayerFitForTeam(analysis, i.player) }))
+    .filter((x) => x.eval.safeCapLakhs >= x.player.basePriceLakhs && x.eval.fitScore > 0)
+    .sort((a, b) => b.eval.fitScore - a.eval.fitScore || b.player.overallRating - a.player.overallRating)
+    .slice(0, slotsFree);
+
+  for (const r of ranked) {
+    await prisma.unsoldNomination
+      .create({ data: { seasonId, teamId, playerId: r.player.id } })
+      .catch(() => {});
+  }
+
+  return {
+    success: true,
+    addedNames: ranked.map((r) => `${r.player.name} (Fit ${r.eval.fitScore})`),
+    totalCount: existing.length + ranked.length,
+  };
+}
+
+export async function buildUnsoldNominationsBoardEmbed(seasonId: string): Promise<EmbedBuilder> {
+  const [teams, noms, totalUnsold] = await Promise.all([
+    prisma.franchiseTeam.findMany({ where: { seasonId }, orderBy: { code: 'asc' } }),
+    prisma.unsoldNomination.findMany({
+      where: { seasonId },
+      include: { player: true },
+      orderBy: { createdAt: 'asc' },
+    }),
+    prisma.auctionLot.count({ where: { seasonId, status: 'UNSOLD' } }),
+  ]);
+
+  const byTeam = new Map<string, string[]>();
+  const uniquePlayers = new Set<string>();
+  for (const n of noms) {
+    uniquePlayers.add(n.playerId);
+    const list = byTeam.get(n.teamId) || [];
+    list.push(`${n.player.name} (${formatLakhs(n.player.basePriceLakhs)})`);
+    byTeam.set(n.teamId, list);
+  }
+
+  const lines = teams.map((t) => {
+    const picks = byTeam.get(t.id) || [];
+    return `${t.emoji} **${t.code} (${picks.length}/${MAX_UNSOLD_NOMINATIONS_PER_TEAM}):** ${picks.length > 0 ? picks.join(', ') : '*None yet*'}`;
+  });
+
+  return new EmbedBuilder()
+    .setColor('#38BDF8')
+    .setTitle(`♻️ Unsold Re-Auction Nominations Board (${uniquePlayers.size} Unique Players)`)
+    .setDescription(
+      `**Total Unsold Pool:** ${totalUnsold} players • **Max Picks Per Team:** ${MAX_UNSOLD_NOMINATIONS_PER_TEAM}\n\n` +
+        lines.join('\n')
+    )
+    .setFooter({ text: 'Every team can nominate up to 5 players via /auction nominate or the Pick button!' });
+}
+
+export async function buildUnsoldNominationPanelPayload(seasonId: string, teamId: string) {
+  const [analysis, myNoms, cand] = await Promise.all([
+    analyzeTeamAuctionState(seasonId, teamId),
+    prisma.unsoldNomination.findMany({
+      where: { seasonId, teamId },
+      include: { player: true },
+      orderBy: { createdAt: 'asc' },
+    }),
+    prisma.auctionLot.findMany({
+      where: { seasonId, status: 'UNSOLD' },
+      include: { player: true },
+    }),
+  ]);
+
+  const { team, season } = analysis;
+  const myIds = new Set(myNoms.map((n) => n.playerId));
+  const rankedAvailable = cand
+    .filter((l) => !myIds.has(l.playerId))
+    .map((l) => ({ lot: l, eval: evaluatePlayerFitForTeam(analysis, l.player) }))
+    .sort((a, b) => b.eval.fitScore - a.eval.fitScore || b.lot.player.overallRating - a.lot.player.overallRating)
+    .slice(0, 25);
+
+  const nomText =
+    myNoms.length > 0
+      ? myNoms
+          .map(
+            (n, i) =>
+              `**${i + 1}. ${n.player.name}** (${formatPlayerRoleTag(n.player)} • OVR **${n.player.overallRating}** • Base **${formatLakhs(n.player.basePriceLakhs)}**)`
+          )
+          .join('\n')
+      : `*No Unsold players nominated yet (${myNoms.length}/${MAX_UNSOLD_NOMINATIONS_PER_TEAM}).*`;
+
+  const embed = new EmbedBuilder()
+    .setColor(team.colorHex as `#${string}`)
+    .setTitle(`🎟️ Unsold Re-Auction Picks (${myNoms.length}/${MAX_UNSOLD_NOMINATIONS_PER_TEAM}) — ${team.emoji} ${team.name}`)
+    .setDescription(
+      `Every team can pick up to **${MAX_UNSOLD_NOMINATIONS_PER_TEAM} Unsold players** to bring back for Re-Auction!\n` +
+        `• **Squad:** **${analysis.squadCount}/${season.minSquadSize}** min • **Purse Left:** **${formatLakhs(analysis.remainingPurseLakhs)}** (Max Bid **${formatLakhs(analysis.maxSingleBidLakhs)}** keeping ₹${DEFAULT_MIN_RESERVE_PER_EMPTY_SLOT_LAKHS}L/slot)\n\n` +
+        `**📋 Your Selected Re-Auction Picks:**\n${nomText}`
+    );
+
+  const rows: any[] = [];
+  if (myNoms.length < MAX_UNSOLD_NOMINATIONS_PER_TEAM && rankedAvailable.length > 0) {
+    rows.push(
+      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+        new StringSelectMenuBuilder()
+          .setCustomId(`aucnom:add:${seasonId}:${team.id}`)
+          .setPlaceholder(`➕ Add Unsold Player Ranked by AI Fit (${myNoms.length}/${MAX_UNSOLD_NOMINATIONS_PER_TEAM})`)
+          .addOptions(
+            rankedAvailable.map((r) => ({
+              label: `${r.lot.player.name} (Fit ${r.eval.fitScore} • Base ${formatLakhs(r.lot.player.basePriceLakhs)})`.slice(0, 95),
+              value: r.lot.player.id,
+              description: `${formatPlayerRoleTag(r.lot.player)} • ${r.eval.fillsGaps[0] || 'Backup'} • Cap ${formatLakhs(r.eval.fairMaxBidLakhs)}`.slice(0, 95),
+            }))
+          )
+      )
+    );
+  }
+
+  if (myNoms.length > 0) {
+    rows.push(
+      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+        new StringSelectMenuBuilder()
+          .setCustomId(`aucnom:del:${seasonId}:${team.id}`)
+          .setPlaceholder('🗑️ Remove a Nominated Player')
+          .addOptions(
+            myNoms.map((n) => ({
+              label: `Remove: ${n.player.name} (${formatLakhs(n.player.basePriceLakhs)})`.slice(0, 95),
+              value: n.playerId,
+            }))
+          )
+      )
+    );
+  }
+
+  rows.push(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder()
+        .setCustomId(`aucnom:ai:${seasonId}:${team.id}`)
+        .setLabel('AI Pick Remaining Gaps')
+        .setEmoji('🤖')
+        .setStyle(ButtonStyle.Success),
+      new ButtonBuilder()
+        .setCustomId(`aucnom:clear:${seasonId}:${team.id}`)
+        .setLabel('Clear My Picks')
+        .setEmoji('🧹')
+        .setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder()
+        .setCustomId(`aucnom:refresh:${seasonId}:${team.id}`)
+        .setLabel('Refresh')
+        .setEmoji('🔄')
+        .setStyle(ButtonStyle.Secondary)
+    )
+  );
+
+  return { embeds: [embed], components: rows };
+}
+
+export async function launchNominatedUnsoldReauction(opts: {
+  client: Client;
+  seasonId: string;
+  guildId: string;
+  channelId: string;
+  actorUserId: string;
+  allowAllFallback?: boolean;
+}): Promise<{ ok: boolean; requeuedCount: number; message: string; nominatedMode: boolean }> {
+  const noms = await prisma.unsoldNomination.findMany({
+    where: { seasonId: opts.seasonId },
+    select: { playerId: true },
+  });
+  const nominatedIds = Array.from(new Set(noms.map((n) => n.playerId)));
+
+  let requeued = 0;
+  let nominatedMode = false;
+
+  if (nominatedIds.length > 0) {
+    nominatedMode = true;
+    const res = await prisma.auctionLot.updateMany({
+      where: { seasonId: opts.seasonId, status: 'UNSOLD', playerId: { in: nominatedIds } },
+      data: {
+        status: 'QUEUED',
+        currentBidLakhs: 0,
+        highestTeamId: null,
+        bidCount: 0,
+        endsAt: null,
+        bidHistoryJson: '[]',
+      },
+    });
+    requeued = res.count;
+    await prisma.unsoldNomination.deleteMany({ where: { seasonId: opts.seasonId } });
+  } else if (opts.allowAllFallback) {
+    requeued = await buildAuctionPoolForSeason(opts.seasonId, true);
+  } else {
+    return {
+      ok: false,
+      requeuedCount: 0,
+      nominatedMode: false,
+      message: `ℹ️ No teams have nominated any Unsold players yet! Teams can pick up to **${MAX_UNSOLD_NOMINATIONS_PER_TEAM}** players via **Pick My 5 Unsold** or \`/auction nominate <player>\` (or Admin can run \`/auction unsold mode:all\`).`,
+    };
+  }
+
+  if (requeued === 0) {
+    return {
+      ok: false,
+      requeuedCount: 0,
+      nominatedMode,
+      message: 'ℹ️ No eligible Unsold lots remain to re-queue.',
+    };
+  }
+
+  const nextPool = await findNextQueuedPool(opts.seasonId);
+  if (!nextPool) {
+    return { ok: false, requeuedCount: 0, nominatedMode, message: 'ℹ️ No queued pools ready.' };
+  }
+
+  void startNextQueuedLot({
+    client: opts.client,
+    seasonId: opts.seasonId,
+    guildId: opts.guildId,
+    channelId: opts.channelId,
+    setFilter: nextPool.setKey,
+    continuous: true,
+    announcePool: true,
+    startedByUserId: opts.actorUserId,
+    isAcceleratedUnsold: true,
+  });
+
+  return {
+    ok: true,
+    requeuedCount: requeued,
+    nominatedMode,
+    message:
+      nominatedMode
+        ? `♻️ <@${opts.actorUserId}> launched the **Nominated Unsold Re-Auction** (**${requeued}** manager-nominated players queued, starting with **${AUCTION_SET_LABELS[nextPool.setKey] || nextPool.setKey}**)!`
+        : `♻️ <@${opts.actorUserId}> launched the **Accelerated Unsold Round** (**${requeued}** unsold players queued, starting with **${AUCTION_SET_LABELS[nextPool.setKey] || nextPool.setKey}**)!`,
+  };
+}
+
 export async function handlePoolGateButtonInteraction(opts: {
   client: Client;
-  action: 'pool_next' | 'pool_halt' | 'pool_unsold';
+  action: 'pool_next' | 'pool_halt' | 'pool_unsold' | 'pool_unsold_nominated';
   seasonId: string;
   nextPoolKey?: string;
   allowedUserId: string;
@@ -2031,36 +2395,19 @@ export async function handlePoolGateButtonInteraction(opts: {
     };
   }
 
-  if (opts.action === 'pool_unsold') {
-    const requeued = await buildAuctionPoolForSeason(opts.seasonId, true);
-    if (requeued === 0) {
-      return {
-        allowed: true,
-        updateContent: 'ℹ️ No unsold players remain to run.',
-      };
-    }
-    const nextPool = await findNextQueuedPool(opts.seasonId);
-    if (!nextPool) {
-      return {
-        allowed: true,
-        updateContent: 'ℹ️ No unsold players remain to run.',
-      };
-    }
-    void startNextQueuedLot({
+  if (opts.action === 'pool_unsold' || opts.action === 'pool_unsold_nominated') {
+    const res = await launchNominatedUnsoldReauction({
       client: opts.client,
       seasonId: opts.seasonId,
       guildId: opts.guildId,
       channelId: opts.channelId,
-      setFilter: nextPool.setKey,
-      continuous: true,
-      announcePool: true,
-      startedByUserId: opts.actorUserId,
-      isAcceleratedUnsold: true,
+      actorUserId: opts.actorUserId,
+      allowAllFallback: opts.action === 'pool_unsold',
     });
-    return {
-      allowed: true,
-      updateContent: `♻️ <@${opts.actorUserId}> launched the **Accelerated Unsold Round** (**${requeued}** players re-queued, starting with **${AUCTION_SET_LABELS[nextPool.setKey] || nextPool.setKey}**)!`,
-    };
+    if (!res.ok) {
+      return { allowed: false, updateContent: res.message };
+    }
+    return { allowed: true, updateContent: res.message };
   }
 
   // pool_next

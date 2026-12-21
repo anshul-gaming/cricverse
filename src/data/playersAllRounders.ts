@@ -305,7 +305,7 @@ export const EXTRA_ALL_ROUNDERS: SeededPlayer[] = [
   }),
   definePlayer({
     name: 'Vipraj Nigam', country: 'India', isUncapped: true, age: 21, defaultTeamCode: 'DC',
-    auctionSet: 'UNCAPPED_AR', basePriceLakhs: 30, primaryRole: 'ALL_ROUNDER',
+    auctionSet: 'UNCAPPED_AR', basePriceLakhs: 20, primaryRole: 'ALL_ROUNDER',
     allRounderType: 'SPIN_ALL_ROUNDER', battingHand: 'RHB', battingOrderHint: 'LOWER_ORDER',
     bowlingCategory: 'SPIN', bowlingStyle: 'LEG_SPIN',
     batVsPace: 70, batVsSpin: 71, batPower: 76, batTiming: 69,
@@ -314,7 +314,7 @@ export const EXTRA_ALL_ROUNDERS: SeededPlayer[] = [
   }),
   definePlayer({
     name: 'Anshul Kamboj', country: 'India', isUncapped: true, age: 25, defaultTeamCode: 'CSK',
-    auctionSet: 'UNCAPPED_AR', basePriceLakhs: 30, primaryRole: 'ALL_ROUNDER',
+    auctionSet: 'UNCAPPED_AR', basePriceLakhs: 20, primaryRole: 'ALL_ROUNDER',
     allRounderType: 'PACE_ALL_ROUNDER', battingHand: 'RHB', battingOrderHint: 'LOWER_ORDER',
     bowlingCategory: 'FAST', bowlingStyle: 'RIGHT_ARM_MEDIUM',
     batVsPace: 56, batVsSpin: 52, batPower: 60, batTiming: 54,
@@ -323,7 +323,7 @@ export const EXTRA_ALL_ROUNDERS: SeededPlayer[] = [
   }),
   definePlayer({
     name: 'Swapnil Singh', country: 'India', isUncapped: true, age: 35, defaultTeamCode: 'RCB',
-    auctionSet: 'UNCAPPED_AR', basePriceLakhs: 30, primaryRole: 'ALL_ROUNDER',
+    auctionSet: 'UNCAPPED_AR', basePriceLakhs: 20, primaryRole: 'ALL_ROUNDER',
     allRounderType: 'SPIN_ALL_ROUNDER', battingHand: 'RHB', battingOrderHint: 'LOWER_ORDER',
     bowlingCategory: 'SPIN', bowlingStyle: 'LEFT_ARM_ORTHODOX',
     batVsPace: 64, batVsSpin: 66, batPower: 68, batTiming: 64,
@@ -332,7 +332,7 @@ export const EXTRA_ALL_ROUNDERS: SeededPlayer[] = [
   }),
   definePlayer({
     name: 'Mahipal Lomror', country: 'India', isUncapped: true, age: 26, defaultTeamCode: 'GT',
-    auctionSet: 'UNCAPPED_AR', basePriceLakhs: 30, primaryRole: 'ALL_ROUNDER',
+    auctionSet: 'UNCAPPED_AR', basePriceLakhs: 20, primaryRole: 'ALL_ROUNDER',
     allRounderType: 'SPIN_ALL_ROUNDER', battingHand: 'LHB', battingOrderHint: 'MIDDLE_ORDER',
     bowlingCategory: 'SPIN', bowlingStyle: 'LEFT_ARM_ORTHODOX',
     batVsPace: 73, batVsSpin: 76, batPower: 79, batTiming: 73,
@@ -341,7 +341,7 @@ export const EXTRA_ALL_ROUNDERS: SeededPlayer[] = [
   }),
   definePlayer({
     name: 'Nishant Sindhu', country: 'India', isUncapped: true, age: 21, defaultTeamCode: 'GT',
-    auctionSet: 'UNCAPPED_AR', basePriceLakhs: 30, primaryRole: 'ALL_ROUNDER',
+    auctionSet: 'UNCAPPED_AR', basePriceLakhs: 20, primaryRole: 'ALL_ROUNDER',
     allRounderType: 'SPIN_ALL_ROUNDER', battingHand: 'LHB', battingOrderHint: 'MIDDLE_ORDER',
     bowlingCategory: 'SPIN', bowlingStyle: 'LEFT_ARM_ORTHODOX',
     batVsPace: 69, batVsSpin: 72, batPower: 71, batTiming: 72,
@@ -350,7 +350,7 @@ export const EXTRA_ALL_ROUNDERS: SeededPlayer[] = [
   }),
   definePlayer({
     name: 'Raj Angad Bawa', country: 'India', isUncapped: true, age: 23, defaultTeamCode: 'MI',
-    auctionSet: 'UNCAPPED_AR', basePriceLakhs: 30, primaryRole: 'ALL_ROUNDER',
+    auctionSet: 'UNCAPPED_AR', basePriceLakhs: 20, primaryRole: 'ALL_ROUNDER',
     allRounderType: 'PACE_ALL_ROUNDER', battingHand: 'LHB', battingOrderHint: 'MIDDLE_ORDER',
     bowlingCategory: 'FAST', bowlingStyle: 'RIGHT_ARM_MEDIUM',
     batVsPace: 70, batVsSpin: 68, batPower: 74, batTiming: 70,
@@ -359,7 +359,7 @@ export const EXTRA_ALL_ROUNDERS: SeededPlayer[] = [
   }),
   definePlayer({
     name: 'Suryansh Shedge', country: 'India', isUncapped: true, age: 23, defaultTeamCode: 'PBKS',
-    auctionSet: 'UNCAPPED_AR', basePriceLakhs: 30, primaryRole: 'ALL_ROUNDER',
+    auctionSet: 'UNCAPPED_AR', basePriceLakhs: 20, primaryRole: 'ALL_ROUNDER',
     allRounderType: 'PACE_ALL_ROUNDER', battingHand: 'RHB', battingOrderHint: 'FINISHER',
     bowlingCategory: 'FAST', bowlingStyle: 'RIGHT_ARM_MEDIUM',
     batVsPace: 72, batVsSpin: 70, batPower: 80, batTiming: 71,
@@ -368,7 +368,7 @@ export const EXTRA_ALL_ROUNDERS: SeededPlayer[] = [
   }),
   definePlayer({
     name: 'Arshin Kulkarni', country: 'India', isUncapped: true, age: 21, defaultTeamCode: 'LSG',
-    auctionSet: 'UNCAPPED_AR', basePriceLakhs: 30, primaryRole: 'ALL_ROUNDER',
+    auctionSet: 'UNCAPPED_AR', basePriceLakhs: 20, primaryRole: 'ALL_ROUNDER',
     allRounderType: 'PACE_ALL_ROUNDER', battingHand: 'RHB', battingOrderHint: 'OPENER',
     bowlingCategory: 'FAST', bowlingStyle: 'RIGHT_ARM_MEDIUM',
     batVsPace: 71, batVsSpin: 69, batPower: 76, batTiming: 71,
@@ -377,7 +377,7 @@ export const EXTRA_ALL_ROUNDERS: SeededPlayer[] = [
   }),
   definePlayer({
     name: 'Abhinandan Singh', country: 'India', isUncapped: true, age: 24, defaultTeamCode: 'RCB',
-    auctionSet: 'UNCAPPED_AR', basePriceLakhs: 30, primaryRole: 'ALL_ROUNDER',
+    auctionSet: 'UNCAPPED_AR', basePriceLakhs: 20, primaryRole: 'ALL_ROUNDER',
     allRounderType: 'PACE_ALL_ROUNDER', battingHand: 'RHB', battingOrderHint: 'LOWER_ORDER',
     bowlingCategory: 'FAST', bowlingStyle: 'RIGHT_ARM_MEDIUM',
     batVsPace: 58, batVsSpin: 56, batPower: 62, batTiming: 58,

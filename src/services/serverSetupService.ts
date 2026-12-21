@@ -399,7 +399,7 @@ export async function syncEftpServerStructure(opts: {
     deletedChannels = cleanup.deletedChannels;
   }
 
-  // 1. Ensure Core Roles & All 10 Franchise Roles
+  // 1. Ensure Core Roles & All Franchise Roles
   const coachRole = await ensureRole(guild, {
     name: '🏟️ | Coaches',
     keywords: ['coaches', 'managers'],
@@ -784,7 +784,7 @@ export async function syncEftpServerStructure(opts: {
   });
   await Promise.all([enforceUnverifiedDeny(generalCh), enforceUnverifiedDeny(botCmdsCh), enforceUnverifiedDeny(clipsCh)]);
 
-  // 3. STRICT ROLE-GATED PRIVATE TEAM WAR ROOMS (10 Franchises)
+  // 3. STRICT ROLE-GATED PRIVATE TEAM WAR ROOMS (All Franchises)
   const warRooms: Array<{ code: string; channelId: string; roleId: string }> = [];
   for (const team of teams) {
     const teamRole = teamRolesByCode.get(team.code);
@@ -945,7 +945,7 @@ export async function syncEftpServerStructure(opts: {
         {
           name: '1. Franchise Ownership & Privacy',
           value:
-            '• **10 Teams = 10 Managers.** Once assigned, you receive your Franchise Role and access to your private `#war-room`.\n' +
+            '• **11 Teams = 11 Managers.** Once assigned, you receive your Franchise Role and access to your private `#war-room`.\n' +
             '• **Lineups & Tactics are Confidential:** Rival teams cannot see your `#war-room`, Playing XI, or `/tactics` before match kickoff.',
         },
         {
@@ -953,7 +953,7 @@ export async function syncEftpServerStructure(opts: {
           value:
             '• **Max 5 Retentions / RTMs** per franchise: up to **3 Capped Indians**, **1 Foreigner (Overseas)**, and **1 Uncapped Indian** from your previous season squad.\n' +
             '• **Stat-Based Valuation:** Retention cost scales with each player’s 0–100 ratings (**₹18.00 Cr Max**; role players ~₹6 Cr–₹12 Cr, uncapped up to ₹4 Cr).\n' +
-            '• **Unused Slots = 🪪 RTM Cards:** Skip a retention slot to gain a **Right To Match (RTM)** card for the Mega Auction.\n' +
+            '• **Unused Slots = 🪪 RTM Cards:** Skip a retention slot to gain a **Right To Match (RTM)** card for the Mega Auction *(Kochi Tuskers Kerala picks from Unassigned Pools with 0 RTMs)*.\n' +
             '• **₹90.00 Cr Total Purse**, Squad Size **15–25 players**, max **8 Overseas** in full squad.',
         },
         {
@@ -1018,7 +1018,7 @@ export async function syncEftpServerStructure(opts: {
           `Click **📝 Apply as Team Manager** below or run \`/register <team>\`.`
       )
       .addFields({
-        name: '10 IPL Franchises',
+        name: `${IPL_FRANCHISES.length} IPL Franchises`,
         value: IPL_FRANCHISES.map((f) => `${f.emoji} **${f.code}** — ${f.name} (*${f.homeVenue.split(',')[0]}*)`).join('\n'),
       })
       .setFooter({ text: 'CRICVERSE — IPL TEAM MANAGER & AUCTION SIMULATOR' });

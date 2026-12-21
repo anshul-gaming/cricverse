@@ -251,7 +251,7 @@ export const RETAINED_AND_MARQUEE_PLAYERS: SeededPlayer[] = [
   // ================= RR CORE =================
   definePlayer({
     name: 'Vaibhav Suryavanshi', country: 'India', isUncapped: true, age: 15, defaultTeamCode: 'RR',
-    auctionSet: 'UNCAPPED_BAT', basePriceLakhs: 30, primaryRole: 'BATTER', retentionCategory: 'Batters',
+    auctionSet: 'UNCAPPED_BAT', basePriceLakhs: 20, primaryRole: 'BATTER', retentionCategory: 'Batters',
     battingHand: 'LHB', battingOrderHint: 'OPENER', bowlingCategory: 'NONE', bowlingStyle: 'NONE',
     batVsPace: 74, batVsSpin: 73, batPower: 80, batTiming: 75,
     paceSpeed: 18, paceSwing: 16, paceDeath: 16, spinTurn: 28, spinControl: 26,
@@ -311,7 +311,7 @@ export const RETAINED_AND_MARQUEE_PLAYERS: SeededPlayer[] = [
   }),
   definePlayer({
     name: 'Priyansh Arya', country: 'India', isUncapped: true, age: 25, defaultTeamCode: 'PBKS',
-    auctionSet: 'UNCAPPED_BAT', basePriceLakhs: 30, primaryRole: 'BATTER', retentionCategory: 'Batters',
+    auctionSet: 'UNCAPPED_BAT', basePriceLakhs: 20, primaryRole: 'BATTER', retentionCategory: 'Batters',
     battingHand: 'LHB', battingOrderHint: 'OPENER', bowlingCategory: 'NONE', bowlingStyle: 'NONE',
     batVsPace: 77, batVsSpin: 75, batPower: 83, batTiming: 76,
     paceSpeed: 18, paceSwing: 16, paceDeath: 16, spinTurn: 24, spinControl: 24,

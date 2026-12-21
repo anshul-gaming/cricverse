@@ -10,6 +10,7 @@ import {
   TextInputStyle,
   type Interaction,
 } from 'discord.js';
+import { MAX_UNSOLD_NOMINATIONS_PER_TEAM } from '../config/constants.js';
 import type { PitchType } from '../config/teams.js';
 import { FIELD_PRESET_MAP, type FieldPresetKey } from '../config/fieldPresets.js';
 import { prisma } from '../database/prisma.js';
@@ -32,11 +33,19 @@ import {
   type CoManagerPresetKey,
 } from '../services/registrationService.js';
 import {
+  autoNominateAiUnsoldForTeam,
+  buildUnsoldNominationPanelPayload,
+  buildUnsoldNominationsBoardEmbed,
   handlePoolGateButtonInteraction,
   handleRtmButtonInteraction,
+  removeUnsoldNominationForTeam,
   settleActiveLot,
   togglePauseAuction,
 } from '../services/auctionService.js';
+import {
+  buildAuctionHelperMessagePayload,
+  type AuctionHelperTab,
+} from '../services/auctionAiHelperService.js';
 import { handleLiveMatchInteraction } from '../services/liveMatchConsole.js';
 import { renderFieldSettingMap } from '../renderers/cricketGifRenderer.js';
 import {
@@ -45,6 +54,7 @@ import {
   parseJsonIdList,
   parseTeamTactics,
   resetTeamTacticsToDefault,
+  resolveAuthorizedTeam,
   resolvePlannedOverTactics,
   setBatterTacticalPlan,
   setBowlerTacticalPlan,
@@ -82,7 +92,9 @@ import {
 } from '../handlers/leagueHandlers.js';
 import {
   cmdAuctionBidder,
+  cmdAuctionHelper,
   cmdAuctionNext,
+  cmdAuctionNominate,
   cmdAuctionPause,
   cmdAuctionPools,
   cmdAuctionRoomLock,
@@ -215,7 +227,20 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           } else if (sub === 'sold') {
             await cmdAuctionSold(interaction);
           } else if (sub === 'unsold') {
-            await cmdAuctionUnsold(interaction);
+            await cmdAuctionUnsold(interaction, interaction.options.getString('mode') || undefined);
+          } else if (sub === 'helper') {
+            await cmdAuctionHelper(
+              interaction,
+              interaction.options.getString('player') || undefined,
+              interaction.options.getString('team') || undefined
+            );
+          } else if (sub === 'nominate') {
+            await cmdAuctionNominate(
+              interaction,
+              interaction.options.getString('player') || undefined,
+              interaction.options.getBoolean('remove') ?? false,
+              interaction.options.getString('team') || undefined
+            );
           } else if (sub === 'timer') {
             await cmdAuctionTimer(interaction, interaction.options.getInteger('seconds', true));
           } else if (sub === 'sneakpeek') {
@@ -458,7 +483,7 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           }
           const openTeams = teams.filter((t) => !t.managerId);
           if (openTeams.length === 0) {
-            await interaction.reply({ content: '❌ All 10 IPL teams already have managers!', ephemeral: true });
+            await interaction.reply({ content: `❌ All ${teams.length} IPL teams already have managers!`, ephemeral: true });
             return;
           }
           const select = new StringSelectMenuBuilder()
@@ -547,7 +572,40 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           return;
         }
 
-        if (action === 'pool_next' || action === 'pool_halt' || action === 'pool_unsold') {
+        if (action === 'nom_open') {
+          const targetSeasonId = parts[2] || season.id;
+          const memberRoleIds =
+            interaction.member && 'roles' in interaction.member && interaction.member.roles && 'cache' in interaction.member.roles
+              ? Array.from(interaction.member.roles.cache.keys())
+              : [];
+          const { team, error } = await resolveAuthorizedTeam(
+            targetSeasonId,
+            interaction.user.id,
+            admin,
+            undefined,
+            memberRoleIds,
+            'AUCTION'
+          );
+          if (!team) {
+            await interaction.reply({
+              content: error || '❌ Only Franchise Managers or Auction Co-Managers can pick Unsold players.',
+              ephemeral: true,
+            });
+            return;
+          }
+          const panel = await buildUnsoldNominationPanelPayload(targetSeasonId, team.id);
+          await interaction.reply({ ...panel, ephemeral: true });
+          return;
+        }
+
+        if (action === 'nom_board') {
+          const targetSeasonId = parts[2] || season.id;
+          const board = await buildUnsoldNominationsBoardEmbed(targetSeasonId);
+          await interaction.reply({ embeds: [board], ephemeral: true });
+          return;
+        }
+
+        if (action === 'pool_next' || action === 'pool_halt' || action === 'pool_unsold' || action === 'pool_unsold_nominated') {
           const targetSeasonId = parts[2];
           const nextPoolKey = action === 'pool_next' ? parts[3] : undefined;
           const allowedUserId = action === 'pool_next' ? (parts[4] || '') : (parts[3] || '');
@@ -592,6 +650,76 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           await interaction.reply({ content: res.message, ephemeral: true });
           return;
         }
+      }
+
+      if (parts[0] === 'aucnom' && interaction.guildId) {
+        const sub = parts[1];
+        const seasonId = parts[2];
+        const teamId = parts[3];
+        const { config } = await getOrCreateActiveSeason(interaction.guildId);
+        const admin = isStaffOrAdmin(interaction, config.staffRoleId);
+        const team = await prisma.franchiseTeam.findUnique({ where: { id: teamId } });
+        if (!team) {
+          await interaction.reply({ content: '❌ Franchise not found.', ephemeral: true });
+          return;
+        }
+        const memberRoles = (interaction.member as any)?.roles?.cache;
+        const memberRoleIds: string[] = memberRoles ? Array.from(memberRoles.keys()) : [];
+        const auth = hasTeamDuty(team, interaction.user.id, 'AUCTION', { isAdmin: admin, memberRoleIds });
+        if (!auth.allowed) {
+          await interaction.reply({ content: auth.error || '❌ Unauthorized.', ephemeral: true });
+          return;
+        }
+
+        if (sub === 'ai') {
+          const aiRes = await autoNominateAiUnsoldForTeam(seasonId, team.id);
+          await interaction.update(await buildUnsoldNominationPanelPayload(seasonId, team.id));
+          await interaction
+            .followUp({
+              content:
+                aiRes.addedNames.length > 0
+                  ? `🤖 AI added **${aiRes.addedNames.length}** pick(s) for **${team.code}** (**${aiRes.totalCount}/${MAX_UNSOLD_NOMINATIONS_PER_TEAM}**): ${aiRes.addedNames.join(', ')}`
+                  : aiRes.totalCount >= MAX_UNSOLD_NOMINATIONS_PER_TEAM
+                  ? `ℹ️ **${team.code}** already filled all **${MAX_UNSOLD_NOMINATIONS_PER_TEAM}/${MAX_UNSOLD_NOMINATIONS_PER_TEAM}** Unsold nomination slots.`
+                  : 'ℹ️ No affordable Unsold players remain that fit under your squad cap.',
+              ephemeral: true,
+            })
+            .catch(() => {});
+          return;
+        }
+
+        if (sub === 'clear') {
+          await prisma.unsoldNomination.deleteMany({ where: { seasonId, teamId: team.id } });
+          await interaction.update(await buildUnsoldNominationPanelPayload(seasonId, team.id));
+          return;
+        }
+
+        if (sub === 'refresh') {
+          await interaction.update(await buildUnsoldNominationPanelPayload(seasonId, team.id));
+          return;
+        }
+      }
+
+      if (parts[0] === 'auchelp' && parts[1] === 'tab' && interaction.guildId) {
+        const teamId = parts[2];
+        const tab = (parts[3] as AuctionHelperTab) || 'OVERVIEW';
+        const { config } = await getOrCreateActiveSeason(interaction.guildId);
+        const admin = isStaffOrAdmin(interaction, config.staffRoleId);
+        const team = await prisma.franchiseTeam.findUnique({ where: { id: teamId } });
+        if (!team) {
+          await interaction.reply({ content: '❌ Franchise not found.', ephemeral: true });
+          return;
+        }
+        const memberRoles = (interaction.member as any)?.roles?.cache;
+        const memberRoleIds: string[] = memberRoles ? Array.from(memberRoles.keys()) : [];
+        const auth = hasTeamDuty(team, interaction.user.id, undefined, { isAdmin: admin, memberRoleIds });
+        const advisorOk = isMemberAdvisor(interaction.member as any, config.advisorRoleId);
+        if (!auth.allowed && !advisorOk) {
+          await interaction.reply({ content: auth.error || '❌ Only this franchise Manager/Co-Manager can use this AI panel.', ephemeral: true });
+          return;
+        }
+        await interaction.update(await buildAuctionHelperMessagePayload(team.seasonId, team.id, { tab }));
+        return;
       }
 
       if ((parts[0] === 'cmtog' || parts[0] === 'cmbtn') && interaction.guildId) {
@@ -911,6 +1039,87 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         return;
       }
       const parts = interaction.customId.split(':');
+
+      if (parts[0] === 'aucnom' && interaction.guildId) {
+        const sub = parts[1];
+        const seasonId = parts[2];
+        const teamId = parts[3];
+        const playerId = interaction.values[0];
+        const { config } = await getOrCreateActiveSeason(interaction.guildId);
+        const admin = isStaffOrAdmin(interaction, config.staffRoleId);
+        const team = await prisma.franchiseTeam.findUnique({ where: { id: teamId } });
+        if (!team) {
+          await interaction.reply({ content: '❌ Franchise not found.', ephemeral: true });
+          return;
+        }
+        const memberRoles = (interaction.member as any)?.roles?.cache;
+        const memberRoleIds: string[] = memberRoles ? Array.from(memberRoles.keys()) : [];
+        const auth = hasTeamDuty(team, interaction.user.id, 'AUCTION', { isAdmin: admin, memberRoleIds });
+        if (!auth.allowed) {
+          await interaction.reply({ content: auth.error || '❌ Unauthorized.', ephemeral: true });
+          return;
+        }
+
+        if (sub === 'add' && playerId) {
+          const lot = await prisma.auctionLot.findUnique({
+            where: { seasonId_playerId: { seasonId, playerId } },
+            include: { player: true },
+          });
+          if (!lot || lot.status !== 'UNSOLD') {
+            await interaction.reply({ content: '❌ That player is no longer in the Unsold pool.', ephemeral: true });
+            return;
+          }
+          const existingCount = await prisma.unsoldNomination.count({ where: { seasonId, teamId: team.id } });
+          if (existingCount >= MAX_UNSOLD_NOMINATIONS_PER_TEAM) {
+            await interaction.reply({
+              content: `❌ ${team.emoji} **${team.code}** already selected **${MAX_UNSOLD_NOMINATIONS_PER_TEAM}/${MAX_UNSOLD_NOMINATIONS_PER_TEAM}** Unsold players! Remove one first.`,
+              ephemeral: true,
+            });
+            return;
+          }
+          await prisma.unsoldNomination.upsert({
+            where: { seasonId_teamId_playerId: { seasonId, teamId: team.id, playerId } },
+            update: {},
+            create: { seasonId, teamId: team.id, playerId },
+          });
+          await interaction.update(await buildUnsoldNominationPanelPayload(seasonId, team.id));
+          return;
+        }
+
+        if (sub === 'del' && playerId) {
+          await removeUnsoldNominationForTeam({ seasonId, teamId: team.id, playerQueryOrId: playerId });
+          await interaction.update(await buildUnsoldNominationPanelPayload(seasonId, team.id));
+          return;
+        }
+      }
+
+      if (parts[0] === 'auchelp' && parts[1] === 'eval' && interaction.guildId) {
+        const teamId = parts[2];
+        const playerId = interaction.values[0];
+        const { config } = await getOrCreateActiveSeason(interaction.guildId);
+        const admin = isStaffOrAdmin(interaction, config.staffRoleId);
+        const team = await prisma.franchiseTeam.findUnique({ where: { id: teamId } });
+        if (!team) {
+          await interaction.reply({ content: '❌ Franchise not found.', ephemeral: true });
+          return;
+        }
+        const memberRoles = (interaction.member as any)?.roles?.cache;
+        const memberRoleIds: string[] = memberRoles ? Array.from(memberRoles.keys()) : [];
+        const auth = hasTeamDuty(team, interaction.user.id, undefined, { isAdmin: admin, memberRoleIds });
+        const advisorOk = isMemberAdvisor(interaction.member as any, config.advisorRoleId);
+        if (!auth.allowed && !advisorOk) {
+          await interaction.reply({ content: auth.error || '❌ Unauthorized.', ephemeral: true });
+          return;
+        }
+        const player = playerId ? await prisma.cricketPlayer.findUnique({ where: { id: playerId } }) : null;
+        await interaction.update(
+          await buildAuctionHelperMessagePayload(team.seasonId, team.id, {
+            tab: 'ACTIVE_LOT',
+            playerFocus: player,
+          })
+        );
+        return;
+      }
 
       if ((parts[0] === 'cmsel' || parts[0] === 'cmset') && interaction.guildId) {
         const sub = parts[1];

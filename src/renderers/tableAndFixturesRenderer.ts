@@ -135,7 +135,7 @@ export async function renderIplTableCard(
 
   const rowStartY = headerY + headerH + 6;
   const availableH = boxH - (rowStartY - boxY) - 10;
-  const displayRows = rows.slice(0, 10);
+  const displayRows = rows.slice(0, 12);
   const rowH = Math.floor(availableH / Math.max(1, displayRows.length));
 
   const logos = await Promise.all(

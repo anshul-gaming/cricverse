@@ -8,7 +8,14 @@ export const DEFAULT_MIN_SQUAD_SIZE = 15;
 export const DEFAULT_MAX_SQUAD_SIZE = 25;
 export const DEFAULT_MAX_OVERSEAS_SQUAD = 8;
 export const MAX_XI_OVERSEAS = 4;
-export const DEFAULT_MIN_RESERVE_PER_EMPTY_SLOT_LAKHS = 30; // ₹30 L minimum base price per missing slot
+export const DEFAULT_MIN_RESERVE_PER_EMPTY_SLOT_LAKHS = 20; // ₹20 L minimum base price per missing slot (10 left = ₹2.00 Cr locked)
+export const MAX_UNSOLD_NOMINATIONS_PER_TEAM = 5;
+
+export const EXPANSION_POOL_RETENTION_TEAMS = new Set<string>(['KTK']);
+
+export function isNoRtmExpansionTeam(teamCode?: string | null): boolean {
+  return Boolean(teamCode && EXPANSION_POOL_RETENTION_TEAMS.has(teamCode.trim().toUpperCase()));
+}
 
 export type CoreRetentionBucket = 'CAPPED_IND' | 'OVERSEAS' | 'UNCAPPED_IND';
 
@@ -57,7 +64,7 @@ export function computeStatBasedRetentionPriceLakhs(player: {
     if (player.overallRating >= 79) return 350; // ₹3.50 Cr
     if (player.overallRating >= 77) return 275; // ₹2.75 Cr
     if (player.overallRating >= 74) return 200; // ₹2.00 Cr
-    return Math.max(player.basePriceLakhs || 30, 100); // ₹1.00 Cr
+    return Math.max(player.basePriceLakhs || 20, 100); // ₹1.00 Cr
   }
 
   const peakSkill =

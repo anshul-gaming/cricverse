@@ -32,7 +32,9 @@ import {
 } from '../handlers/leagueHandlers.js';
 import {
   cmdAuctionBidder,
+  cmdAuctionHelper,
   cmdAuctionNext,
+  cmdAuctionNominate,
   cmdAuctionPause,
   cmdAuctionPools,
   cmdAuctionRoomLock,
@@ -245,7 +247,11 @@ export async function onMessageCreate(message: Message): Promise<void> {
         } else if (sub === 'sold') {
           await cmdAuctionSold(message);
         } else if (sub === 'unsold') {
-          await cmdAuctionUnsold(message);
+          await cmdAuctionUnsold(message, args[0] || undefined);
+        } else if (sub === 'helper' || sub === 'ai' || sub === 'scout') {
+          await cmdAuctionHelper(message, args.join(' ') || undefined);
+        } else if (sub === 'nominate' || sub === 'nom' || sub === 'reauction') {
+          await cmdAuctionNominate(message, args.join(' ') || undefined);
         } else if (sub === 'timer') {
           const sec = Number(args[0]);
           if (!Number.isFinite(sec)) {
@@ -266,6 +272,17 @@ export async function onMessageCreate(message: Message): Promise<void> {
       case 'pools':
       case 'pool':
         await cmdAuctionPools(message, args.join(' ') || undefined);
+        return;
+
+      case 'aihelper':
+      case 'helper':
+      case 'ai':
+        await cmdAuctionHelper(message, args.join(' ') || undefined);
+        return;
+
+      case 'nominate':
+      case 'nom':
+        await cmdAuctionNominate(message, args.join(' ') || undefined);
         return;
 
       case 'sneakpeek':

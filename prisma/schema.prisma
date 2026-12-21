@@ -50,6 +50,7 @@ model LeagueSeason {
   rosterEntries         TeamRosterPlayer[]
   auctionState          AuctionState?
   auctionLots           AuctionLot[]
+  unsoldNominations     UnsoldNomination[]
   fixtures              MatchFixture[]
   playerStats           SeasonPlayerStat[]
   fantasyEntries        FantasyEntry[]
@@ -101,6 +102,7 @@ model CricketPlayer {
   isCustom          Boolean            @default(false)
   rosterEntries     TeamRosterPlayer[]
   auctionLots       AuctionLot[]
+  unsoldNominations UnsoldNomination[]
   seasonStats       SeasonPlayerStat[]
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
@@ -154,6 +156,7 @@ model FranchiseTeam {
 
   roster               TeamRosterPlayer[]
   highestBids          AuctionLot[]       @relation("HighestBidderTeam")
+  unsoldNominations    UnsoldNomination[]
   homeFixtures         MatchFixture[]     @relation("HomeTeamFixtures")
   awayFixtures         MatchFixture[]     @relation("AwayTeamFixtures")
   playerStats          SeasonPlayerStat[]
@@ -366,4 +369,18 @@ model MatchPrediction {
 
   @@index([fixtureId, status])
   @@index([guildId, userId, status])
+}
+
+model UnsoldNomination {
+  id        String        @id @default(cuid())
+  seasonId  String
+  season    LeagueSeason  @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  teamId    String
+  team      FranchiseTeam @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  playerId  String
+  player    CricketPlayer @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  createdAt DateTime      @default(now())
+
+  @@unique([seasonId, teamId, playerId])
+  @@index([seasonId, teamId])
 }

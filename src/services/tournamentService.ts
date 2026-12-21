@@ -123,7 +123,7 @@ export async function generateSeasonSchedule(
   return {
     success: true,
     matchCount: allPairs.length,
-    message: `📅 Generated **${allPairs.length} league matches** (${mode === 'DOUBLE' ? 'Double Round-Robin' : 'Single Round-Robin'}) for all 10 IPL franchises!`,
+    message: `📅 Generated **${allPairs.length} league matches** (${mode === 'DOUBLE' ? 'Double Round-Robin' : 'Single Round-Robin'}) for all ${teams.length} IPL franchises!`,
   };
 }
 

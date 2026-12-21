@@ -1,7 +1,11 @@
-import { AttachmentBuilder, EmbedBuilder } from 'discord.js';
+import { AttachmentBuilder, ChatInputCommandInteraction, EmbedBuilder } from 'discord.js';
 import { prisma } from '../database/prisma.js';
-import { AUCTION_SET_LABELS, resolveAuctionSetKey } from '../config/constants.js';
-import type { PitchType } from '../config/teams.js';
+import {
+  AUCTION_SET_LABELS,
+  MAX_UNSOLD_NOMINATIONS_PER_TEAM,
+  resolveAuctionSetKey,
+} from '../config/constants.js';
+import { resolveTeamCode, type PitchType } from '../config/teams.js';
 import {
   formatLakhs,
   formatOversFromBalls,
@@ -19,15 +23,28 @@ import {
 import { getOrCreateActiveSeason } from '../services/seasonService.js';
 import {
   applyAuctionRoomPermissions,
+  isMemberAdvisor,
   switchTeamActiveBidder,
   syncAllSeasonBidders,
 } from '../services/registrationService.js';
+import { findPlayerByQuery } from '../services/playerService.js';
+import { getTeamWithSquad, resolveAuthorizedTeam } from '../services/squadService.js';
 import {
+  buildAuctionHelperMessagePayload,
+  type AuctionHelperTab,
+} from '../services/auctionAiHelperService.js';
+import {
+  autoNominateAiUnsoldForTeam,
   buildAuctionPoolForSeason,
+  buildUnsoldNominationPanelPayload,
+  buildUnsoldNominationsBoardEmbed,
   getAuctionPoolDetail,
   getAuctionPoolsOverview,
   getAuctionSetSneakPeek,
+  launchNominatedUnsoldReauction,
+  nominateUnsoldPlayerForTeam,
   placeAuctionBid,
+  removeUnsoldNominationForTeam,
   settleActiveLot,
   startNextQueuedLot,
   stopContinuousAuction,
@@ -258,12 +275,18 @@ export async function cmdAuctionSold(src: CommandSource): Promise<void> {
   await replySource(src, { content: res.message, ephemeral: true });
 }
 
-export async function cmdAuctionUnsold(src: CommandSource): Promise<void> {
+function extractMemberRoleIds(src: CommandSource): string[] {
+  return src.member && 'roles' in src.member && src.member.roles && 'cache' in src.member.roles
+    ? Array.from(src.member.roles.cache.keys())
+    : [];
+}
+
+export async function cmdAuctionUnsold(src: CommandSource, modeArg?: string): Promise<void> {
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
   const { config, season } = await getOrCreateActiveSeason(guildId);
   if (!isStaffOrAdmin(src, config.staffRoleId)) {
-    await replySource(src, '❌ Only Admins / Auctioneers can pass lots or reopen unsold pool.');
+    await replySource(src, '❌ Only Admins / Auctioneers can pass lots or launch unsold re-auctions.');
     return;
   }
   const activeLot = await prisma.auctionLot.findFirst({ where: { seasonId: season.id, status: 'ACTIVE' } });
@@ -273,13 +296,193 @@ export async function cmdAuctionUnsold(src: CommandSource): Promise<void> {
     return;
   }
 
-  const requeued = await buildAuctionPoolForSeason(season.id, true);
-  await replySource(
-    src,
-    requeued > 0
-      ? `♻️ Re-queued **${requeued} unsold players** for the Accelerated Unsold Round! Use \`/auction next\` to begin.`
-      : 'ℹ️ There are currently no unsold players to re-queue.'
-  );
+  const mode = modeArg?.toLowerCase();
+  if (mode === 'all') {
+    const requeued = await buildAuctionPoolForSeason(season.id, true);
+    await replySource(
+      src,
+      requeued > 0
+        ? `♻️ Re-queued all **${requeued} unsold players** for the Accelerated Unsold Round! Use \`/auction start\` or \`/auction next\` to begin.`
+        : 'ℹ️ There are currently no unsold players to re-queue.'
+    );
+    return;
+  }
+
+  const res = await launchNominatedUnsoldReauction({
+    client: src.client,
+    seasonId: season.id,
+    guildId,
+    channelId: src.channelId,
+    actorUserId: getSourceUser(src).id,
+    allowAllFallback: false,
+  });
+  await replySource(src, res.message);
+}
+
+export async function cmdAuctionHelper(
+  src: CommandSource,
+  playerQuery?: string,
+  teamArg?: string
+): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const { config, season } = await getOrCreateActiveSeason(guildId);
+  const user = getSourceUser(src);
+  const roleIds = extractMemberRoleIds(src);
+  const admin = isStaffOrAdmin(src, config.staffRoleId);
+
+  const auth = await resolveAuthorizedTeam(season.id, user.id, admin, teamArg, roleIds);
+  let team = auth.team;
+
+  if (!team && isMemberAdvisor(src.member as any, config.advisorRoleId)) {
+    if (teamArg) {
+      const code = resolveTeamCode(teamArg);
+      if (code) team = await getTeamWithSquad(season.id, code);
+    } else {
+      team = await prisma.franchiseTeam.findFirst({
+        where: { seasonId: season.id, officeChannelId: src.channelId },
+        include: { roster: { include: { player: true } } },
+      });
+    }
+  }
+
+  if (!team) {
+    await replySource(src, {
+      content: auth.error || '❌ You must manage an IPL franchise (or be an Advisor inside a War Room) to open the AI Auction Helper.',
+      ephemeral: true,
+    });
+    return;
+  }
+
+  const outsideWarRoom = Boolean(team.officeChannelId && src.channelId !== team.officeChannelId);
+  if (outsideWarRoom && !(src instanceof ChatInputCommandInteraction)) {
+    await replySource(
+      src,
+      `🔒 AI Auction Strategy is private! Open <#${team.officeChannelId}> or use \`/auction helper\` so rivals cannot see your targets & budget.`
+    );
+    return;
+  }
+
+  await deferIfSlash(src, outsideWarRoom);
+
+  let playerFocus = null;
+  let initialTab: AuctionHelperTab = 'OVERVIEW';
+  if (playerQuery?.trim()) {
+    playerFocus = await findPlayerByQuery(playerQuery.trim());
+    if (!playerFocus) {
+      await replySource(src, {
+        content: `❌ Player matching \`${playerQuery.trim()}\` not found.`,
+        ephemeral: outsideWarRoom,
+      });
+      return;
+    }
+    initialTab = 'ACTIVE_LOT';
+  }
+
+  const payload = await buildAuctionHelperMessagePayload(season.id, team.id, {
+    tab: initialTab,
+    playerFocus,
+  });
+  await replySource(src, { ...payload, ephemeral: outsideWarRoom });
+}
+
+export async function cmdAuctionNominate(
+  src: CommandSource,
+  playerArg?: string,
+  removeFlag = false,
+  teamArg?: string
+): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const { config, season } = await getOrCreateActiveSeason(guildId);
+  const user = getSourceUser(src);
+  const roleIds = extractMemberRoleIds(src);
+  const admin = isStaffOrAdmin(src, config.staffRoleId);
+
+  const cleaned = playerArg?.trim() || '';
+  const low = cleaned.toLowerCase();
+
+  if (low === 'board' || low === 'list') {
+    const board = await buildUnsoldNominationsBoardEmbed(season.id);
+    await replySource(src, { embeds: [board] });
+    return;
+  }
+
+  const auth = await resolveAuthorizedTeam(season.id, user.id, admin, teamArg, roleIds, 'AUCTION');
+  if (!auth.team) {
+    await replySource(src, {
+      content: auth.error || '❌ Only Franchise Managers or Auction Co-Managers can nominate Unsold players.',
+      ephemeral: true,
+    });
+    return;
+  }
+  const team = auth.team;
+  const outsideWarRoom = Boolean(team.officeChannelId && src.channelId !== team.officeChannelId);
+
+  if (!cleaned) {
+    if (outsideWarRoom && !(src instanceof ChatInputCommandInteraction)) {
+      await replySource(
+        src,
+        `🔒 Unsold picker is private! Run \`-nominate\` inside <#${team.officeChannelId}> or use \`/auction nominate\`.`
+      );
+      return;
+    }
+    const panel = await buildUnsoldNominationPanelPayload(season.id, team.id);
+    await replySource(src, { ...panel, ephemeral: outsideWarRoom });
+    return;
+  }
+
+  if (low === 'auto' || low === 'ai') {
+    const aiRes = await autoNominateAiUnsoldForTeam(season.id, team.id);
+    if (aiRes.addedNames.length === 0) {
+      await replySource(src, {
+        content:
+          aiRes.totalCount >= MAX_UNSOLD_NOMINATIONS_PER_TEAM
+            ? `ℹ️ ${team.emoji} **${team.code}** already filled all **${MAX_UNSOLD_NOMINATIONS_PER_TEAM}/${MAX_UNSOLD_NOMINATIONS_PER_TEAM}** Unsold nomination slots.`
+            : 'ℹ️ No affordable Unsold players remain to auto-nominate right now.',
+        ephemeral: true,
+      });
+      return;
+    }
+    const panel = await buildUnsoldNominationPanelPayload(season.id, team.id);
+    await replySource(src, {
+      content: `🤖 AI auto-picked **${aiRes.addedNames.length}** Unsold player(s) for ${team.emoji} **${team.code}** (**${aiRes.totalCount}/${MAX_UNSOLD_NOMINATIONS_PER_TEAM}**): ${aiRes.addedNames.join(', ')}`,
+      ...panel,
+      ephemeral: outsideWarRoom,
+    });
+    return;
+  }
+
+  if (low === 'clear' || low === 'reset') {
+    await prisma.unsoldNomination.deleteMany({ where: { seasonId: season.id, teamId: team.id } });
+    await replySource(src, {
+      content: `🧹 Cleared all Unsold Re-Auction nominations for ${team.emoji} **${team.code}** (0/${MAX_UNSOLD_NOMINATIONS_PER_TEAM}).`,
+      ephemeral: outsideWarRoom,
+    });
+    return;
+  }
+
+  const removeMatch = cleaned.match(/^(?:remove|del|delete|rm)\s+(.+)$/i);
+  if (removeFlag || removeMatch) {
+    const targetQuery = removeMatch ? removeMatch[1].trim() : cleaned;
+    const remRes = await removeUnsoldNominationForTeam({
+      seasonId: season.id,
+      teamId: team.id,
+      playerQueryOrId: targetQuery,
+    });
+    await replySource(src, { content: remRes.message, ephemeral: outsideWarRoom || !remRes.success });
+    return;
+  }
+
+  const nomRes = await nominateUnsoldPlayerForTeam({
+    seasonId: season.id,
+    actorUserId: user.id,
+    isAdmin: admin,
+    memberRoleIds: roleIds,
+    playerQuery: cleaned,
+    teamOverride: teamArg,
+  });
+  await replySource(src, { content: nomRes.message, ephemeral: outsideWarRoom || !nomRes.success });
 }
 
 export async function cmdAuctionTimer(src: CommandSource, seconds: number): Promise<void> {

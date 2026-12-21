@@ -304,7 +304,7 @@ export const EXTRA_BATTERS_AND_KEEPERS: SeededPlayer[] = [
   }),
   definePlayer({
     name: 'Angkrish Raghuvanshi', country: 'India', isUncapped: true, age: 21, defaultTeamCode: 'KKR',
-    auctionSet: 'UNCAPPED_BAT', basePriceLakhs: 30, primaryRole: 'BATTER',
+    auctionSet: 'UNCAPPED_BAT', basePriceLakhs: 20, primaryRole: 'BATTER',
     battingHand: 'RHB', battingOrderHint: 'TOP_ORDER', bowlingCategory: 'NONE', bowlingStyle: 'NONE',
     batVsPace: 77, batVsSpin: 78, batPower: 77, batTiming: 80,
     paceSpeed: 18, paceSwing: 16, paceDeath: 16, spinTurn: 22, spinControl: 22,
@@ -312,7 +312,7 @@ export const EXTRA_BATTERS_AND_KEEPERS: SeededPlayer[] = [
   }),
   definePlayer({
     name: 'Nehal Wadhera', country: 'India', isUncapped: true, age: 25, defaultTeamCode: 'PBKS',
-    auctionSet: 'UNCAPPED_BAT', basePriceLakhs: 30, primaryRole: 'BATTER',
+    auctionSet: 'UNCAPPED_BAT', basePriceLakhs: 20, primaryRole: 'BATTER',
     battingHand: 'LHB', battingOrderHint: 'MIDDLE_ORDER', bowlingCategory: 'SPIN', bowlingStyle: 'LEG_SPIN',
     batVsPace: 76, batVsSpin: 78, batPower: 80, batTiming: 77,
     paceSpeed: 18, paceSwing: 16, paceDeath: 16, spinTurn: 44, spinControl: 42,
@@ -320,7 +320,7 @@ export const EXTRA_BATTERS_AND_KEEPERS: SeededPlayer[] = [
   }),
   definePlayer({
     name: 'Ayush Badoni', country: 'India', isUncapped: true, age: 26, defaultTeamCode: 'LSG',
-    auctionSet: 'UNCAPPED_BAT', basePriceLakhs: 30, primaryRole: 'BATTER',
+    auctionSet: 'UNCAPPED_BAT', basePriceLakhs: 20, primaryRole: 'BATTER',
     battingHand: 'RHB', battingOrderHint: 'FINISHER', bowlingCategory: 'SPIN', bowlingStyle: 'OFF_SPIN',
     batVsPace: 76, batVsSpin: 79, batPower: 80, batTiming: 77,
     paceSpeed: 18, paceSwing: 16, paceDeath: 16, spinTurn: 56, spinControl: 58,
@@ -328,7 +328,7 @@ export const EXTRA_BATTERS_AND_KEEPERS: SeededPlayer[] = [
   }),
   definePlayer({
     name: 'Naman Dhir', country: 'India', isUncapped: true, age: 26, defaultTeamCode: 'MI',
-    auctionSet: 'UNCAPPED_BAT', basePriceLakhs: 30, primaryRole: 'BATTER',
+    auctionSet: 'UNCAPPED_BAT', basePriceLakhs: 20, primaryRole: 'BATTER',
     battingHand: 'RHB', battingOrderHint: 'FINISHER', bowlingCategory: 'SPIN', bowlingStyle: 'OFF_SPIN',
     batVsPace: 77, batVsSpin: 77, batPower: 83, batTiming: 77,
     paceSpeed: 18, paceSwing: 16, paceDeath: 16, spinTurn: 58, spinControl: 58,
@@ -336,7 +336,7 @@ export const EXTRA_BATTERS_AND_KEEPERS: SeededPlayer[] = [
   }),
   definePlayer({
     name: 'Abishek Porel', country: 'India', isUncapped: true, age: 23, defaultTeamCode: 'DC',
-    auctionSet: 'UNCAPPED_WK', basePriceLakhs: 30, primaryRole: 'WICKETKEEPER',
+    auctionSet: 'UNCAPPED_WK', basePriceLakhs: 20, primaryRole: 'WICKETKEEPER',
     battingHand: 'LHB', battingOrderHint: 'TOP_ORDER', bowlingCategory: 'NONE', bowlingStyle: 'NONE',
     batVsPace: 77, batVsSpin: 77, batPower: 80, batTiming: 77,
     paceSpeed: 18, paceSwing: 16, paceDeath: 16, spinTurn: 20, spinControl: 20,
@@ -344,7 +344,7 @@ export const EXTRA_BATTERS_AND_KEEPERS: SeededPlayer[] = [
   }),
   definePlayer({
     name: 'Sameer Rizvi', country: 'India', isUncapped: true, age: 22, defaultTeamCode: 'DC',
-    auctionSet: 'UNCAPPED_BAT', basePriceLakhs: 30, primaryRole: 'BATTER',
+    auctionSet: 'UNCAPPED_BAT', basePriceLakhs: 20, primaryRole: 'BATTER',
     battingHand: 'RHB', battingOrderHint: 'FINISHER', bowlingCategory: 'NONE', bowlingStyle: 'NONE',
     batVsPace: 74, batVsSpin: 79, batPower: 84, batTiming: 74,
     paceSpeed: 18, paceSwing: 16, paceDeath: 16, spinTurn: 44, spinControl: 42,
@@ -352,7 +352,7 @@ export const EXTRA_BATTERS_AND_KEEPERS: SeededPlayer[] = [
   }),
   definePlayer({
     name: 'Anuj Rawat', country: 'India', isUncapped: true, age: 26, defaultTeamCode: 'GT',
-    auctionSet: 'UNCAPPED_WK', basePriceLakhs: 30, primaryRole: 'WICKETKEEPER',
+    auctionSet: 'UNCAPPED_WK', basePriceLakhs: 20, primaryRole: 'WICKETKEEPER',
     battingHand: 'LHB', battingOrderHint: 'MIDDLE_ORDER', bowlingCategory: 'NONE', bowlingStyle: 'NONE',
     batVsPace: 73, batVsSpin: 72, batPower: 77, batTiming: 73,
     paceSpeed: 18, paceSwing: 16, paceDeath: 16, spinTurn: 20, spinControl: 20,
@@ -360,7 +360,7 @@ export const EXTRA_BATTERS_AND_KEEPERS: SeededPlayer[] = [
   }),
   definePlayer({
     name: 'Robin Minz', country: 'India', isUncapped: true, age: 23, defaultTeamCode: 'MI',
-    auctionSet: 'UNCAPPED_WK', basePriceLakhs: 30, primaryRole: 'WICKETKEEPER',
+    auctionSet: 'UNCAPPED_WK', basePriceLakhs: 20, primaryRole: 'WICKETKEEPER',
     battingHand: 'LHB', battingOrderHint: 'FINISHER', bowlingCategory: 'NONE', bowlingStyle: 'NONE',
     batVsPace: 72, batVsSpin: 71, batPower: 80, batTiming: 71,
     paceSpeed: 18, paceSwing: 16, paceDeath: 16, spinTurn: 20, spinControl: 20,
@@ -368,7 +368,7 @@ export const EXTRA_BATTERS_AND_KEEPERS: SeededPlayer[] = [
   }),
   definePlayer({
     name: 'Vishnu Vinod', country: 'India', isUncapped: true, age: 32, defaultTeamCode: 'PBKS',
-    auctionSet: 'UNCAPPED_WK', basePriceLakhs: 30, primaryRole: 'WICKETKEEPER',
+    auctionSet: 'UNCAPPED_WK', basePriceLakhs: 20, primaryRole: 'WICKETKEEPER',
     battingHand: 'RHB', battingOrderHint: 'MIDDLE_ORDER', bowlingCategory: 'NONE', bowlingStyle: 'NONE',
     batVsPace: 73, batVsSpin: 72, batPower: 77, batTiming: 73,
     paceSpeed: 18, paceSwing: 16, paceDeath: 16, spinTurn: 20, spinControl: 20,
@@ -376,7 +376,7 @@ export const EXTRA_BATTERS_AND_KEEPERS: SeededPlayer[] = [
   }),
   definePlayer({
     name: 'Kumar Kushagra', country: 'India', isUncapped: true, age: 21, defaultTeamCode: 'GT',
-    auctionSet: 'UNCAPPED_WK', basePriceLakhs: 30, primaryRole: 'WICKETKEEPER',
+    auctionSet: 'UNCAPPED_WK', basePriceLakhs: 20, primaryRole: 'WICKETKEEPER',
     battingHand: 'RHB', battingOrderHint: 'MIDDLE_ORDER', bowlingCategory: 'NONE', bowlingStyle: 'NONE',
     batVsPace: 72, batVsSpin: 73, batPower: 75, batTiming: 74,
     paceSpeed: 18, paceSwing: 16, paceDeath: 16, spinTurn: 20, spinControl: 20,
@@ -384,7 +384,7 @@ export const EXTRA_BATTERS_AND_KEEPERS: SeededPlayer[] = [
   }),
   definePlayer({
     name: 'Shubham Dubey', country: 'India', isUncapped: true, age: 31, defaultTeamCode: 'RR',
-    auctionSet: 'UNCAPPED_BAT', basePriceLakhs: 30, primaryRole: 'BATTER',
+    auctionSet: 'UNCAPPED_BAT', basePriceLakhs: 20, primaryRole: 'BATTER',
     battingHand: 'LHB', battingOrderHint: 'FINISHER', bowlingCategory: 'NONE', bowlingStyle: 'NONE',
     batVsPace: 74, batVsSpin: 74, batPower: 80, batTiming: 73,
     paceSpeed: 18, paceSwing: 16, paceDeath: 16, spinTurn: 20, spinControl: 20,
@@ -392,7 +392,7 @@ export const EXTRA_BATTERS_AND_KEEPERS: SeededPlayer[] = [
   }),
   definePlayer({
     name: 'Abdul Samad', country: 'India', isUncapped: true, age: 24, defaultTeamCode: 'LSG',
-    auctionSet: 'UNCAPPED_BAT', basePriceLakhs: 30, primaryRole: 'BATTER',
+    auctionSet: 'UNCAPPED_BAT', basePriceLakhs: 20, primaryRole: 'BATTER',
     battingHand: 'RHB', battingOrderHint: 'FINISHER', bowlingCategory: 'SPIN', bowlingStyle: 'LEG_SPIN',
     batVsPace: 76, batVsSpin: 75, batPower: 86, batTiming: 74,
     paceSpeed: 18, paceSwing: 16, paceDeath: 16, spinTurn: 46, spinControl: 44,
@@ -400,7 +400,7 @@ export const EXTRA_BATTERS_AND_KEEPERS: SeededPlayer[] = [
   }),
   definePlayer({
     name: 'Shaik Rasheed', country: 'India', isUncapped: true, age: 21, defaultTeamCode: 'CSK',
-    auctionSet: 'UNCAPPED_BAT', basePriceLakhs: 30, primaryRole: 'BATTER',
+    auctionSet: 'UNCAPPED_BAT', basePriceLakhs: 20, primaryRole: 'BATTER',
     battingHand: 'RHB', battingOrderHint: 'TOP_ORDER', bowlingCategory: 'NONE', bowlingStyle: 'NONE',
     batVsPace: 72, batVsSpin: 74, batPower: 71, batTiming: 77,
     paceSpeed: 18, paceSwing: 16, paceDeath: 16, spinTurn: 20, spinControl: 20,
@@ -408,7 +408,7 @@ export const EXTRA_BATTERS_AND_KEEPERS: SeededPlayer[] = [
   }),
   definePlayer({
     name: 'Swastik Chikara', country: 'India', isUncapped: true, age: 20, defaultTeamCode: 'RCB',
-    auctionSet: 'UNCAPPED_BAT', basePriceLakhs: 30, primaryRole: 'BATTER',
+    auctionSet: 'UNCAPPED_BAT', basePriceLakhs: 20, primaryRole: 'BATTER',
     battingHand: 'RHB', battingOrderHint: 'OPENER', bowlingCategory: 'NONE', bowlingStyle: 'NONE',
     batVsPace: 72, batVsSpin: 71, batPower: 79, batTiming: 72,
     paceSpeed: 18, paceSwing: 16, paceDeath: 16, spinTurn: 20, spinControl: 20,
@@ -416,7 +416,7 @@ export const EXTRA_BATTERS_AND_KEEPERS: SeededPlayer[] = [
   }),
   definePlayer({
     name: 'Abhinav Manohar', country: 'India', isUncapped: true, age: 31, defaultTeamCode: 'SRH',
-    auctionSet: 'UNCAPPED_BAT', basePriceLakhs: 30, primaryRole: 'BATTER',
+    auctionSet: 'UNCAPPED_BAT', basePriceLakhs: 20, primaryRole: 'BATTER',
     battingHand: 'RHB', battingOrderHint: 'FINISHER', bowlingCategory: 'NONE', bowlingStyle: 'NONE',
     batVsPace: 75, batVsSpin: 74, batPower: 84, batTiming: 74,
     paceSpeed: 18, paceSwing: 16, paceDeath: 16, spinTurn: 20, spinControl: 20,
@@ -424,7 +424,7 @@ export const EXTRA_BATTERS_AND_KEEPERS: SeededPlayer[] = [
   }),
   definePlayer({
     name: 'Aniket Verma', country: 'India', isUncapped: true, age: 24, defaultTeamCode: 'SRH',
-    auctionSet: 'UNCAPPED_BAT', basePriceLakhs: 30, primaryRole: 'BATTER',
+    auctionSet: 'UNCAPPED_BAT', basePriceLakhs: 20, primaryRole: 'BATTER',
     battingHand: 'RHB', battingOrderHint: 'MIDDLE_ORDER', bowlingCategory: 'NONE', bowlingStyle: 'NONE',
     batVsPace: 75, batVsSpin: 76, batPower: 84, batTiming: 74,
     paceSpeed: 18, paceSwing: 16, paceDeath: 16, spinTurn: 20, spinControl: 20,

@@ -45,7 +45,7 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
 
     new SlashCommandBuilder()
       .setName('teams')
-      .setDescription('View all 10 IPL Franchises, managers, squad counts & purses'),
+      .setDescription('View all IPL Franchises, managers, squad counts & purses'),
 
     new SlashCommandBuilder()
       .setName('team')
@@ -75,7 +75,7 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
 
     new SlashCommandBuilder()
       .setName('retentions')
-      .setDescription('View the full Mega Retention List across all 10 IPL teams'),
+      .setDescription('View the full Mega Retention List across all IPL teams'),
 
     new SlashCommandBuilder()
       .setName('retainables')
@@ -180,10 +180,49 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
               )
           )
       )
-      .addSubcommand((sc) => sc.setName('status').setDescription('View live auction status & all 10 team purses'))
+      .addSubcommand((sc) => sc.setName('status').setDescription('View live auction status & all team purses'))
       .addSubcommand((sc) => sc.setName('pause').setDescription('Pause or resume the live auction'))
       .addSubcommand((sc) => sc.setName('sold').setDescription('Immediately gavel-sell the current lot'))
-      .addSubcommand((sc) => sc.setName('unsold').setDescription('Pass current lot OR requeue all unsold players'))
+      .addSubcommand((sc) =>
+        sc
+          .setName('unsold')
+          .setDescription('Pass current lot OR launch Unsold Re-Auction (Nominated Picks or All)')
+          .addStringOption((o) =>
+            o
+              .setName('mode')
+              .setDescription('When no lot is active: launch nominated picks (max 5/team) or all unsold')
+              .setRequired(false)
+              .addChoices(
+                { name: 'Nominated Unsold Picks (Max 5 per team)', value: 'nominated' },
+                { name: 'All Unsold Players', value: 'all' }
+              )
+          )
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('helper')
+          .setDescription('Smart AI Auction Strategist: squad gaps, ₹20L/slot reserve cap & bid verdicts')
+          .addStringOption((o) =>
+            o.setName('player').setDescription('Optional specific player name to evaluate').setRequired(false)
+          )
+          .addStringOption((o) =>
+            o.setName('team').setDescription('Admin / Advisor: inspect a specific franchise').setRequired(false).addChoices(...TEAM_CHOICES)
+          )
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('nominate')
+          .setDescription('Pick up to 5 Unsold players per team for post-pool Re-Auction (omit player for UI picker)')
+          .addStringOption((o) =>
+            o.setName('player').setDescription('Player name, "auto", "clear", or "board"').setRequired(false)
+          )
+          .addBooleanOption((o) =>
+            o.setName('remove').setDescription('Remove this player from your Unsold nominations').setRequired(false)
+          )
+          .addStringOption((o) =>
+            o.setName('team').setDescription('Admin override: team code').setRequired(false).addChoices(...TEAM_CHOICES)
+          )
+      )
       .addSubcommand((sc) =>
         sc
           .setName('timer')
@@ -348,7 +387,7 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
       .addSubcommand((sc) =>
         sc
           .setName('generate')
-          .setDescription('Generate full league schedule for all 10 teams')
+          .setDescription('Generate full league schedule for all IPL franchises')
           .addStringOption((o) =>
             o
               .setName('format')

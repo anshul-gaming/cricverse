@@ -25,6 +25,7 @@ import {
   PITCH_DESCRIPTIONS,
   classifyCoreRetentionBucket,
   computeStatBasedRetentionPriceLakhs,
+  isNoRtmExpansionTeam,
 } from '../config/constants.js';
 import {
   computeNetRunRate,
@@ -109,8 +110,8 @@ export async function cmdHelp(src: CommandSource): Promise<void> {
         name: '📝 Registration & Retentions',
         value:
           '• `/register <team> [note]` (`-register mi`)\n' +
-          '• `/teams` (`-teams`) — View all 10 teams, managers & purses\n' +
-          '• `/retainables [team]` (`-retainables mi`, `-eligible`) — See players you can retain & ₹ prices\n' +
+          '• `/teams` (`-teams`) — View all IPL franchises, managers & purses\n' +
+          '• `/retainables [team]` (`-retainables mi`, `-eligible`) — See players you can retain & ₹ prices *(KTK picks from Unassigned Pools, 0 RTMs)*\n' +
           '• `/retain <player> [price]` (`-retain Rohit Sharma`) — Retain an eligible player\n' +
           '• `/release <player>` (`-release ...`) — Undo retention before lock\n' +
           '• `/retentions` (`-retentions`) — All-team Mega Retention Board',
@@ -123,11 +124,13 @@ export async function cmdHelp(src: CommandSource): Promise<void> {
           '• `/team [code]` (`-team mi`) — Official Logo, Motto, Stadium, Purse & Star Showcase',
       },
       {
-        name: '🔨 Live Mega Auction (IPL Pools & Number-Only Bidding)',
+        name: '🔨 Live Mega Auction (IPL Pools, AI Helper & Unsold Picks)',
         value:
           '• `/pools [pool]` (`-pools [m1|ba1|fa1]`) — Browse all 18 IPL Auction Pools & live player counts\n' +
+          '• `/auction helper [player]` (`-aihelper [player]`) — **Smart AI Strategist:** squad gaps, ₹20L/slot reserve cap & bid verdicts!\n' +
+          '• `/auction nominate [player]` (`-nominate`) — Nominate up to **5 Unsold players** per team for post-pool Re-Auction\n' +
           '• `/auction start [pool]` / `/auction stop` / `/auction next [player|pool]`\n' +
-          '• **Only `@🔨 Auction Bidder` bids:** Simply type a number (`2`, `4.5`, `50l`, `150`) in `#auction-hall` (delegate via `/auction bidder assistant|manager`)\n' +
+          '• **Only `@🔨 Auction Bidder` bids:** Simply type a number (`2`, `4.5`, `50l`, `20l`, `150`) in `#auction-hall` (delegate via `/auction bidder assistant|manager`)\n' +
           '• `/auction roomlock` • `/auction status` • `/auction sneakpeek` • `/auction pause` • `/auction sold` • `/auction unsold`',
       },
       {
@@ -224,7 +227,7 @@ export async function cmdRegister(src: CommandSource, teamArg?: string, note?: s
   if (!teamArg) {
     const openTeams = teams.filter((t) => !t.managerId);
     if (openTeams.length === 0) {
-      await replySource(src, '❌ All 10 IPL franchises currently have managers assigned!');
+      await replySource(src, `❌ All ${teams.length} IPL franchises currently have managers assigned!`);
       return;
     }
     const select = new StringSelectMenuBuilder()
@@ -404,8 +407,9 @@ export async function cmdRetainables(src: CommandSource, teamArg?: string): Prom
     else if (b === 'OVERSEAS') osCount++;
     else uncappedIndCount++;
   }
+  const isExpansionTeam = isNoRtmExpansionTeam(team.code);
   const remPurse = team.totalPurseLakhs - team.spentLakhs;
-  const rtmCards = season.rtmEnabled ? Math.max(0, season.maxRetentions - retained.length) : 0;
+  const rtmCards = season.rtmEnabled && !isExpansionTeam ? Math.max(0, season.maxRetentions - retained.length) : 0;
 
   const listText =
     retained.length > 0
@@ -416,6 +420,8 @@ export async function cmdRetainables(src: CommandSource, teamArg?: string): Prom
             return `${i + 1}. **${r.player.name}** (${cat} • OVR ${r.player.overallRating}) — **${formatLakhs(r.priceLakhs)}**`;
           })
           .join('\n')
+      : isExpansionTeam
+      ? `*No players picked yet! **${team.name}** has no prior-season retention list, so pick up to **${season.maxRetentions}** (**3 Capped IND**, **1 Foreigner**, **1 Uncapped IND**) directly from Unassigned Pools (**0 RTMs**).*`
       : `*No players retained yet! Retain up to **${season.maxRetentions}** (**3 Capped IND**, **1 Foreigner**, **1 Uncapped IND**) — unused slots stay as **🪪 RTM Cards** in the Mega Auction.*`;
 
   const buildBucketField = (bucket: 'CAPPED_IND' | 'OVERSEAS' | 'UNCAPPED_IND') => {

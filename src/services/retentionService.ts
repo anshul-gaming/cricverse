@@ -2,10 +2,12 @@ import { prisma } from '../database/prisma.js';
 import {
   DEFAULT_MAX_CAPPED_INDIAN_RETENTIONS,
   DEFAULT_MAX_UNCAPPED_RETENTIONS,
+  DEFAULT_MIN_RESERVE_PER_EMPTY_SLOT_LAKHS,
   MAX_RETENTION_PRICE_LAKHS,
   classifyCoreRetentionBucket,
   computeMaxSafeSpendLakhs,
   computeStatBasedRetentionPriceLakhs,
+  isNoRtmExpansionTeam,
 } from '../config/constants.js';
 import { resolveTeamCode } from '../config/teams.js';
 import { formatLakhs } from '../utils/formatters.js';
@@ -43,12 +45,14 @@ export async function getEligiblePreviousSeasonPlayers(
   }
 
   const players = await prisma.cricketPlayer.findMany({
-    where: { defaultTeamCode: teamCode },
+    where: isNoRtmExpansionTeam(teamCode) ? { defaultTeamCode: null } : { defaultTeamCode: teamCode },
     orderBy: [{ overallRating: 'desc' }, { name: 'asc' }],
   });
   return {
     players,
-    sourceLabel: `Previous IPL Season ${teamCode} Squad`,
+    sourceLabel: isNoRtmExpansionTeam(teamCode)
+      ? 'Unassigned Auction Pool (Expansion Picks • No RTMs)'
+      : `Previous IPL Season ${teamCode} Squad`,
   };
 }
 
@@ -136,13 +140,17 @@ export async function retainPlayerForTeam(opts: {
   }
 
   const prevCode = await findPlayerPreviousTeamCode(season.id, player.id, player.defaultTeamCode);
-  if (prevCode !== team.code) {
+  const isExpansionTeam = isNoRtmExpansionTeam(team.code);
+  const allowedByExpansionPool = isExpansionTeam && prevCode === null;
+  if (prevCode !== team.code && !allowedByExpansionPool) {
     return {
       success: false,
-      message:
-        `❌ **${player.name}** did not play for ${team.emoji} **${team.name}** in the previous IPL season` +
-        `${prevCode ? ` (belongs to **${prevCode}**)` : ' (Unattached Auction Pool player)'}.\n` +
-        `Run \`/retain\` without a player name to view all eligible **${team.code}** retention candidates & stat prices!`,
+      message: isExpansionTeam
+        ? `❌ **${player.name}** belongs to **${prevCode}**'s previous-season retention list!\n` +
+          `Because ${team.emoji} **${team.name}** is an expansion franchise with no prior squad, you can pick **3 Capped IND + 1 Foreigner + 1 Uncapped IND** directly from **Unassigned Auction Pool** players (use \`/retainables\` to see every eligible pool player!).`
+        : `❌ **${player.name}** did not play for ${team.emoji} **${team.name}** in the previous IPL season` +
+          `${prevCode ? ` (belongs to **${prevCode}**)` : ' (Unattached Auction Pool player)'}.\n` +
+          `Run \`/retain\` without a player name to view all eligible **${team.code}** retention candidates & stat prices!`,
     };
   }
 
@@ -227,7 +235,7 @@ export async function retainPlayerForTeam(opts: {
         success: false,
         message:
           `❌ Insufficient purse! Retaining **${player.name}** at **${formatLakhs(finalPriceLakhs)}** exceeds safe spend **${formatLakhs(guard.maxSafeSpendLakhs)}** ` +
-          `(Purse left: **${formatLakhs(guard.remainingPurseLakhs)}**, ₹30L/slot reserve: **${formatLakhs(guard.mandatoryReserveLakhs)}**).`,
+          `(Purse left: **${formatLakhs(guard.remainingPurseLakhs)}**, ₹${DEFAULT_MIN_RESERVE_PER_EMPTY_SLOT_LAKHS}L/slot reserve: **${formatLakhs(guard.mandatoryReserveLakhs)}**).`,
       };
     }
 
@@ -243,7 +251,8 @@ export async function retainPlayerForTeam(opts: {
     });
 
     const newRetainedTotal = retainedList.length + 1;
-    const nextRtmCards = season.rtmEnabled ? Math.max(0, season.maxRetentions - newRetainedTotal) : 0;
+    const nextRtmCards =
+      season.rtmEnabled && !isExpansionTeam ? Math.max(0, season.maxRetentions - newRetainedTotal) : 0;
 
     await tx.franchiseTeam.update({
       where: { id: team.id },
@@ -353,7 +362,10 @@ export async function releaseRetainedPlayer(opts: {
     const retainedAfter = await tx.teamRosterPlayer.count({
       where: { teamId: team.id, acquiredVia: 'RETENTION' },
     });
-    const nextRtmCards = season.rtmEnabled ? Math.max(0, season.maxRetentions - retainedAfter) : 0;
+    const nextRtmCards =
+      season.rtmEnabled && !isNoRtmExpansionTeam(team.code)
+        ? Math.max(0, season.maxRetentions - retainedAfter)
+        : 0;
 
     await tx.franchiseTeam.update({
       where: { id: team.id },
@@ -402,7 +414,10 @@ export async function getSeasonRetentionSummary(seasonId: string) {
     .map((t) => {
       const teamSpent = t.roster.reduce((sum, r) => sum + r.priceLakhs, 0);
       totalPurseUsedLakhs += teamSpent;
-      const rtmCount = season?.rtmEnabled ? Math.max(0, season.maxRetentions - t.roster.length) : t.rtmCardsLeft;
+      const rtmCount =
+        season?.rtmEnabled && !isNoRtmExpansionTeam(t.code)
+          ? Math.max(0, season.maxRetentions - t.roster.length)
+          : 0;
       const lines = t.roster.map((r) => {
         const b = classifyCoreRetentionBucket(r.player);
         const tag = b === 'UNCAPPED_IND' ? 'Uncapped IND' : b === 'OVERSEAS' ? 'Overseas' : 'Capped IND';
