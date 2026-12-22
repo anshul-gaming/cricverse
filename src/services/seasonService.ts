@@ -364,6 +364,11 @@ export async function applyEftpSeason1Retentions(seasonId: string): Promise<{
       teamAddedLakhs += priceLakhs;
       appliedCount++;
       totalPurseUsedLakhs += priceLakhs;
+      await prisma.auctionLot
+        .deleteMany({
+          where: { seasonId, playerId: dbPlayer.id, status: { in: ['QUEUED', 'UNSOLD'] } },
+        })
+        .catch(() => {});
     }
 
     await prisma.franchiseTeam.update({
@@ -395,7 +400,7 @@ export async function syncTeamRtmCardsForSeason(seasonId: string): Promise<void>
     by: ['teamId', 'acquiredVia'],
     where: {
       seasonId,
-      acquiredVia: { in: ['RETENTION', 'ICON', 'RTM'] },
+      acquiredVia: { in: ['RETENTION', 'RTM'] },
     },
     _count: true,
   });

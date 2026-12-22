@@ -206,6 +206,24 @@ export async function buildAuctionPoolForSeason(seasonId: string, includeUnsold 
   });
   const ownedIds = new Set(retainedOrSold.map((r) => r.playerId));
 
+  // Scrub any stale pre-retention/pre-icon lots so retained or drafted-icon players never appear in the auction queue
+  if (ownedIds.size > 0) {
+    await prisma.auctionLot.deleteMany({
+      where: {
+        seasonId,
+        playerId: { in: Array.from(ownedIds) },
+        status: { in: ['QUEUED', 'UNSOLD'] },
+      },
+    });
+  }
+  await prisma.auctionLot.deleteMany({
+    where: {
+      seasonId,
+      auctionSet: ICON_AUCTION_SET,
+      status: { in: ['QUEUED', 'UNSOLD'] },
+    },
+  });
+
   const prevTeamIdByPlayerId = await resolvePreviousTeamIdMapForSeason(seasonId);
 
   const existingLots = await prisma.auctionLot.findMany({
@@ -555,6 +573,16 @@ async function findNextQueuedPool(
 }
 
 async function pickRandomQueuedLotFromPool(seasonId: string, setKey: string) {
+  const ownedRows = await prisma.teamRosterPlayer.findMany({
+    where: { seasonId },
+    select: { playerId: true },
+  });
+  const ownedIds = ownedRows.map((r) => r.playerId);
+  if (ownedIds.length > 0) {
+    await prisma.auctionLot.deleteMany({
+      where: { seasonId, playerId: { in: ownedIds }, status: 'QUEUED' },
+    });
+  }
   const lots = await prisma.auctionLot.findMany({
     where: { seasonId, status: 'QUEUED', auctionSet: setKey },
   });
@@ -1165,7 +1193,35 @@ async function finalizeLotAward(
       include: { player: true },
     });
     if (!lot || (lot.status !== 'ACTIVE' && lot.status !== 'RTM_WINDOW')) {
-      return { alreadyClosed: true, message: '⚠️ Lot already settled.' };
+      return { alreadyClosed: true, alreadyOwnedBy: null as string | null, message: '⚠️ Lot already settled.' };
+    }
+
+    const existingOwner = await tx.teamRosterPlayer.findUnique({
+      where: { seasonId_playerId: { seasonId, playerId: lot.playerId } },
+      include: { team: true },
+    });
+    if (existingOwner) {
+      await tx.auctionLot.delete({ where: { id: lot.id } });
+      await tx.auctionState.updateMany({
+        where: { seasonId },
+        data: { status: 'ACTIVE', currentLotId: null },
+      });
+      return {
+        alreadyClosed: false,
+        alreadyOwnedBy: `${existingOwner.team.emoji} **${existingOwner.team.name}** (${existingOwner.acquiredVia})`,
+        channelId: lot.channelId,
+        guildId: null as string | null,
+        winningTeam: null as any,
+        player: lot.player,
+        finalPriceLakhs: 0,
+        acquiredVia: opts.acquiredVia,
+        remainingPurseLakhs: 0,
+        squadCount: 0,
+        maxSquadSize: 25,
+        rtmCardsLeft: 0,
+        rtmEnabled: false,
+        message: `⚠️ **${lot.player.name}** was already signed/retained by ${existingOwner.team.emoji} **${existingOwner.team.name}** — stale auction lot cleared with ₹0 charged!`,
+      };
     }
 
     const winningTeam = await tx.franchiseTeam.findUniqueOrThrow({ where: { id: opts.winnerTeamId } });
@@ -1210,6 +1266,7 @@ async function finalizeLotAward(
 
     return {
       alreadyClosed: false,
+      alreadyOwnedBy: null as string | null,
       channelId: lot.channelId,
       guildId: seasonRow.guildId,
       winningTeam,
@@ -1231,6 +1288,14 @@ async function finalizeLotAward(
 
   if (outcome.alreadyClosed) {
     return { success: false, message: outcome.message };
+  }
+  if (outcome.alreadyOwnedBy) {
+    if (outcome.channelId) {
+      const ch = (await client.channels.fetch(outcome.channelId).catch(() => null)) as TextBasedChannel | null;
+      if (ch && 'send' in ch) await ch.send(outcome.message).catch(() => {});
+    }
+    await maybeScheduleNextContinuousLot(client, seasonId);
+    return { success: true, message: outcome.message };
   }
 
   await refreshLotMessage(client, lotId);
@@ -1355,6 +1420,39 @@ export async function settleActiveLot(
   lotId: string,
   reason: 'TIMER' | 'ADMIN_SOLD' | 'ADMIN_UNSOLD'
 ): Promise<{ success: boolean; message: string }> {
+  const preCheckLot = await prisma.auctionLot.findUnique({
+    where: { id: lotId },
+    include: { player: true },
+  });
+  if (preCheckLot?.status === 'RTM_WINDOW' && reason !== 'TIMER') {
+    clearRtmSession(lotId);
+    if (reason === 'ADMIN_SOLD' && preCheckLot.highestTeamId && preCheckLot.currentBidLakhs > 0) {
+      return await finalizeLotAward(client, seasonId, lotId, {
+        winnerTeamId: preCheckLot.highestTeamId,
+        finalPriceLakhs: preCheckLot.currentBidLakhs,
+        acquiredVia: 'AUCTION',
+        extraNote: 'Settled by Admin/Auctioneer during RTM window.',
+      });
+    }
+    // ADMIN_UNSOLD (or invalid RTM bid) clears stuck RTM window cleanly
+    await prisma.$transaction(async (tx) => {
+      await tx.auctionLot.update({
+        where: { id: lotId },
+        data: { status: 'UNSOLD', endsAt: null },
+      });
+      await tx.auctionState.updateMany({
+        where: { seasonId },
+        data: { status: 'ACTIVE', currentLotId: null },
+      });
+    });
+    clearLotTimer(seasonId);
+    await refreshLotMessage(client, lotId);
+    return {
+      success: true,
+      message: `♻️ Cleared stuck RTM window and marked **${preCheckLot.player.name}** UNSOLD.`,
+    };
+  }
+
   const check = await prisma.$transaction(async (tx) => {
     const season = await tx.leagueSeason.findUniqueOrThrow({ where: { id: seasonId } });
     const lot = await tx.auctionLot.findUnique({
@@ -1363,6 +1461,23 @@ export async function settleActiveLot(
     });
     if (!lot || lot.status !== 'ACTIVE') {
       return { kind: 'CLOSED' as const, message: '⚠️ Lot already settled.' };
+    }
+
+    const existingOwner = await tx.teamRosterPlayer.findUnique({
+      where: { seasonId_playerId: { seasonId, playerId: lot.playerId } },
+      include: { team: true },
+    });
+    if (existingOwner) {
+      await tx.auctionLot.delete({ where: { id: lot.id } });
+      await tx.auctionState.updateMany({
+        where: { seasonId },
+        data: { status: 'ACTIVE', currentLotId: null },
+      });
+      return {
+        kind: 'ALREADY_OWNED' as const,
+        channelId: lot.channelId,
+        message: `⚠️ **${lot.player.name}** was already retained/signed by ${existingOwner.team.emoji} **${existingOwner.team.name}**! Stale lot removed.`,
+      };
     }
 
     if (reason === 'ADMIN_SOLD' && (!lot.highestTeamId || lot.currentBidLakhs <= 0)) {
@@ -1400,7 +1515,7 @@ export async function settleActiveLot(
           include: { player: true },
         });
         const prevOs = prevRoster.filter((r) => r.player.isOverseas).length;
-        const prevCore = prevRoster.filter((r) => ['RETENTION', 'ICON', 'RTM'].includes(r.acquiredVia));
+        const prevCore = prevRoster.filter((r) => ['RETENTION', 'RTM'].includes(r.acquiredVia));
         let coreCappedInd = 0;
         let coreOs = 0;
         let coreUncappedInd = 0;
@@ -1459,6 +1574,14 @@ export async function settleActiveLot(
   if (check.kind === 'NO_BIDS_BLOCKED') return { success: false, message: check.message };
   clearLotTimer(seasonId);
   if (check.kind === 'CLOSED') return { success: false, message: check.message };
+  if (check.kind === 'ALREADY_OWNED') {
+    if (check.channelId) {
+      const ch = (await client.channels.fetch(check.channelId).catch(() => null)) as TextBasedChannel | null;
+      if (ch && 'send' in ch) await ch.send(check.message).catch(() => {});
+    }
+    await maybeScheduleNextContinuousLot(client, seasonId);
+    return { success: true, message: check.message };
+  }
 
   if (check.kind === 'UNSOLD') {
     await refreshLotMessage(client, lotId);
@@ -1578,6 +1701,62 @@ export async function handleRtmButtonInteraction(opts: {
 }): Promise<{ success: boolean; message: string; updatePayload?: { embeds: EmbedBuilder[]; components: any[] } }> {
   const sess = activeRtmSessions.get(opts.lotId);
   if (!sess) {
+    // Recovery fallback when Render restarted or DB remained in RTM_WINDOW after in-memory session expired
+    const dbLot = await prisma.auctionLot.findUnique({
+      where: { id: opts.lotId },
+      include: { player: true },
+    });
+    if (dbLot?.status === 'RTM_WINDOW') {
+      const owner = await prisma.teamRosterPlayer.findUnique({
+        where: { seasonId_playerId: { seasonId: dbLot.seasonId, playerId: dbLot.playerId } },
+        include: { team: true },
+      });
+      if (owner) {
+        await prisma.auctionLot.delete({ where: { id: dbLot.id } });
+        await prisma.auctionState.updateMany({
+          where: { seasonId: dbLot.seasonId },
+          data: { status: 'ACTIVE', currentLotId: null },
+        });
+        return {
+          success: true,
+          message: `⚠️ **${dbLot.player.name}** was already retained/signed by ${owner.team.emoji} **${owner.team.name}** — stuck RTM cleared!`,
+          updatePayload: {
+            embeds: [
+              buildRtmPromptEmbed({
+                colorHex: owner.team.colorHex,
+                title: `⚠️ STALE LOT CLEARED — ${dbLot.player.name}`,
+                description: `**${dbLot.player.name}** already belongs to ${owner.team.emoji} **${owner.team.name}**. Auction unblocked!`,
+                footer: 'Run /auction next or /auction start to continue',
+              }),
+            ],
+            components: [],
+          },
+        };
+      }
+      if (dbLot.highestTeamId && dbLot.currentBidLakhs > 0) {
+        const res = await finalizeLotAward(opts.client, dbLot.seasonId, dbLot.id, {
+          winnerTeamId: dbLot.highestTeamId,
+          finalPriceLakhs: dbLot.currentBidLakhs,
+          acquiredVia: 'AUCTION',
+          extraNote: 'Recovered expired RTM session cleanly.',
+        });
+        return {
+          success: res.success,
+          message: res.message,
+          updatePayload: {
+            embeds: [
+              buildRtmPromptEmbed({
+                colorHex: '#22C55E',
+                title: `✅ RTM WINDOW RESOLVED — ${dbLot.player.name}`,
+                description: res.message,
+                footer: 'Auction Lot Settled',
+              }),
+            ],
+            components: [],
+          },
+        };
+      }
+    }
     return { success: false, message: '⚠️ This RTM decision window has already closed.' };
   }
 

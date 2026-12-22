@@ -259,6 +259,14 @@ export async function retainPlayerForTeam(opts: {
       },
     });
 
+    await tx.auctionLot.deleteMany({
+      where: {
+        seasonId: season.id,
+        playerId: player.id,
+        status: { in: ['QUEUED', 'UNSOLD'] },
+      },
+    });
+
     const newRetainedTotal = retainedList.length + 1;
     const nextRtmCards =
       season.rtmEnabled && !isExpansionTeam ? Math.max(0, season.maxRetentions - newRetainedTotal) : 0;

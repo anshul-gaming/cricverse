@@ -14,7 +14,8 @@ const pool = new pg.Pool({
   ssl: connectionString.includes('localhost') ? false : { rejectUnauthorized: false },
   max: 10,
   idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 10000,
+  connectionTimeoutMillis: 25000,
+  keepAlive: true,
   options: '-c search_path=cricverse,public'
 });
 

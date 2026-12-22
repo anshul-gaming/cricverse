@@ -161,6 +161,14 @@ export async function pickFranchiseIcon(opts: {
       },
     });
 
+    await tx.auctionLot.deleteMany({
+      where: {
+        seasonId: season.id,
+        playerId: dbPlayer.id,
+        status: { in: ['QUEUED', 'UNSOLD'] },
+      },
+    });
+
     if (ICON_PICK_FEE_LAKHS > 0) {
       await tx.franchiseTeam.update({
         where: { id: team.id },
