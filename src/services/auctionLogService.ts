@@ -245,3 +245,38 @@ export async function logIconReleaseTrackerEvent(opts: {
 
   await postToTracker(opts.client, opts.guildId, embed);
 }
+
+export async function logTradeTrackerEvent(opts: {
+  client: Client;
+  guildId: string;
+  tradeId: string;
+  proposer: { code: string; name: string; emoji: string; colorHex: string };
+  target: { code: string; name: string; emoji: string; colorHex: string };
+  giveNames: string[];
+  getNames: string[];
+  cashDeltaLakhs: number;
+  proposerSpendDelta: number;
+  proposerRemLakhs: number;
+  targetRemLakhs: number;
+}): Promise<void> {
+  const cashNote =
+    opts.cashDeltaLakhs > 0
+      ? `\n💰 **Extra Cash:** ${opts.proposer.code} pays **${formatLakhs(opts.cashDeltaLakhs)}** → ${opts.target.code}`
+      : opts.cashDeltaLakhs < 0
+      ? `\n💰 **Extra Cash:** ${opts.target.code} pays **${formatLakhs(Math.abs(opts.cashDeltaLakhs))}** → ${opts.proposer.code}`
+      : '';
+
+  const embed = new EmbedBuilder()
+    .setColor('#22C55E')
+    .setTitle(`🤝 TRADE COMPLETED — ${opts.proposer.emoji} ${opts.proposer.code} ⇄ ${opts.target.emoji} ${opts.target.code}`)
+    .setDescription(
+      `**${opts.proposer.emoji} ${opts.proposer.code} Sends:** ${opts.giveNames.length ? opts.giveNames.join(', ') : '*All-Cash*'}\n` +
+        `**${opts.target.emoji} ${opts.target.code} Sends:** ${opts.getNames.length ? opts.getNames.join(', ') : '*All-Cash*'}` +
+        cashNote +
+        `\n**Purse Left:** ${opts.proposer.code} **${formatLakhs(opts.proposerRemLakhs)}** • ${opts.target.code} **${formatLakhs(opts.targetRemLakhs)}**`
+    )
+    .setFooter({ text: `Trade ID: ${opts.tradeId}` })
+    .setTimestamp();
+
+  await postToTracker(opts.client, opts.guildId, embed);
+}

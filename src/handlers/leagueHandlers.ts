@@ -76,6 +76,11 @@ import {
   retainPlayerForTeam,
 } from '../services/retentionService.js';
 import {
+  buildTradeListEmbed,
+  proposePlayerTrade,
+  respondToPlayerTrade,
+} from '../services/tradeService.js';
+import {
   logIconPickTrackerEvent,
   logIconReleaseTrackerEvent,
   logReleaseTrackerEvent,
@@ -143,9 +148,10 @@ export async function cmdHelp(src: CommandSource): Promise<void> {
           '• `/auction roomlock` • `/auction status` • `/auction sneakpeek` • `/auction pause` • `/auction sold` • `/auction unsold`',
       },
       {
-        name: '🔒 Squad, Co-Managers, XI & Tactics',
+        name: '🔒 Squad, Co-Managers, Trades & Tactics',
         value:
           '• `/squad [team]` (`-squad csk`) — Full roster, staff & purse\n' +
+          '• `/trade propose|list|accept|reject|cancel` (`-trade ...`) — **Trade Window!** Swap players or do cash deals cleanly inside `#player-trades`\n' +
           '• `/comanager [assign|work|remove|leave]` (`-comanager`) — Appoint Co-Managers & distribute Auction, Retentions, Lineup & Tactics duties!\n' +
           '• `/lineup view|auto|set|captain|vicecaptain|keeper` — **Private!** Generates IRL Playing XI graphic with player photos\n' +
           '• `/tactics` (`-tactics`) — **Private War Room** phase tactics, per-batter tempo/intent, per-bowler fields/plans, vs-batsman matchups & Over 1–20 planner',
@@ -2469,4 +2475,70 @@ export async function cmdIconToggle(src: CommandSource, enabled?: boolean): Prom
       ? '👑 **Franchise Icon Picks Enabled!** Every team can now draft 1 Icon Legend (91–92 OVR) using `/icon pick`.'
       : '🔒 **Franchise Icon Picks Paused!** Existing Icon picks are preserved.'
   );
+}
+
+export async function cmdTradePropose(
+  src: CommandSource,
+  opts: {
+    targetTeam: string;
+    give?: string;
+    get?: string;
+    cash?: string;
+    note?: string;
+  }
+): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const user = getSourceUser(src);
+  const { config, season } = await getOrCreateActiveSeason(guildId);
+
+  await deferIfSlash(src, true);
+  const res = await proposePlayerTrade({
+    client: src.client,
+    guildId,
+    seasonId: season.id,
+    actorUserId: user.id,
+    isAdmin: isStaffOrAdmin(src, config.staffRoleId),
+    memberRoleIds: getSourceRoleIds(src),
+    targetTeamCode: opts.targetTeam,
+    giveRaw: opts.give,
+    getRaw: opts.get,
+    cashRaw: opts.cash,
+    note: opts.note,
+    fallbackChannelId: src.channelId,
+  });
+
+  await replySource(src, { content: res.message, ephemeral: true });
+}
+
+export async function cmdTradeList(src: CommandSource, teamArg?: string): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const { season } = await getOrCreateActiveSeason(guildId);
+  const embed = await buildTradeListEmbed(season.id, teamArg);
+  await replySource(src, { embeds: [embed] });
+}
+
+export async function cmdTradeRespond(
+  src: CommandSource,
+  tradeId: string,
+  action: 'ACCEPT' | 'REJECT' | 'CANCEL'
+): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const user = getSourceUser(src);
+  const { config, season } = await getOrCreateActiveSeason(guildId);
+
+  await deferIfSlash(src, action !== 'ACCEPT');
+  const res = await respondToPlayerTrade({
+    client: src.client,
+    guildId,
+    seasonId: season.id,
+    tradeId: tradeId.trim(),
+    action,
+    actorUserId: user.id,
+    isAdmin: isStaffOrAdmin(src, config.staffRoleId),
+    memberRoleIds: getSourceRoleIds(src),
+  });
+  await replySource(src, { content: res.message, ephemeral: !res.success || action !== 'ACCEPT' });
 }

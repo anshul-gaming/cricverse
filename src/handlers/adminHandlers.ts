@@ -377,3 +377,20 @@ export async function cmdAdminResetAuction(src: CommandSource): Promise<void> {
       `• Run \`/auction start\` whenever you're ready to begin!`
   );
 }
+
+export async function cmdAdminTrades(src: CommandSource, enabled?: boolean): Promise<void> {
+  const state = await requireAdmin(src);
+  if (!state) return;
+
+  const nextVal = enabled ?? !state.season.tradesEnabled;
+  await prisma.leagueSeason.update({
+    where: { id: state.season.id },
+    data: { tradesEnabled: nextVal },
+  });
+  await replySource(
+    src,
+    nextVal
+      ? '🤝 **IPL Trade Window is now OPEN!** Franchises can propose & accept trades in `#player-trades` via `/trade propose`.'
+      : '🔒 **IPL Trade Window is now CLOSED!** No new trade offers or acceptances will go through until re-opened.'
+  );
+}

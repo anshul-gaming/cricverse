@@ -16,6 +16,7 @@ import { prisma } from '../database/prisma.js';
 import { IPL_FRANCHISES } from '../config/teams.js';
 import { getOrCreateActiveSeason } from './seasonService.js';
 import { findServerOnboardingRoles, syncAllSeasonBidders } from './registrationService.js';
+import { buildTradeHubBoardEmbed } from './tradeService.js';
 import { invalidateAuctionHallCache } from '../utils/discordHelpers.js';
 
 const LEGACY_ROLE_NAMES = new Set(
@@ -381,6 +382,7 @@ export async function syncEftpServerStructure(opts: {
     howToPlay: TextChannel;
     registration: TextChannel;
     auction: TextChannel;
+    tradesCh: TextChannel;
     coachesLounge: TextChannel;
     matchArena: TextChannel;
     standings: TextChannel;
@@ -686,7 +688,13 @@ export async function syncEftpServerStructure(opts: {
     parentId: auctionCat.id,
     topic: 'Scout 280+ real IPL & international players via /player view & /player search.',
   });
-  await Promise.all([enforceUnverifiedDeny(franchisesCh), enforceUnverifiedDeny(scoutingCh)]);
+  const tradesCh = await ensureTextChannel(guild, {
+    name: '『🤝』player-trades',
+    slugMatch: ['player-trades', 'trades', 'trade-hub', 'transfers'],
+    parentId: auctionCat.id,
+    topic: 'Official IPL Trade Window! Propose player swaps or cash deals via /trade propose & track completed trades.',
+  });
+  await Promise.all([enforceUnverifiedDeny(franchisesCh), enforceUnverifiedDeny(scoutingCh), enforceUnverifiedDeny(tradesCh)]);
   const coachesLounge = await ensureTextChannel(guild, {
     name: '『🎩』coaches-lounge',
     slugMatch: 'coaches-lounge',
@@ -914,6 +922,7 @@ export async function syncEftpServerStructure(opts: {
       announcementChannelId: announcements.id,
       auctionChannelId: auction.id,
       auctionLogChannelId: auctionTracker.id,
+      tradeChannelId: tradesCh.id,
       matchChannelId: matchArena.id,
       standingsChannelId: standings.id,
       coachRoleId: coachRole?.id ?? null,
@@ -974,7 +983,8 @@ export async function syncEftpServerStructure(opts: {
             '• **Unused Slots = 🪪 RTM Cards:** Skip a retention slot to gain a **Right To Match (RTM)** card for the Mega Auction *(Kochi Tuskers Kerala & Rising Pune Supergiant pick from Unassigned Pools with 0 RTMs)*.\n' +
             '• **👑 Franchise Icon Picks:** Every franchise drafts **1 career-history Legend** (calibrated **91–92 OVR**) via `/icon pick`.\n' +
             '• **₹90.00 Cr Total Purse**, Squad Size **15–25 players** (₹20 L/slot reserve lock to 15), max **8 Overseas** in full squad.\n' +
-            '• **Post-Pool Unsold Re-Auction:** Every team can nominate up to **5 Unsold players** to return after the 18 pools finish.',
+            '• **Post-Pool Unsold Re-Auction:** Every team can nominate up to **5 Unsold players** to return after the 18 pools finish.\n' +
+            '• **Official Trades (<#' + tradesCh.id + '>):** Propose player swaps or cash buyouts via `/trade propose` (max 25 squad, max 8 Overseas; Franchise Icons cannot be traded).',
         },
         {
           name: '3. Matchday Playing XI Regulations',
@@ -1082,6 +1092,7 @@ export async function syncEftpServerStructure(opts: {
           `Click **🎫 Create Ticket** below for a private support thread, or ping <@&${staffRoleRef?.id || coachRole?.id || ''}> with your franchise code (**MI, CSK, RCB, KKR, SRH, DC, RR, PBKS, LSG, GT**).`
       );
     await postOrEditBoardInPlace(supportCh, botId, { embeds: [supportEmbed] });
+    await postOrEditBoardInPlace(tradesCh, botId, { embeds: [buildTradeHubBoardEmbed(tradesCh.id)] });
   }
 
   return {
@@ -1094,6 +1105,7 @@ export async function syncEftpServerStructure(opts: {
       howToPlay,
       registration,
       auction,
+      tradesCh,
       coachesLounge,
       matchArena,
       standings,
@@ -1102,4 +1114,36 @@ export async function syncEftpServerStructure(opts: {
     advisorRole,
     warRooms,
   };
+}
+
+/**
+ * Ensures `『🤝』player-trades` exists cleanly under Mega Auction & Franchises without altering other boards.
+ */
+export async function ensureGuildTradeChannel(guild: Guild): Promise<TextChannel> {
+  const { unverifiedRole } = await findServerOnboardingRoles(guild);
+  const botId = guild.members.me?.id || guild.client.user?.id || '';
+  const auctionCat = await ensureCategory(guild, '🔨 MEGA AUCTION & FRANCHISES', 'mega auction');
+  if (unverifiedRole) {
+    await auctionCat.permissionOverwrites
+      .edit(unverifiedRole.id, { ViewChannel: false, SendMessages: false, AddReactions: false, Connect: false })
+      .catch(() => {});
+  }
+  const tradesCh = await ensureTextChannel(guild, {
+    name: '『🤝』player-trades',
+    slugMatch: ['player-trades', 'trades', 'trade-hub', 'transfers'],
+    parentId: auctionCat.id,
+    topic: 'Official IPL Trade Window! Propose player swaps or cash deals via /trade propose & track completed trades.',
+  });
+  if (unverifiedRole) {
+    await tradesCh.permissionOverwrites
+      .edit(unverifiedRole.id, { ViewChannel: false, SendMessages: false, AddReactions: false, Connect: false })
+      .catch(() => {});
+  }
+  await prisma.guildConfig.upsert({
+    where: { guildId: guild.id },
+    update: { tradeChannelId: tradesCh.id },
+    create: { guildId: guild.id, guildName: guild.name, tradeChannelId: tradesCh.id },
+  });
+  await postOrEditBoardInPlace(tradesCh, botId, { embeds: [buildTradeHubBoardEmbed(tradesCh.id)] });
+  return tradesCh;
 }

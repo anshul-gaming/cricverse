@@ -47,6 +47,7 @@ import {
   buildAuctionHelperMessagePayload,
   type AuctionHelperTab,
 } from '../services/auctionAiHelperService.js';
+import { respondToPlayerTrade } from '../services/tradeService.js';
 import { handleLiveMatchInteraction } from '../services/liveMatchConsole.js';
 import { renderFieldSettingMap } from '../renderers/cricketGifRenderer.js';
 import {
@@ -92,6 +93,9 @@ import {
   cmdTactics,
   cmdTeamInfo,
   cmdTeams,
+  cmdTradeList,
+  cmdTradePropose,
+  cmdTradeRespond,
   computeBalancedOverBowlerPlan,
   type TacticsPhaseTab,
   type TacticsTabKey,
@@ -142,6 +146,7 @@ import {
   cmdAdminSack,
   cmdAdminSetLogo,
   cmdAdminStimulus,
+  cmdAdminTrades,
 } from '../handlers/adminHandlers.js';
 
 export async function onInteractionCreate(interaction: Interaction): Promise<void> {
@@ -303,6 +308,27 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
             interaction.options.getString('team') || undefined
           );
           return;
+        case 'trade': {
+          const sub = interaction.options.getSubcommand();
+          if (sub === 'propose') {
+            await cmdTradePropose(interaction, {
+              targetTeam: interaction.options.getString('team', true),
+              give: interaction.options.getString('give') || undefined,
+              get: interaction.options.getString('get') || undefined,
+              cash: interaction.options.getString('cash') || undefined,
+              note: interaction.options.getString('note') || undefined,
+            });
+          } else if (sub === 'list') {
+            await cmdTradeList(interaction, interaction.options.getString('team') || undefined);
+          } else if (sub === 'accept') {
+            await cmdTradeRespond(interaction, interaction.options.getString('id', true), 'ACCEPT');
+          } else if (sub === 'reject') {
+            await cmdTradeRespond(interaction, interaction.options.getString('id', true), 'REJECT');
+          } else if (sub === 'cancel') {
+            await cmdTradeRespond(interaction, interaction.options.getString('id', true), 'CANCEL');
+          }
+          return;
+        }
         case 'squad':
           await cmdSquad(interaction, interaction.options.getString('team') || undefined);
           return;
@@ -490,6 +516,8 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
             await cmdAdminAutoFillSquads(interaction);
           } else if (sub === 'resetauction') {
             await cmdAdminResetAuction(interaction);
+          } else if (sub === 'trades') {
+            await cmdAdminTrades(interaction, interaction.options.getBoolean('enabled') ?? undefined);
           } else if (sub === 'newseason') {
             await cmdAdminNewSeason(
               interaction,
@@ -737,6 +765,32 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           await interaction.reply({ content: res.message, ephemeral: true });
           return;
         }
+      }
+
+      if (parts[0] === 'trade' && interaction.guildId) {
+        const sub = parts[1];
+        const tradeId = parts[2];
+        if (!tradeId || !['accept', 'reject', 'cancel'].includes(sub)) return;
+
+        const { config, season } = await getOrCreateActiveSeason(interaction.guildId);
+        const admin = isStaffOrAdmin(interaction, config.staffRoleId);
+        const memberRoles = (interaction.member as any)?.roles?.cache;
+        const memberRoleIds: string[] = memberRoles ? Array.from(memberRoles.keys()) : [];
+        const action = sub === 'accept' ? 'ACCEPT' : sub === 'reject' ? 'REJECT' : 'CANCEL';
+
+        await interaction.deferReply({ ephemeral: action !== 'ACCEPT' });
+        const res = await respondToPlayerTrade({
+          client: interaction.client,
+          guildId: interaction.guildId,
+          seasonId: season.id,
+          tradeId,
+          action,
+          actorUserId: interaction.user.id,
+          isAdmin: admin,
+          memberRoleIds,
+        });
+        await interaction.editReply({ content: res.message }).catch(() => {});
+        return;
       }
 
       if (parts[0] === 'aucnom' && interaction.guildId) {
@@ -1126,6 +1180,32 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         return;
       }
       const parts = interaction.customId.split(':');
+
+      if (parts[0] === 'trade' && interaction.guildId) {
+        const sub = parts[1];
+        const tradeId = parts[2];
+        if (!tradeId || !['accept', 'reject', 'cancel'].includes(sub)) return;
+
+        const { config, season } = await getOrCreateActiveSeason(interaction.guildId);
+        const admin = isStaffOrAdmin(interaction, config.staffRoleId);
+        const memberRoles = (interaction.member as any)?.roles?.cache;
+        const memberRoleIds: string[] = memberRoles ? Array.from(memberRoles.keys()) : [];
+        const action = sub === 'accept' ? 'ACCEPT' : sub === 'reject' ? 'REJECT' : 'CANCEL';
+
+        await interaction.deferReply({ ephemeral: action !== 'ACCEPT' });
+        const res = await respondToPlayerTrade({
+          client: interaction.client,
+          guildId: interaction.guildId,
+          seasonId: season.id,
+          tradeId,
+          action,
+          actorUserId: interaction.user.id,
+          isAdmin: admin,
+          memberRoleIds,
+        });
+        await interaction.editReply({ content: res.message }).catch(() => {});
+        return;
+      }
 
       if (parts[0] === 'aucnom' && interaction.guildId) {
         const sub = parts[1];

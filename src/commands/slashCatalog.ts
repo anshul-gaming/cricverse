@@ -307,6 +307,65 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
       ),
 
     new SlashCommandBuilder()
+      .setName('trade')
+      .setDescription('IPL Trade Window — Propose, inspect & accept player swaps or cash deals')
+      .addSubcommand((sc) =>
+        sc
+          .setName('propose')
+          .setDescription('Send an official trade proposal to another IPL franchise (posts in #player-trades)')
+          .addStringOption((o) =>
+            o.setName('team').setDescription('Target franchise to trade with').setRequired(true).addChoices(...TEAM_CHOICES)
+          )
+          .addStringOption((o) =>
+            o
+              .setName('give')
+              .setDescription('Comma-separated player(s) you give (omit or "none" for All-Cash buyout)')
+              .setRequired(false)
+          )
+          .addStringOption((o) =>
+            o
+              .setName('get')
+              .setDescription('Comma-separated player(s) you receive (omit or "none" for Cash sale)')
+              .setRequired(false)
+          )
+          .addStringOption((o) =>
+            o
+              .setName('cash')
+              .setDescription('Extra purse adjustment: +2cr (you also pay) or -2cr (they also pay)')
+              .setRequired(false)
+          )
+          .addStringOption((o) =>
+            o.setName('note').setDescription('Optional message for the target manager').setRequired(false)
+          )
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('list')
+          .setDescription('View pending and completed IPL trades')
+          .addStringOption((o) =>
+            o.setName('team').setDescription('Filter by team code').setRequired(false).addChoices(...TEAM_CHOICES)
+          )
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('accept')
+          .setDescription('Accept a pending trade offer sent to your franchise')
+          .addStringOption((o) => o.setName('id').setDescription('Trade ID').setRequired(true))
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('reject')
+          .setDescription('Reject a pending trade offer sent to your franchise')
+          .addStringOption((o) => o.setName('id').setDescription('Trade ID').setRequired(true))
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('cancel')
+          .setDescription('Withdraw a pending trade offer you proposed')
+          .addStringOption((o) => o.setName('id').setDescription('Trade ID').setRequired(true))
+      ),
+
+    new SlashCommandBuilder()
       .setName('comanager')
       .setDescription('Appoint Co-Managers & distribute Retentions, Auction, Lineup & Tactics work')
       .addSubcommand((sc) =>
@@ -636,6 +695,14 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
         sc
           .setName('resetauction')
           .setDescription('Reset all auction/RTM buys & lots back to start (keeps all Retentions & Icons safe)')
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('trades')
+          .setDescription('Open or close the IPL Player Trade Window')
+          .addBooleanOption((o) =>
+            o.setName('enabled').setDescription('Open trade window? (omit to toggle)').setRequired(false)
+          )
       )
       .addSubcommand((sc) =>
         sc

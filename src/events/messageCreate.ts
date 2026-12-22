@@ -35,6 +35,9 @@ import {
   cmdTactics,
   cmdTeamInfo,
   cmdTeams,
+  cmdTradeList,
+  cmdTradePropose,
+  cmdTradeRespond,
 } from '../handlers/leagueHandlers.js';
 import {
   cmdAuctionBidder,
@@ -82,6 +85,7 @@ import {
   cmdAdminSack,
   cmdAdminSetLogo,
   cmdAdminStimulus,
+  cmdAdminTrades,
 } from '../handlers/adminHandlers.js';
 
 const PREFIX = '-';
@@ -234,6 +238,69 @@ export async function onMessageCreate(message: Message): Promise<void> {
       case 'retentionlist':
         await cmdRetentionsList(message);
         return;
+
+      case 'trade':
+      case 'trades': {
+        const sub = args[0]?.toLowerCase();
+        if (!sub || sub === 'list' || sub === 'board') {
+          await cmdTradeList(message, sub ? args[1] : undefined);
+          return;
+        }
+        if (sub === 'accept' && args[1]) {
+          await cmdTradeRespond(message, args[1], 'ACCEPT');
+          return;
+        }
+        if ((sub === 'reject' || sub === 'decline') && args[1]) {
+          await cmdTradeRespond(message, args[1], 'REJECT');
+          return;
+        }
+        if ((sub === 'cancel' || sub === 'withdraw') && args[1]) {
+          await cmdTradeRespond(message, args[1], 'CANCEL');
+          return;
+        }
+        if (sub === 'propose' || FRANCHISE_MAP.has(sub.toUpperCase())) {
+          const rest = sub === 'propose' ? args.slice(1) : [...args];
+          const targetTeam = rest.shift();
+          if (!targetTeam) {
+            await message.reply(
+              'Usage: `-trade propose <TEAM> give:<player1, player2> | get:<player3> | cash:<±2cr>` (or use `/trade propose`)'
+            );
+            return;
+          }
+          if (sub !== 'propose' && rest.length === 0) {
+            await cmdTradeList(message, targetTeam);
+            return;
+          }
+          const rawTail = rest.join(' ');
+          const segments = rawTail.split('|').map((s) => s.trim()).filter(Boolean);
+          let give: string | undefined;
+          let get: string | undefined;
+          let cash: string | undefined;
+          let note: string | undefined;
+          for (const seg of segments) {
+            const m = seg.match(/^(give|get|cash|note)\s*[:=]\s*(.+)$/i);
+            if (!m) continue;
+            const key = m[1].toLowerCase();
+            const val = m[2].trim();
+            if (key === 'give') give = val;
+            else if (key === 'get') get = val;
+            else if (key === 'cash') cash = val;
+            else if (key === 'note') note = val;
+          }
+          if (!give && !get) {
+            await message.reply(
+              'Usage: `-trade propose <TEAM> give:<player(s)> | get:<player(s)> | cash:<±amount>`\n' +
+                'Example: `-trade propose RCB give: Hardik Pandya | get: Virat Kohli | cash: 2cr`\n' +
+                'All-Cash: `-trade propose RCB get: Virat Kohli | cash: 1cr`'
+            );
+            return;
+          }
+          await cmdTradePropose(message, { targetTeam, give, get, cash, note });
+          return;
+        }
+        await cmdTradeList(message, undefined);
+        return;
+      }
 
       case 'icon':
       case 'icons': {
@@ -628,6 +695,10 @@ export async function onMessageCreate(message: Message): Promise<void> {
           await cmdAdminAutoFillSquads(message);
         } else if (sub === 'resetauction') {
           await cmdAdminResetAuction(message);
+        } else if (sub === 'trades' || sub === 'trade') {
+          const arg0 = args[0]?.toLowerCase();
+          const val = arg0 ? !['off', 'false', 'close', '0'].includes(arg0) : undefined;
+          await cmdAdminTrades(message, val);
         } else if (sub === 'newseason') {
           const type = args[0]?.toUpperCase() === 'MINI' ? 'MINI' : 'MEGA';
           await cmdAdminNewSeason(message, type, true);

@@ -16,6 +16,7 @@ model GuildConfig {
   registrationChannelId String?
   auctionChannelId      String?
   auctionLogChannelId   String?
+  tradeChannelId        String?
   announcementChannelId String?
   matchChannelId        String?
   standingsChannelId    String?
@@ -37,6 +38,7 @@ model LeagueSeason {
   megaAuctionEnabled    Boolean              @default(true)
   iconPicksEnabled      Boolean              @default(true)
   rtmEnabled            Boolean              @default(true)
+  tradesEnabled         Boolean              @default(true)
   status                String               @default("REGISTRATION") // REGISTRATION | RETENTION | AUCTION | SEASON | COMPLETED
   totalPurseLakhs       Int                  @default(9000) // ₹90 Cr
   maxRetentions         Int                  @default(5)
@@ -55,6 +57,7 @@ model LeagueSeason {
   playerStats           SeasonPlayerStat[]
   fantasyEntries        FantasyEntry[]
   predictions           MatchPrediction[]
+  trades                PlayerTrade[]
   createdAt             DateTime             @default(now())
   updatedAt             DateTime             @updatedAt
 
@@ -160,6 +163,8 @@ model FranchiseTeam {
   homeFixtures         MatchFixture[]     @relation("HomeTeamFixtures")
   awayFixtures         MatchFixture[]     @relation("AwayTeamFixtures")
   playerStats          SeasonPlayerStat[]
+  proposedTrades       PlayerTrade[]      @relation("TradeProposerTeam")
+  receivedTrades       PlayerTrade[]      @relation("TradeTargetTeam")
   createdAt            DateTime           @default(now())
   updatedAt            DateTime           @updatedAt
 
@@ -383,4 +388,30 @@ model UnsoldNomination {
 
   @@unique([seasonId, teamId, playerId])
   @@index([seasonId, teamId])
+}
+
+model PlayerTrade {
+  id                     String        @id @default(cuid())
+  seasonId               String
+  season                 LeagueSeason  @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  guildId                String
+  proposerTeamId         String
+  proposerTeam           FranchiseTeam @relation("TradeProposerTeam", fields: [proposerTeamId], references: [id], onDelete: Cascade)
+  targetTeamId           String
+  targetTeam             FranchiseTeam @relation("TradeTargetTeam", fields: [targetTeamId], references: [id], onDelete: Cascade)
+  proposerUserId         String
+  offeredPlayerIdsJson   String        @default("[]")
+  requestedPlayerIdsJson String        @default("[]")
+  cashDeltaLakhs         Int           @default(0) // +ve = proposer also pays target this ₹; -ve = target pays proposer
+  note                   String?
+  status                 String        @default("PENDING") // PENDING | COMPLETED | REJECTED | CANCELLED | EXPIRED
+  channelId              String?
+  messageId              String?
+  respondedByUserId      String?
+  resolvedAt             DateTime?
+  createdAt              DateTime      @default(now())
+  updatedAt              DateTime      @updatedAt
+
+  @@index([seasonId, status])
+  @@index([guildId, status])
 }
