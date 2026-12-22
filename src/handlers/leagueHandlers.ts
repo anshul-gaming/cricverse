@@ -951,6 +951,8 @@ export async function cmdLineupView(src: CommandSource, teamArg?: string): Promi
     subs: mapPlayersToLineupCard(subs, {}),
   }).catch(() => null);
 
+  const xiOsCount = xi.filter((p) => p.isOverseas).length;
+
   const embed = new EmbedBuilder()
     .setColor(team.colorHex as `#${string}`)
     .setTitle(`🔒 Playing XI Showcase — ${team.emoji} ${team.name}`)
@@ -958,6 +960,7 @@ export async function cmdLineupView(src: CommandSource, teamArg?: string): Promi
       (savedXi.length > 0
         ? '*Custom Manager XI*'
         : '*Auto-Generated Optimal XI (save with `/lineup auto` or `/lineup set`)*') +
+        `\n✈️ **Starting XI Overseas:** **${xiOsCount}/4** *(5th Overseas may enter as your 1 Impact Player)*` +
         (outsideWarRoom && team.officeChannelId
           ? `\n📌 *Private tip: Manage your lineup inside <#${team.officeChannelId}>.*`
           : '')

@@ -989,7 +989,7 @@ export async function syncEftpServerStructure(opts: {
         {
           name: '3. Matchday Playing XI Regulations',
           value:
-            '• **Max 4 Overseas** in your Playing XI + Impact Player rule enabled.\n' +
+            '• **Max 4 Overseas in Starting XI** — a **5th Overseas** player may enter during the match via the **1 Impact Player** rule!\n' +
             '• Inside live matches, Coaches can adjust **2D Field Presets**, **Bowling Lines**, **Next Bowler**, **Strategic Timeouts**, and challenge close calls via **15s Interactive DRS**.',
         },
         {

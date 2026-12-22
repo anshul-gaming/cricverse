@@ -2,8 +2,11 @@ import type { Message } from 'discord.js';
 import { resolveAuctionSetKey } from '../config/constants.js';
 import { FRANCHISE_MAP, type PitchType } from '../config/teams.js';
 import { prisma } from '../database/prisma.js';
-import { parseAuctionChatBidLakhs } from '../utils/formatters.js';
-import { placeAuctionBid } from '../services/auctionService.js';
+import {
+  beginPendingAuctionBid,
+  getPendingSeasonIdForChannel,
+  placeAuctionBid,
+} from '../services/auctionService.js';
 import { handleCricVerseGitPull, handleCricVerseGitPullBack } from '../services/gitService.js';
 import { isAuctionHallChannel, isOwnerUser } from '../utils/discordHelpers.js';
 import { logger } from '../utils/logger.js';
@@ -41,6 +44,7 @@ import {
 } from '../handlers/leagueHandlers.js';
 import {
   cmdAuctionBidder,
+  cmdAuctionContinue,
   cmdAuctionHelper,
   cmdAuctionNext,
   cmdAuctionNominate,
@@ -101,44 +105,55 @@ async function tryHandleAuctionChatBid(
   if (!AUCTION_CHAT_BID_REGEX.test(content)) {
     return 'NOT_A_BID';
   }
-  const activeLot = await prisma.auctionLot.findFirst({
-    where: { channelId: message.channelId, status: 'ACTIVE' },
-  });
-  if (!activeLot) {
-    return 'NOT_A_BID';
-  }
-  const refLakhs = activeLot.currentBidLakhs > 0 ? activeLot.currentBidLakhs : activeLot.basePriceLakhs;
-  const amountLakhs = parseAuctionChatBidLakhs(content, refLakhs);
-  if (!amountLakhs) {
-    return 'NOT_A_BID';
-  }
 
-  const memberRoleIds = message.member ? Array.from(message.member.roles.cache.keys()) : [];
-  const res = await placeAuctionBid({
-    client: message.client,
-    seasonId: activeLot.seasonId,
-    lotId: activeLot.id,
-    userId: message.author.id,
-    isAdmin: false,
-    memberRoleIds,
-    explicitAmountLakhs: amountLakhs,
-  });
+  let seasonId = getPendingSeasonIdForChannel(message.channelId);
+  let releasePending = seasonId ? beginPendingAuctionBid(seasonId) : () => {};
 
-  if (res.success) {
-    await message.react('🔨').catch(() => {});
-    return 'ACCEPTED';
-  }
+  try {
+    if (!seasonId) {
+      const activeLot = await prisma.auctionLot.findFirst({
+        where: { channelId: message.channelId, status: 'ACTIVE' },
+        select: { seasonId: true },
+      });
+      if (!activeLot) {
+        return 'NOT_A_BID';
+      }
+      seasonId = activeLot.seasonId;
+      releasePending = beginPendingAuctionBid(seasonId);
+    }
 
-  if ('send' in message.channel) {
-    await message.channel
-      .send({
-        content: `<@${message.author.id}> ${res.message}`,
-        allowedMentions: { users: [message.author.id] },
-      })
-      .then((m) => setTimeout(() => m.delete().catch(() => {}), 5000))
-      .catch(() => {});
+    const memberRoleIds = message.member ? Array.from(message.member.roles.cache.keys()) : [];
+    const res = await placeAuctionBid({
+      client: message.client,
+      seasonId,
+      userId: message.author.id,
+      isAdmin: false,
+      memberRoleIds,
+      rawBidText: content,
+    });
+
+    if (res.noActiveLot || res.notABid) {
+      return 'NOT_A_BID';
+    }
+
+    if (res.success) {
+      await message.react('🔨').catch(() => {});
+      return 'ACCEPTED';
+    }
+
+    if ('send' in message.channel) {
+      await message.channel
+        .send({
+          content: `<@${message.author.id}> ${res.message}`,
+          allowedMentions: { users: [message.author.id] },
+        })
+        .then((m) => setTimeout(() => m.delete().catch(() => {}), 5000))
+        .catch(() => {});
+    }
+    return 'REJECTED';
+  } finally {
+    releasePending();
   }
-  return 'REJECTED';
 }
 
 export async function onMessageCreate(message: Message): Promise<void> {
@@ -357,8 +372,10 @@ export async function onMessageCreate(message: Message): Promise<void> {
 
       case 'auction': {
         const sub = args.shift()?.toLowerCase() || 'status';
-        if (sub === 'start' || sub === 'continue') {
+        if (sub === 'start') {
           await cmdAuctionStart(message, args.join(' ') || undefined);
+        } else if (sub === 'continue' || sub === 'resume') {
+          await cmdAuctionContinue(message, args.join(' ') || undefined);
         } else if (sub === 'stop') {
           await cmdAuctionStop(message);
         } else if (sub === 'next') {
@@ -375,7 +392,7 @@ export async function onMessageCreate(message: Message): Promise<void> {
           await cmdAuctionRoomLock(message, (args[0]?.toLowerCase() as any) || 'spectate');
         } else if (sub === 'status') {
           await cmdAuctionStatus(message);
-        } else if (sub === 'pause' || sub === 'resume') {
+        } else if (sub === 'pause') {
           await cmdAuctionPause(message);
         } else if (sub === 'sold') {
           await cmdAuctionSold(message);

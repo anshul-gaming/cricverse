@@ -176,7 +176,15 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
             o.setName('set').setDescription('Optional specific auction set').setRequired(false).addChoices(...SET_CHOICES)
           )
       )
-      .addSubcommand((sc) => sc.setName('stop').setDescription('Stop continuous auction loop & pause'))
+      .addSubcommand((sc) => sc.setName('stop').setDescription('Stop continuous auction loop & pause current lot'))
+      .addSubcommand((sc) =>
+        sc
+          .setName('continue')
+          .setDescription('Continue a paused or stopped auction (resumes current lot + auto-advance)')
+          .addStringOption((o) =>
+            o.setName('set').setDescription('Optional specific auction set').setRequired(false).addChoices(...SET_CHOICES)
+          )
+      )
       .addSubcommand((sc) =>
         sc
           .setName('next')
@@ -443,7 +451,7 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
       .addSubcommand((sc) =>
         sc
           .setName('auto')
-          .setDescription('Auto-pick the strongest balanced Playing XI (max 4 overseas)')
+          .setDescription('Auto-pick the strongest balanced Playing XI (max 4 OS in XI, 5th allowed as Impact Player)')
           .addStringOption((o) => o.setName('team').setDescription('Admin override: team').setRequired(false).addChoices(...TEAM_CHOICES))
       )
       .addSubcommand((sc) =>

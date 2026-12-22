@@ -40,6 +40,7 @@ import {
   formatLakhs,
   formatPlayerRoleTag,
   formatStatBar,
+  parseAuctionChatBidLakhs,
 } from '../utils/formatters.js';
 import { logger } from '../utils/logger.js';
 import { findPlayerByQuery } from './playerService.js';
@@ -57,12 +58,15 @@ interface BidHistoryItem {
   teamEmoji: string;
   amountLakhs: number;
   userId: string;
+  bidAtMs?: number;
 }
 
 interface SeasonAuctionLoopState {
   continuous: boolean;
+  wasContinuous?: boolean;
   setFilter?: string;
   activePool?: string;
+  activeLotId?: string;
   startedByUserId?: string;
   running: boolean;
   countdownVersion: number;
@@ -71,6 +75,8 @@ interface SeasonAuctionLoopState {
   channelId: string;
   guildId: string;
 }
+
+type RtmPhase = 'DECIDE_RTM' | 'COUNTER_RAISE' | 'FINAL_MATCH';
 
 interface RtmSession {
   lotId: string;
@@ -92,16 +98,90 @@ interface RtmSession {
   playerName: string;
   baseWinningBidLakhs: number;
   counterBidLakhs: number;
-  phase: 'DECIDE_RTM' | 'COUNTER_RAISE' | 'FINAL_MATCH';
+  phase: RtmPhase;
+  deadlineMs: number;
+  pausedRemainingMs?: number;
   timer: NodeJS.Timeout;
 }
 
 const activeTimers = new Map<string, NodeJS.Timeout>();
 const activeSeasonLoops = new Map<string, SeasonAuctionLoopState>();
 const activeRtmSessions = new Map<string, RtmSession>();
-const inFlightBidsBySeason = new Map<string, number>();
+const seasonMutexTails = new Map<string, Promise<void>>();
+const pendingOpsBySeason = new Map<string, number>();
+const activeChannelSeasonHint = new Map<string, string>();
+const refreshInFlightByLot = new Map<string, Promise<void>>();
+const refreshDirtyLots = new Set<string>();
+
+function decrementPendingOp(seasonId: string): void {
+  const cur = pendingOpsBySeason.get(seasonId) ?? 0;
+  if (cur <= 1) pendingOpsBySeason.delete(seasonId);
+  else pendingOpsBySeason.set(seasonId, cur - 1);
+}
+
+/**
+ * Returns cached seasonId for an active auction channel so incoming chat bids
+ * can signal pending status before executing any database queries.
+ */
+export function getPendingSeasonIdForChannel(channelId: string): string | null {
+  const cached = activeChannelSeasonHint.get(channelId);
+  if (cached) return cached;
+  for (const [seasonId, loop] of activeSeasonLoops.entries()) {
+    if (loop.channelId === channelId) return seasonId;
+  }
+  return null;
+}
+
+/**
+ * Synchronously marks an arriving bid message as in-flight before async lock acquisition,
+ * preventing gavel countdown settlement from overtaking a buzzer-beater bid.
+ */
+export function beginPendingAuctionBid(seasonId: string): () => void {
+  pendingOpsBySeason.set(seasonId, (pendingOpsBySeason.get(seasonId) ?? 0) + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    decrementPendingOp(seasonId);
+  };
+}
+
+/**
+ * Serializes all lot-mutating operations (bids, gavel settlement, lot launches, RTM actions)
+ * per season in strict FIFO arrival order.
+ */
+async function withSeasonAuctionLock<T>(seasonId: string, fn: () => Promise<T>): Promise<T> {
+  pendingOpsBySeason.set(seasonId, (pendingOpsBySeason.get(seasonId) ?? 0) + 1);
+  const prev = seasonMutexTails.get(seasonId) ?? Promise.resolve();
+  let releaseLock!: () => void;
+  const current = new Promise<void>((resolve) => {
+    releaseLock = resolve;
+  });
+  seasonMutexTails.set(seasonId, current);
+
+  try {
+    await prev;
+    return await fn();
+  } finally {
+    decrementPendingOp(seasonId);
+    if (seasonMutexTails.get(seasonId) === current) {
+      seasonMutexTails.delete(seasonId);
+    }
+    releaseLock();
+  }
+}
+
+function isCountdownStillValid(seasonId: string, lotId: string, version: number): boolean {
+  const loop = activeSeasonLoops.get(seasonId);
+  if (!loop || loop.countdownVersion !== version) return false;
+  if (loop.activeLotId && loop.activeLotId !== lotId) return false;
+  return true;
+}
 
 function getOrCreateLoopState(seasonId: string, guildId: string, channelId: string): SeasonAuctionLoopState {
+  if (channelId) {
+    activeChannelSeasonHint.set(channelId, seasonId);
+  }
   const existing = activeSeasonLoops.get(seasonId);
   if (existing) {
     existing.guildId = guildId;
@@ -461,28 +541,36 @@ export async function buildLiveLotEmbed(
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function waitForInFlightBids(seasonId: string, maxWaitMs = 3000): Promise<void> {
+async function waitForInFlightBids(seasonId: string, maxWaitMs = 4500): Promise<void> {
   const deadline = Date.now() + maxWaitMs;
-  while ((inFlightBidsBySeason.get(seasonId) ?? 0) > 0 && Date.now() < deadline) {
-    await wait(50);
+  while ((pendingOpsBySeason.get(seasonId) ?? 0) > 0 && Date.now() < deadline) {
+    await wait(40);
   }
 }
 
-async function waitAbortable(seasonId: string, myVersion: number, ms: number): Promise<boolean> {
+async function waitAbortable(seasonId: string, lotId: string, myVersion: number, ms: number): Promise<boolean> {
   const end = Date.now() + ms;
   while (Date.now() < end) {
-    const loop = activeSeasonLoops.get(seasonId);
-    if (!loop || loop.countdownVersion !== myVersion) return false;
-    await wait(Math.min(120, Math.max(20, end - Date.now())));
+    if (!isCountdownStillValid(seasonId, lotId, myVersion)) return false;
+    await wait(Math.min(100, Math.max(20, end - Date.now())));
   }
-  await waitForInFlightBids(seasonId, 3000);
-  const loop = activeSeasonLoops.get(seasonId);
-  return Boolean(loop && loop.countdownVersion === myVersion);
+  await waitForInFlightBids(seasonId, 4500);
+  return isCountdownStillValid(seasonId, lotId, myVersion);
+}
+
+type SendableTextChannel = Extract<TextBasedChannel, { send: (...args: any[]) => any }>;
+
+async function fetchTextChannelCached(client: Client, channelId: string): Promise<SendableTextChannel | null> {
+  const cached = client.channels.cache.get(channelId);
+  const ch = cached ?? (await client.channels.fetch(channelId).catch(() => null));
+  if (!ch || !('send' in ch) || typeof ch.send !== 'function') return null;
+  return ch as SendableTextChannel;
 }
 
 async function runGavelCountdown(client: Client, seasonId: string, lotId: string, myVersion: number) {
+  if (!isCountdownStillValid(seasonId, lotId, myVersion)) return;
   const loop = activeSeasonLoops.get(seasonId);
-  if (!loop || loop.countdownVersion !== myVersion) return;
+  if (!loop) return;
 
   const lot = await prisma.auctionLot.findUnique({
     where: { id: lotId },
@@ -492,24 +580,29 @@ async function runGavelCountdown(client: Client, seasonId: string, lotId: string
       season: { include: { auctionState: true } },
     },
   });
+  if (!isCountdownStillValid(seasonId, lotId, myVersion)) return;
   if (!lot || lot.status !== 'ACTIVE' || lot.season.auctionState?.status === 'PAUSED') return;
 
   // Guard: if a bid extended endsAt beyond the countdown start, wait until the true gavel window
   const remainingUntilEnd = lot.endsAt ? lot.endsAt.getTime() - Date.now() : 0;
   if (remainingUntilEnd > 10_000) {
+    if (!isCountdownStillValid(seasonId, lotId, myVersion)) return;
     await scheduleLotAutoClose(client, seasonId, lotId, remainingUntilEnd, loop.guildId, loop.channelId);
     return;
   }
 
-  const ch = (await client.channels.fetch(loop.channelId).catch(() => null)) as TextBasedChannel | null;
-  if (!ch || !('send' in ch)) {
-    await settleActiveLot(client, seasonId, lotId, 'TIMER');
+  const ch = await fetchTextChannelCached(client, loop.channelId);
+  if (!isCountdownStillValid(seasonId, lotId, myVersion)) return;
+  if (!ch) {
+    // Never silently instant-sell if channel fetch blips; retry countdown shortly
+    await scheduleLotAutoClose(client, seasonId, lotId, 10_000, loop.guildId, loop.channelId);
     return;
   }
 
   const history = parseBidHistory(lot.bidHistoryJson);
   const lastBid = history.length > 0 ? history[history.length - 1] : null;
 
+  if (!isCountdownStillValid(seasonId, lotId, myVersion)) return;
   if (lot.highestTeam && lot.currentBidLakhs > 0) {
     const bidderMention = lastBid?.userId ? `<@${lastBid.userId}> ` : '';
     await ch
@@ -521,15 +614,15 @@ async function runGavelCountdown(client: Client, seasonId: string, lotId: string
     await ch.send(`⏭️ **No bids received. Going Once... Passing **${lot.player.name}**...**`).catch(() => {});
   }
 
-  if (!(await waitAbortable(seasonId, myVersion, 2800))) return;
+  if (!(await waitAbortable(seasonId, lotId, myVersion, 2800))) return;
   await ch.send('**3...**').catch(() => {});
-  if (!(await waitAbortable(seasonId, myVersion, 1800))) return;
+  if (!(await waitAbortable(seasonId, lotId, myVersion, 1800))) return;
   await ch.send('**2...**').catch(() => {});
-  if (!(await waitAbortable(seasonId, myVersion, 1800))) return;
+  if (!(await waitAbortable(seasonId, lotId, myVersion, 1800))) return;
   await ch.send('**1...**').catch(() => {});
-  if (!(await waitAbortable(seasonId, myVersion, 1500))) return;
+  if (!(await waitAbortable(seasonId, lotId, myVersion, 1500))) return;
 
-  await settleActiveLot(client, seasonId, lotId, 'TIMER');
+  await settleActiveLot(client, seasonId, lotId, 'TIMER', { expectedVersion: myVersion });
 }
 
 async function scheduleLotAutoClose(client: Client, seasonId: string, lotId: string, delayMs: number, guildId?: string, channelId?: string) {
@@ -541,6 +634,7 @@ async function scheduleLotAutoClose(client: Client, seasonId: string, lotId: str
           channelId: x?.channelId || '',
         }));
   const loop = getOrCreateLoopState(seasonId, lotMeta.guildId, lotMeta.channelId);
+  loop.activeLotId = lotId;
   if (loop.inactivityTimer) {
     clearTimeout(loop.inactivityTimer);
     loop.inactivityTimer = undefined;
@@ -553,9 +647,11 @@ async function scheduleLotAutoClose(client: Client, seasonId: string, lotId: str
   loop.countdownVersion++;
   const version = loop.countdownVersion;
 
-  // Trigger the LeagueMaster Going Once -> 3 -> 2 -> 1 sequence so final hammer finishes cleanly near endsAt
-  const idleWaitMs = Math.max(2000, delayMs - 8000);
+  // Trigger the Going Once -> 3 -> 2 -> 1 sequence so a lot always completes a full gavel countdown
+  const safeDelayMs = Math.max(10_000, delayMs);
+  const idleWaitMs = Math.max(2000, safeDelayMs - 8000);
   const timer = setTimeout(() => {
+    if (!isCountdownStillValid(seasonId, lotId, version)) return;
     runGavelCountdown(client, seasonId, lotId, version).catch((err) =>
       logger.error({ err, seasonId, lotId }, 'Error running auction gavel countdown')
     );
@@ -846,167 +942,179 @@ export async function startNextQueuedLot(opts: {
     await syncAllSeasonBidders(guildObj, opts.seasonId, opts.guildId).catch(() => 0);
   }
 
-  const activeExisting = await prisma.auctionLot.findFirst({
-    where: { seasonId: opts.seasonId, status: { in: ['ACTIVE', 'RTM_WINDOW'] } },
-    include: { player: true },
-  });
-  if (activeExisting) {
-    return {
-      success: false,
-      message:
-        activeExisting.status === 'RTM_WINDOW'
-          ? `🪪 **${activeExisting.player.name}** is currently in an **RTM Window**! Resolve RTM before calling the next lot.`
-          : `⚠️ **${activeExisting.player.name}** is already live on the auction block! Settle or pass this lot first.`,
-    };
-  }
-
-  let nextLot = null;
-  let resolvedPoolKey: string | undefined;
-
-  if (opts.specificPlayerQuery) {
-    const p = await findPlayerByQuery(opts.specificPlayerQuery);
-    if (!p) {
-      return { success: false, message: `❌ Player \`${opts.specificPlayerQuery}\` not found.` };
-    }
-    const alreadyOwned = await prisma.teamRosterPlayer.findUnique({
-      where: { seasonId_playerId: { seasonId: opts.seasonId, playerId: p.id } },
-      include: { team: true },
+  return withSeasonAuctionLock(opts.seasonId, async () => {
+    const activeExisting = await prisma.auctionLot.findFirst({
+      where: { seasonId: opts.seasonId, status: { in: ['ACTIVE', 'RTM_WINDOW'] } },
+      include: { player: true },
     });
-    if (alreadyOwned) {
+    if (activeExisting) {
       return {
         success: false,
-        message: `❌ **${p.name}** is already on ${alreadyOwned.team.emoji} **${alreadyOwned.team.name}**.`,
+        message:
+          activeExisting.status === 'RTM_WINDOW'
+            ? `🪪 **${activeExisting.player.name}** is currently in an **RTM Window**! Resolve RTM before calling the next lot.`
+            : `⚠️ **${activeExisting.player.name}** is already live on the auction block! Settle or pass this lot first.`,
       };
     }
-    const prevMap = await resolvePreviousTeamIdMapForSeason(opts.seasonId);
-    const mappedPrevId = prevMap.get(p.id) ?? null;
-    nextLot = await prisma.auctionLot.upsert({
-      where: { seasonId_playerId: { seasonId: opts.seasonId, playerId: p.id } },
+
+    let nextLot = null;
+    let resolvedPoolKey: string | undefined;
+
+    if (opts.specificPlayerQuery) {
+      const p = await findPlayerByQuery(opts.specificPlayerQuery);
+      if (!p) {
+        return { success: false, message: `❌ Player \`${opts.specificPlayerQuery}\` not found.` };
+      }
+      const alreadyOwned = await prisma.teamRosterPlayer.findUnique({
+        where: { seasonId_playerId: { seasonId: opts.seasonId, playerId: p.id } },
+        include: { team: true },
+      });
+      if (alreadyOwned) {
+        return {
+          success: false,
+          message: `❌ **${p.name}** is already on ${alreadyOwned.team.emoji} **${alreadyOwned.team.name}**.`,
+        };
+      }
+      const prevMap = await resolvePreviousTeamIdMapForSeason(opts.seasonId);
+      const mappedPrevId = prevMap.get(p.id) ?? null;
+      nextLot = await prisma.auctionLot.upsert({
+        where: { seasonId_playerId: { seasonId: opts.seasonId, playerId: p.id } },
+        update: {
+          status: 'QUEUED',
+          currentBidLakhs: 0,
+          highestTeamId: null,
+          previousTeamId: mappedPrevId,
+          bidCount: 0,
+          bidHistoryJson: '[]',
+        },
+        create: {
+          seasonId: opts.seasonId,
+          playerId: p.id,
+          auctionSet: p.auctionSet,
+          basePriceLakhs: p.basePriceLakhs,
+          previousTeamId: mappedPrevId,
+          status: 'QUEUED',
+        },
+      });
+      resolvedPoolKey = nextLot.auctionSet;
+    } else {
+      const requestedSet = opts.setFilter ? resolveAuctionSetKey(opts.setFilter) || opts.setFilter : null;
+      if (requestedSet) {
+        resolvedPoolKey = requestedSet;
+        nextLot = await pickRandomQueuedLotFromPool(opts.seasonId, requestedSet);
+      } else {
+        const nextPool = await findNextQueuedPool(opts.seasonId);
+        if (nextPool) {
+          resolvedPoolKey = nextPool.setKey;
+          nextLot = await pickRandomQueuedLotFromPool(opts.seasonId, nextPool.setKey);
+        }
+      }
+    }
+
+    if (!nextLot || !resolvedPoolKey) {
+      const requestedLabel = opts.setFilter ? AUCTION_SET_LABELS[resolveAuctionSetKey(opts.setFilter) || opts.setFilter] || opts.setFilter : null;
+      if (requestedLabel) {
+        return {
+          success: false,
+          message: `ℹ️ No queued players remain in **${requestedLabel}**. Use \`/pools\` to inspect remaining pools or \`/auction unsold\` for the Unsold Round.`,
+        };
+      }
+      await prisma.auctionState.upsert({
+        where: { seasonId: opts.seasonId },
+        update: { status: 'COMPLETED', currentLotId: null },
+        create: { seasonId: opts.seasonId, guildId: opts.guildId, status: 'COMPLETED' },
+      });
+      return {
+        success: false,
+        message: '🏁 All queued players in the auction pool have been processed! Use `/auction unsold` to bring back unsold players.',
+      };
+    }
+
+    if (opts.announcePool) {
+      await announceAuctionPoolStart(opts.client, opts.guildId, opts.seasonId, opts.channelId, resolvedPoolKey, {
+        isAcceleratedUnsold: opts.isAcceleratedUnsold,
+      });
+    }
+
+    const state = await prisma.auctionState.upsert({
+      where: { seasonId: opts.seasonId },
       update: {
-        status: 'QUEUED',
-        currentBidLakhs: 0,
-        highestTeamId: null,
-        previousTeamId: mappedPrevId,
-        bidCount: 0,
-        bidHistoryJson: '[]',
+        status: 'ACTIVE',
+        channelId: opts.channelId,
+        currentLotId: nextLot.id,
+        currentSet: nextLot.auctionSet,
+        ...(opts.startedByUserId ? { startedByUserId: opts.startedByUserId } : {}),
       },
       create: {
         seasonId: opts.seasonId,
-        playerId: p.id,
-        auctionSet: p.auctionSet,
-        basePriceLakhs: p.basePriceLakhs,
-        previousTeamId: mappedPrevId,
-        status: 'QUEUED',
+        guildId: opts.guildId,
+        status: 'ACTIVE',
+        channelId: opts.channelId,
+        currentLotId: nextLot.id,
+        currentSet: nextLot.auctionSet,
+        startedByUserId: opts.startedByUserId ?? null,
       },
     });
-    resolvedPoolKey = nextLot.auctionSet;
-  } else {
-    const requestedSet = opts.setFilter ? resolveAuctionSetKey(opts.setFilter) || opts.setFilter : null;
-    if (requestedSet) {
-      resolvedPoolKey = requestedSet;
-      nextLot = await pickRandomQueuedLotFromPool(opts.seasonId, requestedSet);
-    } else {
-      const nextPool = await findNextQueuedPool(opts.seasonId);
-      if (nextPool) {
-        resolvedPoolKey = nextPool.setKey;
-        nextLot = await pickRandomQueuedLotFromPool(opts.seasonId, nextPool.setKey);
-      }
-    }
-  }
 
-  if (!nextLot || !resolvedPoolKey) {
-    const requestedLabel = opts.setFilter ? AUCTION_SET_LABELS[resolveAuctionSetKey(opts.setFilter) || opts.setFilter] || opts.setFilter : null;
-    if (requestedLabel) {
-      return {
-        success: false,
-        message: `ℹ️ No queued players remain in **${requestedLabel}**. Use \`/pools\` to inspect remaining pools or \`/auction unsold\` for the Unsold Round.`,
-      };
-    }
-    await prisma.auctionState.upsert({
-      where: { seasonId: opts.seasonId },
-      update: { status: 'COMPLETED', currentLotId: null },
-      create: { seasonId: opts.seasonId, guildId: opts.guildId, status: 'COMPLETED' },
+    await prisma.leagueSeason.update({
+      where: { id: opts.seasonId },
+      data: { status: 'AUCTION', retentionLocked: true },
     });
-    return {
-      success: false,
-      message: '🏁 All queued players in the auction pool have been processed! Use `/auction unsold` to bring back unsold players.',
-    };
-  }
 
-  if (opts.announcePool) {
-    await announceAuctionPoolStart(opts.client, opts.guildId, opts.seasonId, opts.channelId, resolvedPoolKey, {
-      isAcceleratedUnsold: opts.isAcceleratedUnsold,
-    });
-  }
-
-  const state = await prisma.auctionState.upsert({
-    where: { seasonId: opts.seasonId },
-    update: {
-      status: 'ACTIVE',
-      channelId: opts.channelId,
-      currentLotId: nextLot.id,
-      currentSet: nextLot.auctionSet,
-      ...(opts.startedByUserId ? { startedByUserId: opts.startedByUserId } : {}),
-    },
-    create: {
-      seasonId: opts.seasonId,
-      guildId: opts.guildId,
-      status: 'ACTIVE',
-      channelId: opts.channelId,
-      currentLotId: nextLot.id,
-      currentSet: nextLot.auctionSet,
-      startedByUserId: opts.startedByUserId ?? null,
-    },
-  });
-
-  await prisma.leagueSeason.update({
-    where: { id: opts.seasonId },
-    data: { status: 'AUCTION', retentionLocked: true },
-  });
-
-  const endsAt = new Date(Date.now() + state.autoTimerSeconds * 1000);
-  await prisma.auctionLot.update({
-    where: { id: nextLot.id },
-    data: {
-      status: 'ACTIVE',
-      channelId: opts.channelId,
-      endsAt,
-    },
-  });
-
-  const rendered = await buildLiveLotEmbed(nextLot.id, { renderCard: true });
-  if (!rendered) return { success: false, message: '❌ Failed to render lot.' };
-
-  const channel = (await opts.client.channels.fetch(opts.channelId).catch(() => null)) as TextBasedChannel | null;
-  if (channel && 'send' in channel) {
-    const sent = await channel.send({
-      embeds: [rendered.embed],
-      files: rendered.files,
-      components: rendered.components,
-    });
+    // Estimate +2s for PNG card rendering & Discord upload so <t:R> aligns with actual live window
+    const estimatedEndsAt = new Date(Date.now() + state.autoTimerSeconds * 1000 + 2000);
     await prisma.auctionLot.update({
       where: { id: nextLot.id },
-      data: { messageId: sent.id },
+      data: {
+        status: 'ACTIVE',
+        channelId: opts.channelId,
+        endsAt: estimatedEndsAt,
+      },
     });
-  }
 
-  const loop = getOrCreateLoopState(opts.seasonId, opts.guildId, opts.channelId);
-  loop.continuous = opts.specificPlayerQuery ? false : Boolean(opts.continuous);
-  loop.setFilter = opts.setFilter;
-  loop.activePool = resolvedPoolKey;
-  if (opts.startedByUserId) loop.startedByUserId = opts.startedByUserId;
-  loop.running = true;
+    const rendered = await buildLiveLotEmbed(nextLot.id, { renderCard: true });
+    if (!rendered) return { success: false, message: '❌ Failed to render lot.' };
 
-  await scheduleLotAutoClose(opts.client, opts.seasonId, nextLot.id, state.autoTimerSeconds * 1000, opts.guildId, opts.channelId);
+    const channel = await fetchTextChannelCached(opts.client, opts.channelId);
+    let sentMsgId: string | null = null;
+    if (channel) {
+      const sent = await channel.send({
+        embeds: [rendered.embed],
+        files: rendered.files,
+        components: rendered.components,
+      });
+      sentMsgId = sent.id;
+    }
 
-  const poolTitle = AUCTION_SET_LABELS[resolvedPoolKey] || resolvedPoolKey;
-  return {
-    success: true,
-    lotId: nextLot.id,
-    message:
-      `🔨 Brought **${rendered.lot.player.name}** from **${poolTitle}** onto the auction block!` +
-      (loop.continuous ? ' *(Auto-advances through this pool; will ask you before next pool)*' : ''),
-  };
+    // Start the full timer strictly after the card is visible in Discord
+    const realEndsAt = new Date(Date.now() + state.autoTimerSeconds * 1000);
+    await prisma.auctionLot.update({
+      where: { id: nextLot.id },
+      data: {
+        ...(sentMsgId ? { messageId: sentMsgId } : {}),
+        endsAt: realEndsAt,
+      },
+    });
+
+    const loop = getOrCreateLoopState(opts.seasonId, opts.guildId, opts.channelId);
+    loop.continuous = opts.specificPlayerQuery ? false : Boolean(opts.continuous);
+    loop.setFilter = opts.setFilter;
+    loop.activePool = resolvedPoolKey;
+    loop.activeLotId = nextLot.id;
+    if (opts.startedByUserId) loop.startedByUserId = opts.startedByUserId;
+    loop.running = true;
+
+    await scheduleLotAutoClose(opts.client, opts.seasonId, nextLot.id, state.autoTimerSeconds * 1000, opts.guildId, opts.channelId);
+
+    const poolTitle = AUCTION_SET_LABELS[resolvedPoolKey] || resolvedPoolKey;
+    return {
+      success: true,
+      lotId: nextLot.id,
+      message:
+        `🔨 Brought **${rendered.lot.player.name}** from **${poolTitle}** onto the auction block!` +
+        (loop.continuous ? ' *(Auto-advances through this pool; will ask you before next pool)*' : ''),
+    };
+  });
 }
 
 export async function placeAuctionBid(opts: {
@@ -1018,198 +1126,243 @@ export async function placeAuctionBid(opts: {
   memberRoleIds?: string[];
   teamOverride?: string;
   explicitAmountLakhs?: number;
+  rawBidText?: string;
   jumpIncrementLakhs?: number;
-}): Promise<{ success: boolean; message: string; lotId?: string; bidEcho?: string }> {
-  const season = await prisma.leagueSeason.findUnique({
-    where: { id: opts.seasonId },
-    include: { auctionState: true },
-  });
-  if (!season) return { success: false, message: '❌ Season not found.' };
-  if (season.auctionState?.status === 'PAUSED') {
-    return { success: false, message: '⏸️ Auction is currently **PAUSED**. Wait for the auctioneer to resume.' };
-  }
-
-  const lot = opts.lotId
-    ? await prisma.auctionLot.findUnique({ where: { id: opts.lotId }, include: { player: true } })
-    : await prisma.auctionLot.findFirst({ where: { seasonId: season.id, status: 'ACTIVE' }, include: { player: true } });
-
-  if (!lot || lot.status !== 'ACTIVE') {
-    return { success: false, message: '❌ No active auction lot is open right now.' };
-  }
-
-  let team = null;
-  if (opts.teamOverride && opts.isAdmin) {
-    const code = resolveTeamCode(opts.teamOverride);
-    if (!code) return { success: false, message: `❌ Unknown IPL team \`${opts.teamOverride}\`.` };
-    team = await prisma.franchiseTeam.findUnique({
-      where: { seasonId_code: { seasonId: season.id, code } },
+}): Promise<{ success: boolean; message: string; lotId?: string; bidEcho?: string; noActiveLot?: boolean; notABid?: boolean }> {
+  return withSeasonAuctionLock(opts.seasonId, async () => {
+    const season = await prisma.leagueSeason.findUnique({
+      where: { id: opts.seasonId },
+      include: { auctionState: true },
     });
-    if (!team) {
-      return { success: false, message: `❌ Team \`${code}\` not found in this season.` };
+    if (!season) return { success: false, message: '❌ Season not found.' };
+    if (season.auctionState?.status === 'PAUSED') {
+      return { success: false, message: '⏸️ Auction is currently **PAUSED**. Wait for the auctioneer to resume.' };
     }
-  } else {
-    const bidderCheck = await resolveAuthorizedAuctionBidder(
-      season.id,
-      opts.userId,
-      opts.client.guilds.cache.get(season.guildId)
-    );
-    if (!bidderCheck.authorized || !bidderCheck.team) {
+    if (season.auctionState?.status === 'RTM_WINDOW') {
+      return { success: false, message: '🪪 RTM decision window is open! Finish the RTM prompt before bidding.', noActiveLot: Boolean(opts.rawBidText && !opts.lotId) };
+    }
+
+    const lot = opts.lotId
+      ? await prisma.auctionLot.findUnique({ where: { id: opts.lotId }, include: { player: true } })
+      : await prisma.auctionLot.findFirst({ where: { seasonId: season.id, status: 'ACTIVE' }, include: { player: true } });
+
+    if (!lot || lot.status !== 'ACTIVE') {
+      return { success: false, message: '❌ No active auction lot is open right now.', noActiveLot: true };
+    }
+
+    let team = null;
+    if (opts.teamOverride && opts.isAdmin) {
+      const code = resolveTeamCode(opts.teamOverride);
+      if (!code) return { success: false, message: `❌ Unknown IPL team \`${opts.teamOverride}\`.` };
+      team = await prisma.franchiseTeam.findUnique({
+        where: { seasonId_code: { seasonId: season.id, code } },
+      });
+      if (!team) {
+        return { success: false, message: `❌ Team \`${code}\` not found in this season.` };
+      }
+    } else {
+      const bidderCheck = await resolveAuthorizedAuctionBidder(
+        season.id,
+        opts.userId,
+        opts.client.guilds.cache.get(season.guildId)
+      );
+      if (!bidderCheck.authorized || !bidderCheck.team) {
+        return {
+          success: false,
+          message: bidderCheck.error || '❌ Only designated **Franchise Bidders** (`@🔨 Auction Bidder`) can bid!',
+        };
+      }
+      team = bidderCheck.team;
+    }
+
+    const txResult = await prisma.$transaction(async (tx) => {
+      const freshLot = await tx.auctionLot.findUnique({
+        where: { id: lot.id },
+        include: { player: true },
+      });
+      if (!freshLot || freshLot.status !== 'ACTIVE') {
+        return { success: false as const, message: '❌ This lot has already closed!', noActiveLot: true };
+      }
+
+      if (freshLot.highestTeamId === team.id) {
+        return { success: false as const, message: `⏳ ${team.emoji} **${team.name}** already holds the highest bid!` };
+      }
+
+      const refLakhs =
+        freshLot.highestTeamId && freshLot.currentBidLakhs > 0
+          ? freshLot.currentBidLakhs
+          : freshLot.basePriceLakhs;
+
+      let resolvedExplicit = opts.explicitAmountLakhs;
+      if (!resolvedExplicit && opts.rawBidText) {
+        const parsed = parseAuctionChatBidLakhs(opts.rawBidText, refLakhs);
+        if (!parsed) {
+          return { success: false as const, message: '❌ Invalid bid amount.', notABid: true };
+        }
+        resolvedExplicit = parsed;
+      }
+
+      const minRequired =
+        freshLot.highestTeamId && freshLot.currentBidLakhs > 0
+          ? freshLot.currentBidLakhs + nextBidIncrementLakhs(freshLot.currentBidLakhs)
+          : freshLot.basePriceLakhs;
+
+      const targetBid = resolvedExplicit
+        ? resolvedExplicit
+        : opts.jumpIncrementLakhs
+        ? (freshLot.highestTeamId ? freshLot.currentBidLakhs : freshLot.basePriceLakhs) + opts.jumpIncrementLakhs
+        : minRequired;
+
+      if (targetBid < minRequired) {
+        return {
+          success: false as const,
+          message: `❌ Bid too low! Minimum valid bid right now is **${formatLakhs(minRequired)}**.`,
+        };
+      }
+
+      const freshTeam = await tx.franchiseTeam.findUniqueOrThrow({ where: { id: team.id } });
+      const roster = await tx.teamRosterPlayer.findMany({
+        where: { teamId: freshTeam.id },
+        include: { player: true },
+      });
+
+      if (roster.length >= season.maxSquadSize) {
+        return {
+          success: false as const,
+          message: `❌ ${freshTeam.emoji} **${freshTeam.name}** has already hit the max squad limit of **${season.maxSquadSize} players**.`,
+        };
+      }
+
+      const overseasCount = roster.filter((r) => r.player.isOverseas).length;
+      if (freshLot.player.isOverseas && overseasCount >= season.maxOverseasSquad) {
+        return {
+          success: false as const,
+          message: `❌ Overseas cap reached (${overseasCount}/${season.maxOverseasSquad}) for ${freshTeam.emoji} **${freshTeam.name}**!`,
+        };
+      }
+
+      const guard = computeMaxSafeSpendLakhs({
+        totalPurseLakhs: freshTeam.totalPurseLakhs,
+        spentLakhs: freshTeam.spentLakhs,
+        currentSquadCount: roster.length,
+        minSquadSize: season.minSquadSize,
+      });
+
+      if (targetBid > guard.maxSafeSpendLakhs) {
+        return {
+          success: false as const,
+          message:
+            `❌ Purse reserve guard! ${freshTeam.emoji} **${freshTeam.name}** has **${formatLakhs(guard.remainingPurseLakhs)}** left, ` +
+            `must reserve **${formatLakhs(guard.mandatoryReserveLakhs)}** for remaining squad slots (min ${season.minSquadSize}).\n` +
+            `Max safe bid: **${formatLakhs(guard.maxSafeSpendLakhs)}**.`,
+        };
+      }
+
+      const nowMs = Date.now();
+      const history = parseBidHistory(freshLot.bidHistoryJson);
+      history.push({
+        teamCode: freshTeam.code,
+        teamEmoji: freshTeam.emoji,
+        amountLakhs: targetBid,
+        userId: opts.userId,
+        bidAtMs: nowMs,
+      });
+
+      const prevRemMs = freshLot.endsAt ? freshLot.endsAt.getTime() - nowMs : 0;
+      const minEndsAt = nowMs + 15_000;
+      const nextEndsAt = freshLot.endsAt
+        ? new Date(Math.max(freshLot.endsAt.getTime(), minEndsAt))
+        : new Date(minEndsAt);
+      const extendedFromCountdown = prevRemMs <= 10_000;
+
+      // Atomic compare-and-swap ensures no settled, RTM, or stale lot state can ever be overwritten
+      const updated = await tx.auctionLot.updateMany({
+        where: {
+          id: freshLot.id,
+          status: 'ACTIVE',
+          bidCount: freshLot.bidCount,
+          currentBidLakhs: freshLot.currentBidLakhs,
+        },
+        data: {
+          currentBidLakhs: targetBid,
+          highestTeamId: freshTeam.id,
+          bidCount: { increment: 1 },
+          endsAt: nextEndsAt,
+          bidHistoryJson: JSON.stringify(history.slice(-20)),
+        },
+      });
+      if (updated.count !== 1) {
+        return { success: false as const, message: '⚠️ Lot state changed — please re-bid cleanly!' };
+      }
+
+      return {
+        success: true as const,
+        lotId: freshLot.id,
+        endsAtMs: nextEndsAt.getTime(),
+        channelId: freshLot.channelId,
+        extendedFromCountdown,
+        bidEcho:
+          `✅ **Highest bid: ${formatLakhs(targetBid)}** by <@${opts.userId}> (${freshTeam.emoji} **${freshTeam.code}**)` +
+          (extendedFromCountdown ? ' • ⏱️ *Timer reset to 15s!*' : ''),
+        message: `🔨 ${freshTeam.emoji} **${freshTeam.name}** bids **${formatLakhs(targetBid)}** for **${freshLot.player.name}**!`,
+      };
+    }, PRISMA_INTERACTIVE_TX_OPTS);
+
+    if (!txResult.success) {
       return {
         success: false,
-        message: bidderCheck.error || '❌ Only designated **Franchise Bidders** (`@🔨 Auction Bidder`) can bid!',
+        message: txResult.message,
+        noActiveLot: 'noActiveLot' in txResult ? txResult.noActiveLot : false,
+        notABid: 'notABid' in txResult ? txResult.notABid : false,
       };
     }
-    team = bidderCheck.team;
+
+    // Abort any running countdown immediately so settleActiveLot cannot fire for the superseded bid
+    clearLotTimer(season.id);
+    triggerAsyncLotEmbedRefresh(opts.client, lot.id);
+    if (txResult.channelId && txResult.bidEcho) {
+      const ch = await fetchTextChannelCached(opts.client, txResult.channelId);
+      if (ch) {
+        await ch.send(txResult.bidEcho).catch(() => {});
+      }
+    }
+    await scheduleLotAutoClose(
+      opts.client,
+      season.id,
+      lot.id,
+      Math.max(2000, txResult.endsAtMs - Date.now()),
+      season.guildId,
+      txResult.channelId || undefined
+    );
+
+    return { success: true, message: txResult.message, lotId: lot.id, bidEcho: txResult.bidEcho };
+  });
+}
+
+function triggerAsyncLotEmbedRefresh(client: Client, lotId: string): void {
+  refreshDirtyLots.add(lotId);
+  if (refreshInFlightByLot.has(lotId)) return;
+
+  const worker = (async () => {
+    try {
+      while (refreshDirtyLots.has(lotId)) {
+        refreshDirtyLots.delete(lotId);
+        await refreshLotMessage(client, lotId).catch(() => {});
+      }
+    } finally {
+      refreshInFlightByLot.delete(lotId);
+    }
+  })();
+  refreshInFlightByLot.set(lotId, worker);
+}
+
+async function flushAndRefreshLotMessage(client: Client, lotId: string): Promise<void> {
+  refreshDirtyLots.delete(lotId);
+  const inflight = refreshInFlightByLot.get(lotId);
+  if (inflight) {
+    await inflight.catch(() => {});
   }
-
-  inFlightBidsBySeason.set(season.id, (inFlightBidsBySeason.get(season.id) ?? 0) + 1);
-  let txResult:
-    | { success: false; message: string }
-    | {
-        success: true;
-        lotId: string;
-        endsAtMs: number;
-        channelId: string | null;
-        extendedFromCountdown: boolean;
-        bidEcho: string;
-        message: string;
-      };
-
-  try {
-    txResult = await prisma.$transaction(async (tx) => {
-    const freshLot = await tx.auctionLot.findUnique({
-      where: { id: lot.id },
-      include: { player: true },
-    });
-    if (!freshLot || freshLot.status !== 'ACTIVE') {
-      return { success: false as const, message: '❌ This lot has already closed!' };
-    }
-
-    if (freshLot.highestTeamId === team.id) {
-      return { success: false as const, message: `⏳ ${team.emoji} **${team.name}** already holds the highest bid!` };
-    }
-
-    const minRequired =
-      freshLot.highestTeamId && freshLot.currentBidLakhs > 0
-        ? freshLot.currentBidLakhs + nextBidIncrementLakhs(freshLot.currentBidLakhs)
-        : freshLot.basePriceLakhs;
-
-    const targetBid = opts.explicitAmountLakhs
-      ? opts.explicitAmountLakhs
-      : opts.jumpIncrementLakhs
-      ? (freshLot.highestTeamId ? freshLot.currentBidLakhs : freshLot.basePriceLakhs) + opts.jumpIncrementLakhs
-      : minRequired;
-
-    if (targetBid < minRequired) {
-      return {
-        success: false as const,
-        message: `❌ Bid too low! Minimum valid bid right now is **${formatLakhs(minRequired)}**.`,
-      };
-    }
-
-    const freshTeam = await tx.franchiseTeam.findUniqueOrThrow({ where: { id: team.id } });
-    const roster = await tx.teamRosterPlayer.findMany({
-      where: { teamId: freshTeam.id },
-      include: { player: true },
-    });
-
-    if (roster.length >= season.maxSquadSize) {
-      return {
-        success: false as const,
-        message: `❌ ${freshTeam.emoji} **${freshTeam.name}** has already hit the max squad limit of **${season.maxSquadSize} players**.`,
-      };
-    }
-
-    const overseasCount = roster.filter((r) => r.player.isOverseas).length;
-    if (freshLot.player.isOverseas && overseasCount >= season.maxOverseasSquad) {
-      return {
-        success: false as const,
-        message: `❌ Overseas cap reached (${overseasCount}/${season.maxOverseasSquad}) for ${freshTeam.emoji} **${freshTeam.name}**!`,
-      };
-    }
-
-    const guard = computeMaxSafeSpendLakhs({
-      totalPurseLakhs: freshTeam.totalPurseLakhs,
-      spentLakhs: freshTeam.spentLakhs,
-      currentSquadCount: roster.length,
-      minSquadSize: season.minSquadSize,
-    });
-
-    if (targetBid > guard.maxSafeSpendLakhs) {
-      return {
-        success: false as const,
-        message:
-          `❌ Purse reserve guard! ${freshTeam.emoji} **${freshTeam.name}** has **${formatLakhs(guard.remainingPurseLakhs)}** left, ` +
-          `must reserve **${formatLakhs(guard.mandatoryReserveLakhs)}** for remaining squad slots (min ${season.minSquadSize}).\n` +
-          `Max safe bid: **${formatLakhs(guard.maxSafeSpendLakhs)}**.`,
-      };
-    }
-
-    const history = parseBidHistory(freshLot.bidHistoryJson);
-    history.push({
-      teamCode: freshTeam.code,
-      teamEmoji: freshTeam.emoji,
-      amountLakhs: targetBid,
-      userId: opts.userId,
-    });
-
-    const nowMs = Date.now();
-    const prevRemMs = freshLot.endsAt ? freshLot.endsAt.getTime() - nowMs : 0;
-    const minEndsAt = nowMs + 15_000;
-    const nextEndsAt = freshLot.endsAt
-      ? new Date(Math.max(freshLot.endsAt.getTime(), minEndsAt))
-      : new Date(minEndsAt + 10_000);
-    const extendedFromCountdown = prevRemMs <= 9_500;
-
-    await tx.auctionLot.update({
-      where: { id: freshLot.id },
-      data: {
-        currentBidLakhs: targetBid,
-        highestTeamId: freshTeam.id,
-        bidCount: { increment: 1 },
-        endsAt: nextEndsAt,
-        bidHistoryJson: JSON.stringify(history.slice(-20)),
-      },
-    });
-
-    return {
-      success: true as const,
-      lotId: freshLot.id,
-      endsAtMs: nextEndsAt.getTime(),
-      channelId: freshLot.channelId,
-      extendedFromCountdown,
-      bidEcho:
-        `✅ **Highest bid: ${formatLakhs(targetBid)}** by <@${opts.userId}> (${freshTeam.emoji} **${freshTeam.code}**)` +
-        (extendedFromCountdown ? ' • ⏱️ *Timer reset to 15s!*' : ''),
-      message: `🔨 ${freshTeam.emoji} **${freshTeam.name}** bids **${formatLakhs(targetBid)}** for **${freshLot.player.name}**!`,
-    };
-    }, PRISMA_INTERACTIVE_TX_OPTS);
-  } finally {
-    const cur = inFlightBidsBySeason.get(season.id) ?? 1;
-    if (cur <= 1) inFlightBidsBySeason.delete(season.id);
-    else inFlightBidsBySeason.set(season.id, cur - 1);
-  }
-
-  if (!txResult.success) return { success: false, message: txResult.message };
-
-  clearLotTimer(season.id);
-  await refreshLotMessage(opts.client, lot.id);
-  if (txResult.channelId && txResult.bidEcho) {
-    const ch = (await opts.client.channels.fetch(txResult.channelId).catch(() => null)) as TextBasedChannel | null;
-    if (ch && 'send' in ch) {
-      await ch.send(txResult.bidEcho).catch(() => {});
-    }
-  }
-  await scheduleLotAutoClose(
-    opts.client,
-    season.id,
-    lot.id,
-    (txResult.endsAtMs || Date.now() + 14_000) - Date.now(),
-    season.guildId,
-    txResult.channelId || undefined
-  );
-
-  return { success: true, message: txResult.message, lotId: lot.id, bidEcho: txResult.bidEcho };
+  await refreshLotMessage(client, lotId);
 }
 
 export async function refreshLotMessage(client: Client, lotId: string): Promise<void> {
@@ -1241,8 +1394,36 @@ export async function refreshLotMessage(client: Client, lotId: string): Promise<
     .catch(() => {});
 }
 
-async function finalizeLotAward(
-  client: Client,
+type LotSaleCommitOutcome =
+  | { kind: 'CLOSED'; message: string }
+  | {
+      kind: 'ALREADY_OWNED';
+      alreadyOwnedBy: string;
+      channelId: string | null;
+      message: string;
+    }
+  | {
+      kind: 'SOLD';
+      channelId: string | null;
+      guildId: string;
+      winningTeam: any;
+      player: any;
+      finalPriceLakhs: number;
+      acquiredVia: 'AUCTION' | 'RTM';
+      remainingPurseLakhs: number;
+      squadCount: number;
+      maxSquadSize: number;
+      rtmCardsLeft: number;
+      rtmEnabled: boolean;
+      message: string;
+    };
+
+/**
+ * Atomically transitions an ACTIVE/RTM_WINDOW lot into SOLD inside an existing transaction,
+ * creating the roster row, deducting purse/RTM card, and clearing AuctionState.currentLotId.
+ */
+async function commitLotSaleInTx(
+  tx: any,
   seasonId: string,
   lotId: string,
   opts: {
@@ -1250,142 +1431,144 @@ async function finalizeLotAward(
     finalPriceLakhs: number;
     acquiredVia: 'AUCTION' | 'RTM';
     extraNote?: string;
+    expectedBidCount?: number;
   }
-): Promise<{ success: boolean; message: string }> {
-  clearRtmSession(lotId);
+): Promise<LotSaleCommitOutcome> {
+  const lot = await tx.auctionLot.findUnique({
+    where: { id: lotId },
+    include: { player: true },
+  });
+  if (!lot || (lot.status !== 'ACTIVE' && lot.status !== 'RTM_WINDOW')) {
+    return { kind: 'CLOSED', message: '⚠️ Lot already settled.' };
+  }
+  if (opts.expectedBidCount !== undefined && lot.bidCount !== opts.expectedBidCount) {
+    return { kind: 'CLOSED', message: '⚠️ New bid arrived right before gavel — keeping lot active!' };
+  }
 
-  const outcome = await prisma.$transaction(async (tx) => {
-    const lot = await tx.auctionLot.findUnique({
-      where: { id: lotId },
-      include: { player: true },
-    });
-    if (!lot || (lot.status !== 'ACTIVE' && lot.status !== 'RTM_WINDOW')) {
-      return { alreadyClosed: true, alreadyOwnedBy: null as string | null, message: '⚠️ Lot already settled.' };
-    }
-
-    const existingOwner = await tx.teamRosterPlayer.findUnique({
-      where: { seasonId_playerId: { seasonId, playerId: lot.playerId } },
-      include: { team: true },
-    });
-    if (existingOwner) {
-      await tx.auctionLot.delete({ where: { id: lot.id } });
-      await tx.auctionState.updateMany({
-        where: { seasonId },
-        data: { status: 'ACTIVE', currentLotId: null },
-      });
-      return {
-        alreadyClosed: false,
-        alreadyOwnedBy: `${existingOwner.team.emoji} **${existingOwner.team.name}** (${existingOwner.acquiredVia})`,
-        channelId: lot.channelId,
-        guildId: null as string | null,
-        winningTeam: null as any,
-        player: lot.player,
-        finalPriceLakhs: 0,
-        acquiredVia: opts.acquiredVia,
-        remainingPurseLakhs: 0,
-        squadCount: 0,
-        maxSquadSize: 25,
-        rtmCardsLeft: 0,
-        rtmEnabled: false,
-        message: `⚠️ **${lot.player.name}** was already signed/retained by ${existingOwner.team.emoji} **${existingOwner.team.name}** — stale auction lot cleared with ₹0 charged!`,
-      };
-    }
-
-    const winningTeam = await tx.franchiseTeam.findUniqueOrThrow({ where: { id: opts.winnerTeamId } });
-    await tx.teamRosterPlayer.create({
-      data: {
-        seasonId,
-        teamId: winningTeam.id,
-        playerId: lot.playerId,
-        acquiredVia: opts.acquiredVia,
-        priceLakhs: opts.finalPriceLakhs,
-      },
-    });
-    await tx.franchiseTeam.update({
-      where: { id: winningTeam.id },
-      data: {
-        spentLakhs: { increment: opts.finalPriceLakhs },
-        ...(opts.acquiredVia === 'RTM'
-          ? { rtmCardsLeft: Math.max(0, winningTeam.rtmCardsLeft - 1) }
-          : {}),
-      },
-    });
-    await tx.auctionLot.update({
-      where: { id: lot.id },
-      data: {
-        status: 'SOLD',
-        highestTeamId: winningTeam.id,
-        currentBidLakhs: opts.finalPriceLakhs,
-        soldAt: new Date(),
-        endsAt: null,
-      },
-    });
+  const existingOwner = await tx.teamRosterPlayer.findUnique({
+    where: { seasonId_playerId: { seasonId, playerId: lot.playerId } },
+    include: { team: true },
+  });
+  if (existingOwner) {
+    await tx.auctionLot.delete({ where: { id: lot.id } });
     await tx.auctionState.updateMany({
       where: { seasonId },
       data: { status: 'ACTIVE', currentLotId: null },
     });
-
-    const seasonRow = await tx.leagueSeason.findUniqueOrThrow({ where: { id: seasonId } });
-    const squadCount = await tx.teamRosterPlayer.count({ where: { teamId: winningTeam.id } });
-    const newRemaining = winningTeam.totalPurseLakhs - (winningTeam.spentLakhs + opts.finalPriceLakhs);
-    const newRtmLeft = opts.acquiredVia === 'RTM' ? Math.max(0, winningTeam.rtmCardsLeft - 1) : winningTeam.rtmCardsLeft;
-    const headerVerb = opts.acquiredVia === 'RTM' ? '🪪 **RTM MATCHED!**' : '🔨 **SOLD!**';
-
     return {
-      alreadyClosed: false,
-      alreadyOwnedBy: null as string | null,
+      kind: 'ALREADY_OWNED',
+      alreadyOwnedBy: `${existingOwner.team.emoji} **${existingOwner.team.name}** (${existingOwner.acquiredVia})`,
       channelId: lot.channelId,
-      guildId: seasonRow.guildId,
-      winningTeam,
-      player: lot.player,
-      finalPriceLakhs: opts.finalPriceLakhs,
-      acquiredVia: opts.acquiredVia,
-      remainingPurseLakhs: newRemaining,
-      squadCount,
-      maxSquadSize: seasonRow.maxSquadSize,
-      rtmCardsLeft: newRtmLeft,
-      rtmEnabled: seasonRow.rtmEnabled,
-      message:
-        `${headerVerb} **${lot.player.name}** ${opts.acquiredVia === 'RTM' ? 'retained via RTM by' : 'sold to'} ${winningTeam.emoji} **${winningTeam.name}** for **${formatLakhs(opts.finalPriceLakhs)}**!` +
-        (opts.extraNote ? `\n${opts.extraNote}` : '') +
-        `\n💰 ${winningTeam.code} Purse Left: **${formatLakhs(newRemaining)}**` +
-        (opts.acquiredVia === 'RTM' ? ` • 🪪 RTM Cards Left: **${newRtmLeft}**` : ''),
+      message: `⚠️ **${lot.player.name}** was already signed/retained by ${existingOwner.team.emoji} **${existingOwner.team.name}** — stale auction lot cleared with ₹0 charged!`,
     };
-  }, PRISMA_INTERACTIVE_TX_OPTS);
+  }
 
-  if (outcome.alreadyClosed) {
+  const soldGuard = await tx.auctionLot.updateMany({
+    where: {
+      id: lot.id,
+      status: { in: ['ACTIVE', 'RTM_WINDOW'] },
+      ...(opts.expectedBidCount !== undefined ? { bidCount: opts.expectedBidCount } : {}),
+    },
+    data: {
+      status: 'SOLD',
+      highestTeamId: opts.winnerTeamId,
+      currentBidLakhs: opts.finalPriceLakhs,
+      soldAt: new Date(),
+      endsAt: null,
+    },
+  });
+  if (soldGuard.count !== 1) {
+    return { kind: 'CLOSED', message: '⚠️ Lot already settled.' };
+  }
+
+  const winningTeam = await tx.franchiseTeam.findUniqueOrThrow({ where: { id: opts.winnerTeamId } });
+  await tx.teamRosterPlayer.create({
+    data: {
+      seasonId,
+      teamId: winningTeam.id,
+      playerId: lot.playerId,
+      acquiredVia: opts.acquiredVia,
+      priceLakhs: opts.finalPriceLakhs,
+    },
+  });
+  await tx.franchiseTeam.update({
+    where: { id: winningTeam.id },
+    data: {
+      spentLakhs: { increment: opts.finalPriceLakhs },
+      ...(opts.acquiredVia === 'RTM'
+        ? { rtmCardsLeft: Math.max(0, winningTeam.rtmCardsLeft - 1) }
+        : {}),
+    },
+  });
+  await tx.auctionState.updateMany({
+    where: { seasonId },
+    data: { status: 'ACTIVE', currentLotId: null },
+  });
+
+  const seasonRow = await tx.leagueSeason.findUniqueOrThrow({ where: { id: seasonId } });
+  const squadCount = await tx.teamRosterPlayer.count({ where: { teamId: winningTeam.id } });
+  const newRemaining = winningTeam.totalPurseLakhs - (winningTeam.spentLakhs + opts.finalPriceLakhs);
+  const newRtmLeft = opts.acquiredVia === 'RTM' ? Math.max(0, winningTeam.rtmCardsLeft - 1) : winningTeam.rtmCardsLeft;
+  const headerVerb = opts.acquiredVia === 'RTM' ? '🪪 **RTM MATCHED!**' : '🔨 **SOLD!**';
+
+  return {
+    kind: 'SOLD',
+    channelId: lot.channelId,
+    guildId: seasonRow.guildId,
+    winningTeam,
+    player: lot.player,
+    finalPriceLakhs: opts.finalPriceLakhs,
+    acquiredVia: opts.acquiredVia,
+    remainingPurseLakhs: newRemaining,
+    squadCount,
+    maxSquadSize: seasonRow.maxSquadSize,
+    rtmCardsLeft: newRtmLeft,
+    rtmEnabled: seasonRow.rtmEnabled,
+    message:
+      `${headerVerb} **${lot.player.name}** ${opts.acquiredVia === 'RTM' ? 'retained via RTM by' : 'sold to'} ${winningTeam.emoji} **${winningTeam.name}** for **${formatLakhs(opts.finalPriceLakhs)}**!` +
+      (opts.extraNote ? `\n${opts.extraNote}` : '') +
+      `\n💰 ${winningTeam.code} Purse Left: **${formatLakhs(newRemaining)}**` +
+      (opts.acquiredVia === 'RTM' ? ` • 🪪 RTM Cards Left: **${newRtmLeft}**` : ''),
+  };
+}
+
+async function publishLotSaleOutcome(
+  client: Client,
+  seasonId: string,
+  lotId: string,
+  outcome: LotSaleCommitOutcome
+): Promise<{ success: boolean; message: string }> {
+  if (outcome.kind === 'CLOSED') {
     return { success: false, message: outcome.message };
   }
-  if (outcome.alreadyOwnedBy) {
+  if (outcome.kind === 'ALREADY_OWNED') {
     if (outcome.channelId) {
-      const ch = (await client.channels.fetch(outcome.channelId).catch(() => null)) as TextBasedChannel | null;
-      if (ch && 'send' in ch) await ch.send(outcome.message).catch(() => {});
+      const ch = await fetchTextChannelCached(client, outcome.channelId);
+      if (ch) await ch.send(outcome.message).catch(() => {});
     }
     await maybeScheduleNextContinuousLot(client, seasonId);
     return { success: true, message: outcome.message };
   }
 
-  await refreshLotMessage(client, lotId);
+  await flushAndRefreshLotMessage(client, lotId);
 
-  if (outcome.winningTeam && outcome.player && outcome.guildId) {
-    await logSoldTrackerEvent({
-      client,
-      guildId: outcome.guildId,
-      player: outcome.player,
-      team: outcome.winningTeam,
-      priceLakhs: outcome.finalPriceLakhs,
-      acquiredVia: outcome.acquiredVia,
-      remainingPurseLakhs: outcome.remainingPurseLakhs,
-      squadCount: outcome.squadCount,
-      maxSquadSize: outcome.maxSquadSize,
-      rtmCardsLeft: outcome.rtmCardsLeft,
-      rtmEnabled: outcome.rtmEnabled,
-    });
-  }
+  await logSoldTrackerEvent({
+    client,
+    guildId: outcome.guildId,
+    player: outcome.player,
+    team: outcome.winningTeam,
+    priceLakhs: outcome.finalPriceLakhs,
+    acquiredVia: outcome.acquiredVia,
+    remainingPurseLakhs: outcome.remainingPurseLakhs,
+    squadCount: outcome.squadCount,
+    maxSquadSize: outcome.maxSquadSize,
+    rtmCardsLeft: outcome.rtmCardsLeft,
+    rtmEnabled: outcome.rtmEnabled,
+  });
 
-  if (outcome.channelId && outcome.winningTeam && outcome.player) {
-    const ch = (await client.channels.fetch(outcome.channelId).catch(() => null)) as TextBasedChannel | null;
-    if (ch && 'send' in ch) {
+  if (outcome.channelId) {
+    const ch = await fetchTextChannelCached(client, outcome.channelId);
+    if (ch) {
       const soldCard = await renderIplPlayerStatsCard({
         player: outcome.player,
         priceLakhs: outcome.finalPriceLakhs,
@@ -1411,8 +1594,49 @@ async function finalizeLotAward(
   }
 
   await maybeScheduleNextContinuousLot(client, seasonId);
-
   return { success: true, message: outcome.message };
+}
+
+async function finalizeLotAwardLocked(
+  client: Client,
+  seasonId: string,
+  lotId: string,
+  opts: {
+    winnerTeamId: string;
+    finalPriceLakhs: number;
+    acquiredVia: 'AUCTION' | 'RTM';
+    extraNote?: string;
+    expectedRtmPhase?: RtmPhase;
+  }
+): Promise<{ success: boolean; message: string }> {
+  if (opts.expectedRtmPhase) {
+    const currentSess = activeRtmSessions.get(lotId);
+    if (!currentSess || currentSess.phase !== opts.expectedRtmPhase) {
+      return { success: false, message: '⚠️ RTM phase already transitioned.' };
+    }
+  }
+  clearRtmSession(lotId);
+
+  const outcome = await prisma.$transaction(
+    (tx) => commitLotSaleInTx(tx, seasonId, lotId, opts),
+    PRISMA_INTERACTIVE_TX_OPTS
+  );
+  return await publishLotSaleOutcome(client, seasonId, lotId, outcome);
+}
+
+async function finalizeLotAward(
+  client: Client,
+  seasonId: string,
+  lotId: string,
+  opts: {
+    winnerTeamId: string;
+    finalPriceLakhs: number;
+    acquiredVia: 'AUCTION' | 'RTM';
+    extraNote?: string;
+    expectedRtmPhase?: RtmPhase;
+  }
+): Promise<{ success: boolean; message: string }> {
+  return withSeasonAuctionLock(seasonId, () => finalizeLotAwardLocked(client, seasonId, lotId, opts));
 }
 
 function buildRtmPromptEmbed(opts: {
@@ -1428,16 +1652,7 @@ function buildRtmPromptEmbed(opts: {
     .setFooter({ text: opts.footer });
 }
 
-async function scheduleRtmFinalMatchPhase(
-  client: Client,
-  sess: RtmSession,
-  newCounterBidLakhs: number
-): Promise<void> {
-  clearTimeout(sess.timer);
-  sess.phase = 'FINAL_MATCH';
-  sess.counterBidLakhs = newCounterBidLakhs;
-
-  const ch = (await client.channels.fetch(sess.channelId).catch(() => null)) as TextBasedChannel | null;
+function buildRtmFinalMatchPayload(sess: RtmSession, newCounterBidLakhs: number, deadlineMs: number) {
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`auc:rtm_final_match:${sess.lotId}`)
@@ -1450,322 +1665,496 @@ async function scheduleRtmFinalMatchPhase(
       .setStyle(ButtonStyle.Danger)
       .setEmoji('❌')
   );
+  const unix = Math.floor(deadlineMs / 1000);
   const embed = buildRtmPromptEmbed({
     colorHex: sess.prevTeamColorHex,
     title: `🔥 COUNTER-BID RAISED! | ${sess.playerName}`,
     description:
       `${sess.winningTeamEmoji} **${sess.winningTeamName}** exercised their IPL counter right and raised the bid to **${formatLakhs(newCounterBidLakhs)}**!\n\n` +
-      `${sess.prevTeamEmoji} **${sess.prevTeamName}** — match **${formatLakhs(newCounterBidLakhs)}** or pass within **18s**!`,
-    footer: `Ends soon • Final RTM Decision for ${sess.prevTeamCode}`,
+      `${sess.prevTeamEmoji} **${sess.prevTeamName}** — match **${formatLakhs(newCounterBidLakhs)}** or pass <t:${unix}:R>!`,
+    footer: `Final RTM Decision for ${sess.prevTeamCode}`,
   });
+  return { embeds: [embed], components: [row] };
+}
 
-  if (ch && 'messages' in ch && sess.messageId) {
-    const msg = await ch.messages.fetch(sess.messageId).catch(() => null);
-    if (msg) await msg.edit({ embeds: [embed], components: [row] }).catch(() => {});
-  } else if (ch && 'send' in ch) {
-    const sent = await ch.send({ embeds: [embed], components: [row] }).catch(() => null);
-    sess.messageId = sent?.id ?? null;
+function buildRtmCounterPayload(sess: RtmSession, winTeam: { colorHex: string; emoji: string; code: string; name: string }, prevTeam: { emoji: string; name: string }, maxSafeSpendLakhs: number, deadlineMs: number) {
+  const base = sess.baseWinningBidLakhs;
+  const counterRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`auc:rtm_counter:${sess.lotId}:0`)
+      .setLabel(`Hold ${formatLakhs(base)}`)
+      .setStyle(ButtonStyle.Secondary)
+      .setEmoji('✋'),
+    new ButtonBuilder()
+      .setCustomId(`auc:rtm_counter:${sess.lotId}:50`)
+      .setLabel(`+₹50 L (${formatLakhs(base + 50)})`)
+      .setStyle(ButtonStyle.Primary)
+      .setDisabled(base + 50 > maxSafeSpendLakhs),
+    new ButtonBuilder()
+      .setCustomId(`auc:rtm_counter:${sess.lotId}:100`)
+      .setLabel(`+₹1 Cr (${formatLakhs(base + 100)})`)
+      .setStyle(ButtonStyle.Primary)
+      .setDisabled(base + 100 > maxSafeSpendLakhs),
+    new ButtonBuilder()
+      .setCustomId(`auc:rtm_counter:${sess.lotId}:200`)
+      .setLabel(`+₹2 Cr (${formatLakhs(base + 200)})`)
+      .setStyle(ButtonStyle.Primary)
+      .setDisabled(base + 200 > maxSafeSpendLakhs)
+  );
+  const unix = Math.floor(deadlineMs / 1000);
+  const counterEmbed = buildRtmPromptEmbed({
+    colorHex: winTeam.colorHex,
+    title: `🪪 RTM INVOKED! Counter Opportunity for ${winTeam.emoji} ${winTeam.code}`,
+    description:
+      `${prevTeam.emoji} **${prevTeam.name}** exercised their RTM on **${sess.playerName}** at **${formatLakhs(base)}**!\n\n` +
+      `🔥 **IPL Counter-Bid Rule:** ${winTeam.emoji} **${winTeam.name}** can make ONE final raise <t:${unix}:R> *(Max Safe: ${formatLakhs(maxSafeSpendLakhs)})* or Hold.`,
+    footer: `Waiting on ${winTeam.code} counter-raise`,
+  });
+  return { embeds: [counterEmbed], components: [counterRow] };
+}
+
+function armRtmSessionTimeout(client: Client, sess: RtmSession, timeoutMs: number): void {
+  clearTimeout(sess.timer);
+  sess.deadlineMs = Date.now() + timeoutMs;
+  const expectedPhase = sess.phase;
+  sess.timer = setTimeout(() => {
+    void (async () => {
+      try {
+        if (expectedPhase === 'DECIDE_RTM') {
+          await finalizeLotAward(client, sess.seasonId, sess.lotId, {
+            winnerTeamId: sess.winningTeamId,
+            finalPriceLakhs: sess.baseWinningBidLakhs,
+            acquiredVia: 'AUCTION',
+            extraNote: `${sess.prevTeamEmoji} **${sess.prevTeamCode}** declined / timed out on RTM.`,
+            expectedRtmPhase: 'DECIDE_RTM',
+          });
+        } else if (expectedPhase === 'COUNTER_RAISE') {
+          await finalizeLotAward(client, sess.seasonId, sess.lotId, {
+            winnerTeamId: sess.prevTeamId,
+            finalPriceLakhs: sess.baseWinningBidLakhs,
+            acquiredVia: 'RTM',
+            extraNote: `${sess.winningTeamCode} held their bid (no counter-raise).`,
+            expectedRtmPhase: 'COUNTER_RAISE',
+          });
+        } else {
+          await finalizeLotAward(client, sess.seasonId, sess.lotId, {
+            winnerTeamId: sess.winningTeamId,
+            finalPriceLakhs: sess.counterBidLakhs,
+            acquiredVia: 'AUCTION',
+            extraNote: `${sess.prevTeamEmoji} **${sess.prevTeamCode}** timed out on matching counter-bid.`,
+            expectedRtmPhase: 'FINAL_MATCH',
+          });
+        }
+      } catch (err) {
+        logger.error({ err, lotId: sess.lotId, expectedPhase }, 'Error auto-closing RTM timeout');
+      }
+    })();
+  }, timeoutMs);
+}
+
+async function createAndRegisterDecideRtmSession(
+  client: Client,
+  params: {
+    lotId: string;
+    seasonId: string;
+    channelId: string;
+    messageId: string | null;
+    playerName: string;
+    bidLakhs: number;
+    deadlineMs: number;
+    prevTeam: { id: string; code: string; name: string; emoji: string; colorHex: string; roleId: string | null };
+    winTeam: { id: string; code: string; name: string; emoji: string; colorHex: string; roleId: string | null };
   }
+): Promise<RtmSession> {
+  clearRtmSession(params.lotId);
+  const sess: RtmSession = {
+    lotId: params.lotId,
+    seasonId: params.seasonId,
+    channelId: params.channelId,
+    messageId: params.messageId,
+    prevTeamId: params.prevTeam.id,
+    prevTeamCode: params.prevTeam.code,
+    prevTeamName: params.prevTeam.name,
+    prevTeamEmoji: params.prevTeam.emoji,
+    prevTeamColorHex: params.prevTeam.colorHex,
+    prevTeamRoleId: params.prevTeam.roleId,
+    winningTeamId: params.winTeam.id,
+    winningTeamCode: params.winTeam.code,
+    winningTeamName: params.winTeam.name,
+    winningTeamEmoji: params.winTeam.emoji,
+    winningTeamColorHex: params.winTeam.colorHex,
+    winningTeamRoleId: params.winTeam.roleId,
+    playerName: params.playerName,
+    baseWinningBidLakhs: params.bidLakhs,
+    counterBidLakhs: params.bidLakhs,
+    phase: 'DECIDE_RTM',
+    deadlineMs: params.deadlineMs,
+    timer: setTimeout(() => {}, 60_000),
+  };
+  activeRtmSessions.set(params.lotId, sess);
+  armRtmSessionTimeout(client, sess, Math.max(5000, params.deadlineMs - Date.now()));
+  return sess;
+}
 
-  sess.timer = setTimeout(async () => {
-    try {
-      await finalizeLotAward(client, sess.seasonId, sess.lotId, {
-        winnerTeamId: sess.winningTeamId,
-        finalPriceLakhs: newCounterBidLakhs,
-        acquiredVia: 'AUCTION',
-        extraNote: `${sess.prevTeamEmoji} **${sess.prevTeamCode}** timed out on matching counter-bid.`,
-      });
-    } catch (err) {
-      logger.error({ err, lotId: sess.lotId }, 'Error auto-closing FINAL_MATCH RTM');
+export async function previewAdminSoldAction(
+  seasonId: string,
+  lotId: string
+): Promise<
+  | { allowed: false; message: string }
+  | { allowed: true; lotId: string; playerName: string; teamCode: string; teamEmoji: string; priceLakhs: number; bidCount: number }
+> {
+  const lot = await prisma.auctionLot.findUnique({
+    where: { id: lotId },
+    include: { player: true, highestTeam: true },
+  });
+  if (!lot || (lot.status !== 'ACTIVE' && lot.status !== 'RTM_WINDOW')) {
+    return { allowed: false, message: '⚠️ This auction lot is already closed.' };
+  }
+  if (!lot.highestTeamId || !lot.highestTeam || lot.currentBidLakhs <= 0) {
+    return { allowed: false, message: '❌ Cannot sell a player with no bids yet! Use **Skip / Unsold** instead.' };
+  }
+  if (lot.status === 'ACTIVE') {
+    const history = parseBidHistory(lot.bidHistoryJson);
+    const lastBid = history[history.length - 1];
+    const lastBidMs = lastBid?.bidAtMs ?? (lot.bidCount > 0 ? lot.updatedAt.getTime() : 0);
+    if (lastBidMs > 0 && Date.now() - lastBidMs < 6_000) {
+      const waitSec = Math.max(1, Math.ceil((6_000 - (Date.now() - lastBidMs)) / 1000));
+      return {
+        allowed: false,
+        message: `⏳ **Bid Cooldown Guard!** ${lot.highestTeam.emoji} **${lot.highestTeam.code}** just bid **${formatLakhs(lot.currentBidLakhs)}** — wait **${waitSec}s** so managers can counter-bid!`,
+      };
     }
-  }, 18_000);
+  }
+  return {
+    allowed: true,
+    lotId: lot.id,
+    playerName: lot.player.name,
+    teamCode: lot.highestTeam.code,
+    teamEmoji: lot.highestTeam.emoji,
+    priceLakhs: lot.currentBidLakhs,
+    bidCount: lot.bidCount,
+  };
 }
 
 export async function settleActiveLot(
   client: Client,
   seasonId: string,
   lotId: string,
-  reason: 'TIMER' | 'ADMIN_SOLD' | 'ADMIN_UNSOLD'
+  reason: 'TIMER' | 'ADMIN_SOLD' | 'ADMIN_UNSOLD',
+  settleOpts?: { expectedVersion?: number; expectedBidCount?: number; actorUserId?: string }
 ): Promise<{ success: boolean; message: string }> {
-  const preCheckLot = await prisma.auctionLot.findUnique({
-    where: { id: lotId },
-    include: { player: true },
-  });
-  if (preCheckLot?.status === 'RTM_WINDOW' && reason !== 'TIMER') {
-    clearRtmSession(lotId);
-    if (reason === 'ADMIN_SOLD' && preCheckLot.highestTeamId && preCheckLot.currentBidLakhs > 0) {
-      return await finalizeLotAward(client, seasonId, lotId, {
-        winnerTeamId: preCheckLot.highestTeamId,
-        finalPriceLakhs: preCheckLot.currentBidLakhs,
-        acquiredVia: 'AUCTION',
-        extraNote: 'Settled by Admin/Auctioneer during RTM window.',
-      });
+  // Synchronously suppress active countdown immediately when an admin gavel command arrives
+  if (reason !== 'TIMER') {
+    const loop = activeSeasonLoops.get(seasonId);
+    if (loop && loop.activeLotId === lotId && !activeRtmSessions.has(lotId)) {
+      if (reason === 'ADMIN_UNSOLD') clearLotTimer(seasonId);
     }
-    // ADMIN_UNSOLD (or invalid RTM bid) clears stuck RTM window cleanly
-    await prisma.$transaction(async (tx) => {
-      await tx.auctionLot.update({
-        where: { id: lotId },
-        data: { status: 'UNSOLD', endsAt: null },
-      });
-      await tx.auctionState.updateMany({
-        where: { seasonId },
-        data: { status: 'ACTIVE', currentLotId: null },
-      });
-    }, PRISMA_INTERACTIVE_TX_OPTS);
-    clearLotTimer(seasonId);
-    await refreshLotMessage(client, lotId);
-    return {
-      success: true,
-      message: `♻️ Cleared stuck RTM window and marked **${preCheckLot.player.name}** UNSOLD.`,
-    };
   }
 
-  const check = await prisma.$transaction(async (tx) => {
-    const season = await tx.leagueSeason.findUniqueOrThrow({ where: { id: seasonId } });
-    const lot = await tx.auctionLot.findUnique({
-      where: { id: lotId },
-      include: { player: true, highestTeam: true },
-    });
-    if (!lot || lot.status !== 'ACTIVE') {
-      return { kind: 'CLOSED' as const, message: '⚠️ Lot already settled.' };
-    }
-
-    const remainingMs = lot.endsAt ? lot.endsAt.getTime() - Date.now() : 0;
-    if (reason === 'TIMER' && remainingMs > 1800) {
-      return {
-        kind: 'RESCHEDULE' as const,
-        remainingMs,
-        guildId: season.guildId,
-        channelId: lot.channelId,
-      };
-    }
-
-    const existingOwner = await tx.teamRosterPlayer.findUnique({
-      where: { seasonId_playerId: { seasonId, playerId: lot.playerId } },
-      include: { team: true },
-    });
-    if (existingOwner) {
-      await tx.auctionLot.delete({ where: { id: lot.id } });
-      await tx.auctionState.updateMany({
-        where: { seasonId },
-        data: { status: 'ACTIVE', currentLotId: null },
-      });
-      return {
-        kind: 'ALREADY_OWNED' as const,
-        channelId: lot.channelId,
-        message: `⚠️ **${lot.player.name}** was already retained/signed by ${existingOwner.team.emoji} **${existingOwner.team.name}**! Stale lot removed.`,
-      };
-    }
-
-    if (reason === 'ADMIN_SOLD' && (!lot.highestTeamId || lot.currentBidLakhs <= 0)) {
-      return {
-        kind: 'NO_BIDS_BLOCKED' as const,
-        message: '❌ Cannot sell a player with no bids yet! Use **Skip / Unsold** instead.',
-      };
-    }
-
-    const forceUnsold = reason === 'ADMIN_UNSOLD' || !lot.highestTeamId || lot.currentBidLakhs <= 0;
-    if (forceUnsold) {
-      await tx.auctionLot.update({
-        where: { id: lot.id },
-        data: { status: 'UNSOLD', endsAt: null },
-      });
-      await tx.auctionState.updateMany({
-        where: { seasonId },
-        data: { status: 'ACTIVE', currentLotId: null },
-      });
-      return {
-        kind: 'UNSOLD' as const,
-        channelId: lot.channelId,
-        guildId: season.guildId,
-        player: lot.player,
-        message: `❌ **UNSOLD!** **${lot.player.name}** goes into the Unsold Pool.`,
-      };
-    }
-
-    // Check IRL IPL RTM eligibility (strict slot lock: 3 Capped IND + 1 Foreigner + 1 Uncapped IND)
-    let rtmBlockedNote: string | undefined;
-    if (season.rtmEnabled && lot.previousTeamId && lot.previousTeamId !== lot.highestTeamId) {
-      const prevTeam = await tx.franchiseTeam.findUnique({ where: { id: lot.previousTeamId } });
-      if (prevTeam && prevTeam.rtmCardsLeft > 0) {
-        const prevRoster = await tx.teamRosterPlayer.findMany({
-          where: { teamId: prevTeam.id },
-          include: { player: true },
-        });
-        const prevOs = prevRoster.filter((r) => r.player.isOverseas).length;
-        const lotBucket = classifyCoreRetentionBucket(lot.player);
-        const avail = computeTeamRtmAvailabilityFromRoster({
-          teamCode: prevTeam.code,
-          rtmCardsLeft: prevTeam.rtmCardsLeft,
-          rtmEnabled: season.rtmEnabled,
-          maxOverseasRetentions: season.maxOverseasRetentions,
-          roster: prevRoster,
-        });
-
-        const guard = computeMaxSafeSpendLakhs({
-          totalPurseLakhs: prevTeam.totalPurseLakhs,
-          spentLakhs: prevTeam.spentLakhs,
-          currentSquadCount: prevRoster.length,
-          minSquadSize: season.minSquadSize,
-        });
-
-        const underSquad = prevRoster.length < season.maxSquadSize;
-        const underOs = !lot.player.isOverseas || prevOs < season.maxOverseasSquad;
-        const underCategory = avail.canRtmBucket(lotBucket);
-
-        if (!underCategory) {
-          rtmBlockedNote = `🪪 *${prevTeam.code} could not use RTM (${avail.blockedReasonForBucket(lotBucket)}; remaining RTM: ${avail.slotsTag}).*`;
-        } else if (underSquad && underOs && guard.maxSafeSpendLakhs >= lot.currentBidLakhs) {
-          const rtmDeadline = new Date(Date.now() + 22_000);
-          await tx.auctionLot.update({
-            where: { id: lot.id },
-            data: { status: 'RTM_WINDOW', endsAt: rtmDeadline },
-          });
-          await tx.auctionState.updateMany({
-            where: { seasonId },
-            data: { status: 'RTM_WINDOW' },
-          });
-          return {
-            kind: 'RTM' as const,
-            lot,
-            prevTeam,
-            winningTeam: lot.highestTeam!,
-            prevMaxSafeLakhs: guard.maxSafeSpendLakhs,
-          };
-        }
+  return withSeasonAuctionLock(seasonId, async () => {
+    if (reason === 'TIMER' && settleOpts?.expectedVersion !== undefined) {
+      if (!isCountdownStillValid(seasonId, lotId, settleOpts.expectedVersion)) {
+        return { success: false, message: '⏱️ Bid received right before gavel — timer extended!' };
       }
     }
 
-    return {
-      kind: 'DIRECT_SOLD' as const,
-      winningTeamId: lot.highestTeamId!,
-      finalPriceLakhs: lot.currentBidLakhs,
-      rtmBlockedNote,
-    };
-  }, PRISMA_INTERACTIVE_TX_OPTS);
-
-  if (check.kind === 'NO_BIDS_BLOCKED') return { success: false, message: check.message };
-  if (check.kind === 'RESCHEDULE') {
-    await scheduleLotAutoClose(client, seasonId, lotId, check.remainingMs, check.guildId, check.channelId || undefined);
-    return { success: false, message: '⏱️ Bid received right before gavel — timer extended!' };
-  }
-  clearLotTimer(seasonId);
-  if (check.kind === 'CLOSED') return { success: false, message: check.message };
-  if (check.kind === 'ALREADY_OWNED') {
-    if (check.channelId) {
-      const ch = (await client.channels.fetch(check.channelId).catch(() => null)) as TextBasedChannel | null;
-      if (ch && 'send' in ch) await ch.send(check.message).catch(() => {});
+    const preCheckLot = await prisma.auctionLot.findUnique({
+      where: { id: lotId },
+      include: { player: true },
+    });
+    if (preCheckLot?.status === 'RTM_WINDOW') {
+      if (reason === 'TIMER') {
+        return { success: false, message: '🪪 RTM decision window is active.' };
+      }
+      clearRtmSession(lotId);
+      if (reason === 'ADMIN_SOLD' && preCheckLot.highestTeamId && preCheckLot.currentBidLakhs > 0) {
+        return await finalizeLotAwardLocked(client, seasonId, lotId, {
+          winnerTeamId: preCheckLot.highestTeamId,
+          finalPriceLakhs: preCheckLot.currentBidLakhs,
+          acquiredVia: 'AUCTION',
+          extraNote: `⚖️ Settled early during RTM window${settleOpts?.actorUserId ? ` by <@${settleOpts.actorUserId}>` : ''}.`,
+        });
+      }
+      await prisma.$transaction(async (tx) => {
+        await tx.auctionLot.updateMany({
+          where: { id: lotId, status: 'RTM_WINDOW' },
+          data: { status: 'UNSOLD', endsAt: null },
+        });
+        await tx.auctionState.updateMany({
+          where: { seasonId },
+          data: { status: 'ACTIVE', currentLotId: null },
+        });
+      }, PRISMA_INTERACTIVE_TX_OPTS);
+      clearLotTimer(seasonId);
+      await flushAndRefreshLotMessage(client, lotId);
+      return {
+        success: true,
+        message: `♻️ Cleared stuck RTM window and marked **${preCheckLot.player.name}** UNSOLD.`,
+      };
     }
-    await maybeScheduleNextContinuousLot(client, seasonId);
-    return { success: true, message: check.message };
-  }
 
-  if (check.kind === 'UNSOLD') {
-    await refreshLotMessage(client, lotId);
-    if (check.channelId) {
-      const ch = (await client.channels.fetch(check.channelId).catch(() => null)) as TextBasedChannel | null;
-      if (ch && 'send' in ch) await ch.send(check.message).catch(() => {});
+    const check = await prisma.$transaction(async (tx) => {
+      const season = await tx.leagueSeason.findUniqueOrThrow({ where: { id: seasonId } });
+      const lot = await tx.auctionLot.findUnique({
+        where: { id: lotId },
+        include: { player: true, highestTeam: true },
+      });
+      if (!lot || lot.status !== 'ACTIVE') {
+        return { kind: 'CLOSED' as const, message: '⚠️ Lot already settled.' };
+      }
+
+      if (reason === 'ADMIN_SOLD' && settleOpts?.expectedBidCount !== undefined && lot.bidCount !== settleOpts.expectedBidCount) {
+        return {
+          kind: 'CLOSED' as const,
+          message: '⏳ A new bid just arrived after your confirmation opened! Instant-sell cancelled so the bid stands.',
+        };
+      }
+
+      const remainingMs = lot.endsAt ? lot.endsAt.getTime() - Date.now() : 0;
+      if (reason === 'TIMER' && remainingMs > 1800) {
+        return {
+          kind: 'RESCHEDULE' as const,
+          remainingMs,
+          guildId: season.guildId,
+          channelId: lot.channelId,
+        };
+      }
+
+      const existingOwner = await tx.teamRosterPlayer.findUnique({
+        where: { seasonId_playerId: { seasonId, playerId: lot.playerId } },
+        include: { team: true },
+      });
+      if (existingOwner) {
+        await tx.auctionLot.delete({ where: { id: lot.id } });
+        await tx.auctionState.updateMany({
+          where: { seasonId },
+          data: { status: 'ACTIVE', currentLotId: null },
+        });
+        return {
+          kind: 'ALREADY_OWNED' as const,
+          channelId: lot.channelId,
+          message: `⚠️ **${lot.player.name}** was already retained/signed by ${existingOwner.team.emoji} **${existingOwner.team.name}**! Stale lot removed.`,
+        };
+      }
+
+      if (reason === 'ADMIN_SOLD') {
+        if (!lot.highestTeamId || lot.currentBidLakhs <= 0) {
+          return {
+            kind: 'NO_BIDS_BLOCKED' as const,
+            message: '❌ Cannot sell a player with no bids yet! Use **Skip / Unsold** instead.',
+          };
+        }
+        const history = parseBidHistory(lot.bidHistoryJson);
+        const lastBid = history[history.length - 1];
+        const lastBidMs = lastBid?.bidAtMs ?? (lot.bidCount > 0 ? lot.updatedAt.getTime() : 0);
+        if (lastBidMs > 0 && Date.now() - lastBidMs < 6_000) {
+          const waitSec = Math.max(1, Math.ceil((6_000 - (Date.now() - lastBidMs)) / 1000));
+          return {
+            kind: 'NO_BIDS_BLOCKED' as const,
+            message: `⏳ **Bid Cooldown Guard!** ${lot.highestTeam?.emoji || ''} **${lot.highestTeam?.code || 'Highest bidder'}** just bid **${formatLakhs(lot.currentBidLakhs)}** — wait **${waitSec}s** so other managers can bid!`,
+          };
+        }
+      }
+
+      const forceUnsold = reason === 'ADMIN_UNSOLD' || !lot.highestTeamId || lot.currentBidLakhs <= 0;
+      if (forceUnsold) {
+        const unsoldUpd = await tx.auctionLot.updateMany({
+          where: { id: lot.id, status: 'ACTIVE', bidCount: lot.bidCount },
+          data: { status: 'UNSOLD', endsAt: null },
+        });
+        if (unsoldUpd.count !== 1) {
+          return { kind: 'CLOSED' as const, message: '⚠️ Lot state changed — retry.' };
+        }
+        await tx.auctionState.updateMany({
+          where: { seasonId },
+          data: { status: 'ACTIVE', currentLotId: null },
+        });
+        return {
+          kind: 'UNSOLD' as const,
+          channelId: lot.channelId,
+          guildId: season.guildId,
+          player: lot.player,
+          message: `❌ **UNSOLD!** **${lot.player.name}** goes into the Unsold Pool.`,
+        };
+      }
+
+      // Check IRL IPL RTM eligibility (strict slot lock: 3 Capped IND + 1 Foreigner + 1 Uncapped IND)
+      let rtmBlockedNote: string | undefined;
+      if (season.rtmEnabled && lot.previousTeamId && lot.previousTeamId !== lot.highestTeamId) {
+        const prevTeam = await tx.franchiseTeam.findUnique({ where: { id: lot.previousTeamId } });
+        if (prevTeam && prevTeam.rtmCardsLeft > 0) {
+          const prevRoster = await tx.teamRosterPlayer.findMany({
+            where: { teamId: prevTeam.id },
+            include: { player: true },
+          });
+          const prevOs = prevRoster.filter((r) => r.player.isOverseas).length;
+          const lotBucket = classifyCoreRetentionBucket(lot.player);
+          const avail = computeTeamRtmAvailabilityFromRoster({
+            teamCode: prevTeam.code,
+            rtmCardsLeft: prevTeam.rtmCardsLeft,
+            rtmEnabled: season.rtmEnabled,
+            maxOverseasRetentions: season.maxOverseasRetentions,
+            roster: prevRoster,
+          });
+
+          const guard = computeMaxSafeSpendLakhs({
+            totalPurseLakhs: prevTeam.totalPurseLakhs,
+            spentLakhs: prevTeam.spentLakhs,
+            currentSquadCount: prevRoster.length,
+            minSquadSize: season.minSquadSize,
+          });
+
+          const underSquad = prevRoster.length < season.maxSquadSize;
+          const underOs = !lot.player.isOverseas || prevOs < season.maxOverseasSquad;
+          const underCategory = avail.canRtmBucket(lotBucket);
+
+          if (!underCategory) {
+            rtmBlockedNote = `🪪 *${prevTeam.code} could not use RTM (${avail.blockedReasonForBucket(lotBucket)}; remaining RTM: ${avail.slotsTag}).*`;
+          } else if (!underSquad || !underOs || guard.maxSafeSpendLakhs < lot.currentBidLakhs) {
+            const reasonStr = !underSquad
+              ? 'squad full'
+              : !underOs
+              ? 'overseas cap reached'
+              : `max safe purse ${formatLakhs(guard.maxSafeSpendLakhs)}`;
+            rtmBlockedNote = `🪪 *${prevTeam.code} could not use RTM (${reasonStr}).*`;
+          } else {
+            const rtmWindowMs = 25_000;
+            const rtmDeadline = new Date(Date.now() + rtmWindowMs);
+            const rtmUpd = await tx.auctionLot.updateMany({
+              where: { id: lot.id, status: 'ACTIVE', bidCount: lot.bidCount },
+              data: { status: 'RTM_WINDOW', endsAt: rtmDeadline },
+            });
+            if (rtmUpd.count !== 1) {
+              return { kind: 'CLOSED' as const, message: '⚠️ Lot state changed.' };
+            }
+            await tx.auctionState.updateMany({
+              where: { seasonId },
+              data: { status: 'RTM_WINDOW' },
+            });
+            return {
+              kind: 'RTM' as const,
+              lot,
+              prevTeam,
+              winningTeam: lot.highestTeam!,
+              prevMaxSafeLakhs: guard.maxSafeSpendLakhs,
+              rtmDeadlineMs: rtmDeadline.getTime(),
+            };
+          }
+        }
+      }
+
+      // Single-transaction atomic direct sale eliminates any gap between settle check and award write
+      const adminNote =
+        reason === 'ADMIN_SOLD'
+          ? `⚖️ *Gavel closed by Auctioneer${settleOpts?.actorUserId ? ` (<@${settleOpts.actorUserId}>)` : ''}.*`
+          : undefined;
+      const combinedNote = [rtmBlockedNote, adminNote].filter(Boolean).join('\n') || undefined;
+      const directOutcome = await commitLotSaleInTx(tx, seasonId, lot.id, {
+        winnerTeamId: lot.highestTeamId!,
+        finalPriceLakhs: lot.currentBidLakhs,
+        acquiredVia: 'AUCTION',
+        extraNote: combinedNote,
+        expectedBidCount: lot.bidCount,
+      });
+      return {
+        kind: 'DIRECT_SOLD_COMMITTED' as const,
+        outcome: directOutcome,
+      };
+    }, PRISMA_INTERACTIVE_TX_OPTS);
+
+    if (check.kind === 'NO_BIDS_BLOCKED') return { success: false, message: check.message };
+    if (check.kind === 'RESCHEDULE') {
+      await scheduleLotAutoClose(client, seasonId, lotId, check.remainingMs, check.guildId, check.channelId || undefined);
+      return { success: false, message: '⏱️ Bid received right before gavel — timer extended!' };
     }
-    await logUnsoldTrackerEvent({
-      client,
-      guildId: check.guildId,
-      player: check.player,
-    });
-    await maybeScheduleNextContinuousLot(client, seasonId);
-    return { success: true, message: check.message };
-  }
+    clearLotTimer(seasonId);
+    if (check.kind === 'CLOSED') return { success: false, message: check.message };
+    if (check.kind === 'ALREADY_OWNED') {
+      if (check.channelId) {
+        const ch = await fetchTextChannelCached(client, check.channelId);
+        if (ch) await ch.send(check.message).catch(() => {});
+      }
+      await maybeScheduleNextContinuousLot(client, seasonId);
+      return { success: true, message: check.message };
+    }
 
-  if (check.kind === 'DIRECT_SOLD') {
-    return await finalizeLotAward(client, seasonId, lotId, {
-      winnerTeamId: check.winningTeamId,
-      finalPriceLakhs: check.finalPriceLakhs,
-      acquiredVia: 'AUCTION',
-      extraNote: check.rtmBlockedNote,
-    });
-  }
+    if (check.kind === 'UNSOLD') {
+      await flushAndRefreshLotMessage(client, lotId);
+      if (check.channelId) {
+        const ch = await fetchTextChannelCached(client, check.channelId);
+        if (ch) await ch.send(check.message).catch(() => {});
+      }
+      await logUnsoldTrackerEvent({
+        client,
+        guildId: check.guildId,
+        player: check.player,
+      });
+      await maybeScheduleNextContinuousLot(client, seasonId);
+      return { success: true, message: check.message };
+    }
 
-  // Enter live 22s RTM decision window
-  await refreshLotMessage(client, lotId);
-  const { lot, prevTeam, winningTeam, prevMaxSafeLakhs } = check;
-  const chId = lot.channelId;
-  if (!chId) {
-    return await finalizeLotAward(client, seasonId, lotId, {
-      winnerTeamId: winningTeam.id,
-      finalPriceLakhs: lot.currentBidLakhs,
-      acquiredVia: 'AUCTION',
-    });
-  }
+    if (check.kind === 'DIRECT_SOLD_COMMITTED') {
+      return await publishLotSaleOutcome(client, seasonId, lotId, check.outcome);
+    }
 
-  const ch = (await client.channels.fetch(chId).catch(() => null)) as TextBasedChannel | null;
-  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder()
-      .setCustomId(`auc:rtm_use:${lot.id}`)
-      .setLabel(`Use RTM at ${formatLakhs(lot.currentBidLakhs)} (${prevTeam.code})`)
-      .setStyle(ButtonStyle.Primary)
-      .setEmoji('🪪'),
-    new ButtonBuilder()
-      .setCustomId(`auc:rtm_decline:${lot.id}`)
-      .setLabel('Decline RTM')
-      .setStyle(ButtonStyle.Danger)
-      .setEmoji('❌')
-  );
-  const rtmEmbed = buildRtmPromptEmbed({
-    colorHex: prevTeam.colorHex,
-    title: `🪪 RIGHT TO MATCH (RTM) WINDOW | ${lot.player.name}`,
-    description:
-      `${winningTeam.emoji} **${winningTeam.name}** holds the winning hammer at **${formatLakhs(lot.currentBidLakhs)}**!\n\n` +
-      `${prevTeam.emoji} **${prevTeam.name}** (**${prevTeam.rtmCardsLeft} RTM Card${prevTeam.rtmCardsLeft === 1 ? '' : 's'} Left** • Max Safe Spend: **${formatLakhs(prevMaxSafeLakhs)}**) — use **RTM** within **22s**?`,
-    footer: 'If RTM is invoked, the winning bidder gets 1 IPL counter-raise!',
-  });
-
-  let promptMsgId: string | null = null;
-  if (ch && 'send' in ch) {
-    const sent = await ch.send({ embeds: [rtmEmbed], components: [row] }).catch(() => null);
-    promptMsgId = sent?.id ?? null;
-  }
-
-  clearRtmSession(lot.id);
-  const timer = setTimeout(async () => {
-    try {
-      await finalizeLotAward(client, seasonId, lot.id, {
+    // Enter live 25s RTM decision window
+    await flushAndRefreshLotMessage(client, lotId);
+    const { lot, prevTeam, winningTeam, prevMaxSafeLakhs, rtmDeadlineMs } = check;
+    const chId = lot.channelId;
+    if (!chId) {
+      return await finalizeLotAwardLocked(client, seasonId, lotId, {
         winnerTeamId: winningTeam.id,
         finalPriceLakhs: lot.currentBidLakhs,
         acquiredVia: 'AUCTION',
-        extraNote: `${prevTeam.emoji} **${prevTeam.code}** declined / timed out on RTM.`,
       });
-    } catch (err) {
-      logger.error({ err, lotId: lot.id }, 'Error auto-closing DECIDE_RTM');
     }
-  }, 22_000);
 
-  activeRtmSessions.set(lot.id, {
-    lotId: lot.id,
-    seasonId,
-    channelId: chId,
-    messageId: promptMsgId,
-    prevTeamId: prevTeam.id,
-    prevTeamCode: prevTeam.code,
-    prevTeamName: prevTeam.name,
-    prevTeamEmoji: prevTeam.emoji,
-    prevTeamColorHex: prevTeam.colorHex,
-    prevTeamRoleId: prevTeam.roleId,
-    winningTeamId: winningTeam.id,
-    winningTeamCode: winningTeam.code,
-    winningTeamName: winningTeam.name,
-    winningTeamEmoji: winningTeam.emoji,
-    winningTeamColorHex: winningTeam.colorHex,
-    winningTeamRoleId: winningTeam.roleId,
-    playerName: lot.player.name,
-    baseWinningBidLakhs: lot.currentBidLakhs,
-    counterBidLakhs: lot.currentBidLakhs,
-    phase: 'DECIDE_RTM',
-    timer,
+    const ch = await fetchTextChannelCached(client, chId);
+    const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder()
+        .setCustomId(`auc:rtm_use:${lot.id}`)
+        .setLabel(`Use RTM at ${formatLakhs(lot.currentBidLakhs)} (${prevTeam.code})`)
+        .setStyle(ButtonStyle.Primary)
+        .setEmoji('🪪'),
+      new ButtonBuilder()
+        .setCustomId(`auc:rtm_decline:${lot.id}`)
+        .setLabel('Decline RTM')
+        .setStyle(ButtonStyle.Danger)
+        .setEmoji('❌')
+    );
+    const unix = Math.floor(rtmDeadlineMs / 1000);
+    const rtmEmbed = buildRtmPromptEmbed({
+      colorHex: prevTeam.colorHex,
+      title: `🪪 RIGHT TO MATCH (RTM) WINDOW | ${lot.player.name}`,
+      description:
+        `${winningTeam.emoji} **${winningTeam.name}** holds the winning hammer at **${formatLakhs(lot.currentBidLakhs)}**!\n\n` +
+        `${prevTeam.emoji} **${prevTeam.name}** (**${prevTeam.rtmCardsLeft} RTM Card${prevTeam.rtmCardsLeft === 1 ? '' : 's'} Left** • Max Safe Spend: **${formatLakhs(prevMaxSafeLakhs)}**) — use **RTM** <t:${unix}:R>?`,
+      footer: 'If RTM is invoked, the winning bidder gets 1 IPL counter-raise!',
+    });
+
+    let promptMsgId: string | null = null;
+    if (ch) {
+      const sent = await ch.send({ embeds: [rtmEmbed], components: [row] }).catch(() => null);
+      promptMsgId = sent?.id ?? null;
+    }
+
+    await createAndRegisterDecideRtmSession(client, {
+      lotId: lot.id,
+      seasonId,
+      channelId: chId,
+      messageId: promptMsgId,
+      playerName: lot.player.name,
+      bidLakhs: lot.currentBidLakhs,
+      deadlineMs: rtmDeadlineMs,
+      prevTeam,
+      winTeam: winningTeam,
+    });
+
+    return {
+      success: true,
+      message: `🪪 Entered **RTM Window**! ${prevTeam.emoji} **${prevTeam.code}** has 25s to challenge **${lot.player.name}** at **${formatLakhs(lot.currentBidLakhs)}**.`,
+    };
   });
-
-  return {
-    success: true,
-    message: `🪪 Entered **RTM Window**! ${prevTeam.emoji} **${prevTeam.code}** has 22s to challenge **${lot.player.name}** at **${formatLakhs(lot.currentBidLakhs)}**.`,
-  };
 }
 
 export async function handleRtmButtonInteraction(opts: {
@@ -1777,295 +2166,149 @@ export async function handleRtmButtonInteraction(opts: {
   memberRoleIds: string[];
   jumpLakhs?: number;
 }): Promise<{ success: boolean; message: string; updatePayload?: { embeds: EmbedBuilder[]; components: any[] } }> {
-  const sess = activeRtmSessions.get(opts.lotId);
-  if (!sess) {
-    // Recovery fallback when Render restarted or DB remained in RTM_WINDOW after in-memory session expired
-    const dbLot = await prisma.auctionLot.findUnique({
-      where: { id: opts.lotId },
-      include: { player: true },
-    });
-    if (dbLot?.status === 'RTM_WINDOW') {
-      const owner = await prisma.teamRosterPlayer.findUnique({
-        where: { seasonId_playerId: { seasonId: dbLot.seasonId, playerId: dbLot.playerId } },
-        include: { team: true },
-      });
-      if (owner) {
-        await prisma.auctionLot.delete({ where: { id: dbLot.id } });
-        await prisma.auctionState.updateMany({
-          where: { seasonId: dbLot.seasonId },
-          data: { status: 'ACTIVE', currentLotId: null },
-        });
-        return {
-          success: true,
-          message: `⚠️ **${dbLot.player.name}** was already retained/signed by ${owner.team.emoji} **${owner.team.name}** — stuck RTM cleared!`,
-          updatePayload: {
-            embeds: [
-              buildRtmPromptEmbed({
-                colorHex: owner.team.colorHex,
-                title: `⚠️ STALE LOT CLEARED — ${dbLot.player.name}`,
-                description: `**${dbLot.player.name}** already belongs to ${owner.team.emoji} **${owner.team.name}**. Auction unblocked!`,
-                footer: 'Run /auction next or /auction start to continue',
-              }),
-            ],
-            components: [],
-          },
-        };
-      }
-      if (dbLot.highestTeamId && dbLot.currentBidLakhs > 0) {
-        const res = await finalizeLotAward(opts.client, dbLot.seasonId, dbLot.id, {
-          winnerTeamId: dbLot.highestTeamId,
-          finalPriceLakhs: dbLot.currentBidLakhs,
-          acquiredVia: 'AUCTION',
-          extraNote: 'Recovered expired RTM session cleanly.',
-        });
-        return {
-          success: res.success,
-          message: res.message,
-          updatePayload: {
-            embeds: [
-              buildRtmPromptEmbed({
-                colorHex: '#22C55E',
-                title: `✅ RTM WINDOW RESOLVED — ${dbLot.player.name}`,
-                description: res.message,
-                footer: 'Auction Lot Settled',
-              }),
-            ],
-            components: [],
-          },
-        };
-      }
-    }
+  const cachedSess = activeRtmSessions.get(opts.lotId);
+  const seasonId =
+    cachedSess?.seasonId ??
+    (await prisma.auctionLot.findUnique({ where: { id: opts.lotId }, select: { seasonId: true } }))?.seasonId;
+
+  if (!seasonId) {
     return { success: false, message: '⚠️ This RTM decision window has already closed.' };
   }
 
-  const season = await prisma.leagueSeason.findUnique({ where: { id: sess.seasonId } });
-  const prevTeam = await prisma.franchiseTeam.findUnique({ where: { id: sess.prevTeamId } });
-  const winTeam = await prisma.franchiseTeam.findUnique({ where: { id: sess.winningTeamId } });
-  if (!season || !prevTeam || !winTeam) {
-    return { success: false, message: '❌ RTM franchise records not found.' };
-  }
-
-  const isTeamAuthorized = (team: typeof prevTeam) =>
-    opts.isAdmin || getEffectiveBidderId(team) === opts.userId;
-
-  const denyBidderMsg = (team: typeof prevTeam, actionDesc: string) => {
-    const authId = getEffectiveBidderId(team);
-    return `❌ Only **${team.code}**'s Active Bidder (${authId ? `<@${authId}>` : 'Manager'}) or Admin can ${actionDesc}!`;
-  };
-
-  if (opts.action === 'rtm_decline') {
-    if (!isTeamAuthorized(prevTeam)) {
-      const authId = getEffectiveBidderId(prevTeam);
-      return {
-        success: false,
-        message: `❌ Only **${prevTeam.code}**'s Active Bidder (${authId ? `<@${authId}>` : 'Manager'}) or Admin can respond to this RTM!`,
-      };
-    }
-    const price = sess.counterBidLakhs;
-    const res = await finalizeLotAward(opts.client, sess.seasonId, sess.lotId, {
-      winnerTeamId: winTeam.id,
-      finalPriceLakhs: price,
-      acquiredVia: 'AUCTION',
-      extraNote: `${prevTeam.emoji} **${prevTeam.code}** passed on RTM.`,
-    });
-    return {
-      success: res.success,
-      message: res.message,
-      updatePayload: {
-        embeds: [
-          buildRtmPromptEmbed({
-            colorHex: winTeam.colorHex,
-            title: `❌ RTM DECLINED — ${winTeam.emoji} ${winTeam.code} Wins!`,
-            description: res.message,
-            footer: 'Auction Lot Settled',
-          }),
-        ],
-        components: [],
-      },
-    };
-  }
-
-  if (opts.action === 'rtm_use' || opts.action === 'rtm_final_match') {
-    const [lotRow, prevRosterRows] = await Promise.all([
-      prisma.auctionLot.findUnique({ where: { id: sess.lotId }, include: { player: true } }),
-      prisma.teamRosterPlayer.findMany({
-        where: { teamId: prevTeam.id },
+  return withSeasonAuctionLock(seasonId, async () => {
+    let sess = activeRtmSessions.get(opts.lotId);
+    if (!sess) {
+      // Recovery fallback when Render restarted or DB remained in RTM_WINDOW after in-memory session cleared
+      const dbLot = await prisma.auctionLot.findUnique({
+        where: { id: opts.lotId },
         include: { player: true },
-      }),
-    ]);
-    if (lotRow) {
-      const bucket = classifyCoreRetentionBucket(lotRow.player);
-      const avail = computeTeamRtmAvailabilityFromRoster({
-        teamCode: prevTeam.code,
-        rtmCardsLeft: prevTeam.rtmCardsLeft,
-        rtmEnabled: season.rtmEnabled,
-        maxOverseasRetentions: season.maxOverseasRetentions,
-        roster: prevRosterRows,
       });
-      if (!avail.canRtmBucket(bucket)) {
+      if (dbLot?.status === 'RTM_WINDOW') {
+        const owner = await prisma.teamRosterPlayer.findUnique({
+          where: { seasonId_playerId: { seasonId: dbLot.seasonId, playerId: dbLot.playerId } },
+          include: { team: true },
+        });
+        if (owner) {
+          await prisma.auctionLot.delete({ where: { id: dbLot.id } });
+          await prisma.auctionState.updateMany({
+            where: { seasonId: dbLot.seasonId },
+            data: { status: 'ACTIVE', currentLotId: null },
+          });
+          return {
+            success: true,
+            message: `⚠️ **${dbLot.player.name}** was already retained/signed by ${owner.team.emoji} **${owner.team.name}** — stuck RTM cleared!`,
+            updatePayload: {
+              embeds: [
+                buildRtmPromptEmbed({
+                  colorHex: owner.team.colorHex,
+                  title: `⚠️ STALE LOT CLEARED — ${dbLot.player.name}`,
+                  description: `**${dbLot.player.name}** already belongs to ${owner.team.emoji} **${owner.team.name}**. Auction unblocked!`,
+                  footer: 'Run /auction next or /auction start to continue',
+                }),
+              ],
+              components: [],
+            },
+          };
+        }
+
+        // Rehydrate DECIDE_RTM session if bot restarted while the RTM window is still open
+        if (
+          dbLot.previousTeamId &&
+          dbLot.highestTeamId &&
+          dbLot.currentBidLakhs > 0 &&
+          dbLot.endsAt &&
+          dbLot.endsAt.getTime() > Date.now() &&
+          (opts.action === 'rtm_use' || opts.action === 'rtm_decline')
+        ) {
+          const [pTeam, wTeam] = await Promise.all([
+            prisma.franchiseTeam.findUnique({ where: { id: dbLot.previousTeamId } }),
+            prisma.franchiseTeam.findUnique({ where: { id: dbLot.highestTeamId } }),
+          ]);
+          if (pTeam && wTeam && dbLot.channelId) {
+            sess = await createAndRegisterDecideRtmSession(opts.client, {
+              lotId: dbLot.id,
+              seasonId: dbLot.seasonId,
+              channelId: dbLot.channelId,
+              messageId: null,
+              playerName: dbLot.player.name,
+              bidLakhs: dbLot.currentBidLakhs,
+              deadlineMs: dbLot.endsAt.getTime(),
+              prevTeam: pTeam,
+              winTeam: wTeam,
+            });
+          }
+        }
+
+        if (!sess && dbLot.highestTeamId && dbLot.currentBidLakhs > 0) {
+          const res = await finalizeLotAwardLocked(opts.client, dbLot.seasonId, dbLot.id, {
+            winnerTeamId: dbLot.highestTeamId,
+            finalPriceLakhs: dbLot.currentBidLakhs,
+            acquiredVia: 'AUCTION',
+            extraNote: 'Recovered expired RTM session cleanly.',
+          });
+          return {
+            success: res.success,
+            message: res.message,
+            updatePayload: {
+              embeds: [
+                buildRtmPromptEmbed({
+                  colorHex: '#22C55E',
+                  title: `✅ RTM WINDOW RESOLVED — ${dbLot.player.name}`,
+                  description: res.message,
+                  footer: 'Auction Lot Settled',
+                }),
+              ],
+              components: [],
+            },
+          };
+        }
+      }
+      if (!sess) {
+        return { success: false, message: '⚠️ This RTM decision window has already closed.' };
+      }
+    }
+
+    // Freeze timeout while processing inside lock; restore with safe grace if rejected
+    clearTimeout(sess.timer);
+    const activeSess = sess;
+    const restoreTimerIfRejected = () => {
+      if (activeRtmSessions.get(activeSess.lotId) === activeSess) {
+        armRtmSessionTimeout(opts.client, activeSess, Math.max(4000, activeSess.deadlineMs - Date.now()));
+      }
+    };
+
+    const [season, prevTeam, winTeam] = await Promise.all([
+      prisma.leagueSeason.findUnique({ where: { id: activeSess.seasonId } }),
+      prisma.franchiseTeam.findUnique({ where: { id: activeSess.prevTeamId } }),
+      prisma.franchiseTeam.findUnique({ where: { id: activeSess.winningTeamId } }),
+    ]);
+    if (!season || !prevTeam || !winTeam) {
+      restoreTimerIfRejected();
+      return { success: false, message: '❌ RTM franchise records not found.' };
+    }
+
+    const isTeamAuthorized = (team: typeof prevTeam) =>
+      opts.isAdmin || getEffectiveBidderId(team) === opts.userId;
+
+    const denyBidderMsg = (team: typeof prevTeam, actionDesc: string) => {
+      const authId = getEffectiveBidderId(team);
+      return `❌ Only **${team.code}**'s Active Bidder (${authId ? `<@${authId}>` : 'Manager'}) or Admin can ${actionDesc}!`;
+    };
+
+    if (opts.action === 'rtm_decline') {
+      if (!isTeamAuthorized(prevTeam)) {
+        restoreTimerIfRejected();
         return {
           success: false,
-          message: `❌ **${prevTeam.code}** cannot use RTM on **${lotRow.player.name}** (${avail.blockedReasonForBucket(bucket)}; usable RTM slots left: **${avail.slotsTag}**).`,
+          message: denyBidderMsg(prevTeam, 'respond to this RTM'),
         };
       }
-    }
-  }
-
-  if (opts.action === 'rtm_use') {
-    if (sess.phase !== 'DECIDE_RTM') {
-      return { success: false, message: '⚠️ RTM invocation already recorded.' };
-    }
-    if (!isTeamAuthorized(prevTeam)) {
-      return { success: false, message: denyBidderMsg(prevTeam, 'invoke RTM') };
-    }
-
-    clearTimeout(sess.timer);
-    const winRosterCount = await prisma.teamRosterPlayer.count({ where: { teamId: winTeam.id } });
-    const winGuard = computeMaxSafeSpendLakhs({
-      totalPurseLakhs: winTeam.totalPurseLakhs,
-      spentLakhs: winTeam.spentLakhs,
-      currentSquadCount: winRosterCount,
-      minSquadSize: season.minSquadSize,
-    });
-
-    // If highest bidder cannot even raise by ₹50 L, immediately award via RTM!
-    if (winGuard.maxSafeSpendLakhs < sess.baseWinningBidLakhs + 50) {
-      const res = await finalizeLotAward(opts.client, sess.seasonId, sess.lotId, {
-        winnerTeamId: prevTeam.id,
-        finalPriceLakhs: sess.baseWinningBidLakhs,
-        acquiredVia: 'RTM',
-        extraNote: `${winTeam.code} had no purse headroom for a counter-raise.`,
-      });
-      return {
-        success: res.success,
-        message: res.message,
-        updatePayload: {
-          embeds: [
-            buildRtmPromptEmbed({
-              colorHex: prevTeam.colorHex,
-              title: `🪪 RTM MATCHED BY ${prevTeam.code}!`,
-              description: res.message,
-              footer: 'Auction Lot Settled',
-            }),
-          ],
-          components: [],
-        },
-      };
-    }
-
-    sess.phase = 'COUNTER_RAISE';
-    const base = sess.baseWinningBidLakhs;
-    const counterRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
-      new ButtonBuilder()
-        .setCustomId(`auc:rtm_counter:${sess.lotId}:0`)
-        .setLabel(`Hold ${formatLakhs(base)}`)
-        .setStyle(ButtonStyle.Secondary)
-        .setEmoji('✋'),
-      new ButtonBuilder()
-        .setCustomId(`auc:rtm_counter:${sess.lotId}:50`)
-        .setLabel(`+₹50 L (${formatLakhs(base + 50)})`)
-        .setStyle(ButtonStyle.Primary)
-        .setDisabled(base + 50 > winGuard.maxSafeSpendLakhs),
-      new ButtonBuilder()
-        .setCustomId(`auc:rtm_counter:${sess.lotId}:100`)
-        .setLabel(`+₹1 Cr (${formatLakhs(base + 100)})`)
-        .setStyle(ButtonStyle.Primary)
-        .setDisabled(base + 100 > winGuard.maxSafeSpendLakhs),
-      new ButtonBuilder()
-        .setCustomId(`auc:rtm_counter:${sess.lotId}:200`)
-        .setLabel(`+₹2 Cr (${formatLakhs(base + 200)})`)
-        .setStyle(ButtonStyle.Primary)
-        .setDisabled(base + 200 > winGuard.maxSafeSpendLakhs)
-    );
-
-    const counterEmbed = buildRtmPromptEmbed({
-      colorHex: winTeam.colorHex,
-      title: `🪪 RTM INVOKED! Counter Opportunity for ${winTeam.emoji} ${winTeam.code}`,
-      description:
-        `${prevTeam.emoji} **${prevTeam.name}** exercised their RTM on **${sess.playerName}** at **${formatLakhs(base)}**!\n\n` +
-        `🔥 **IPL Counter-Bid Rule:** ${winTeam.emoji} **${winTeam.name}** has **18s** for ONE final raise *(Max Safe: ${formatLakhs(winGuard.maxSafeSpendLakhs)})* or Hold.`,
-      footer: `Waiting on ${winTeam.code} counter-raise`,
-    });
-
-    sess.timer = setTimeout(async () => {
-      try {
-        await finalizeLotAward(opts.client, sess.seasonId, sess.lotId, {
-          winnerTeamId: prevTeam.id,
-          finalPriceLakhs: base,
-          acquiredVia: 'RTM',
-          extraNote: `${winTeam.code} held their bid (no counter-raise).`,
-        });
-      } catch (err) {
-        logger.error({ err, lotId: sess.lotId }, 'Error auto-closing COUNTER_RAISE RTM');
-      }
-    }, 18_000);
-
-    return {
-      success: true,
-      message: `🪪 ${prevTeam.code} invoked RTM — waiting on ${winTeam.code}'s counter-raise!`,
-      updatePayload: { embeds: [counterEmbed], components: [counterRow] },
-    };
-  }
-
-  if (opts.action === 'rtm_counter') {
-    if (sess.phase !== 'COUNTER_RAISE') {
-      return { success: false, message: '⚠️ Counter window already resolved.' };
-    }
-    if (!isTeamAuthorized(winTeam)) {
-      return { success: false, message: denyBidderMsg(winTeam, 'make the counter-raise') };
-    }
-
-    const jump = Math.max(0, opts.jumpLakhs ?? 0);
-    if (jump === 0) {
-      const res = await finalizeLotAward(opts.client, sess.seasonId, sess.lotId, {
-        winnerTeamId: prevTeam.id,
-        finalPriceLakhs: sess.baseWinningBidLakhs,
-        acquiredVia: 'RTM',
-        extraNote: `${winTeam.emoji} **${winTeam.code}** held at ${formatLakhs(sess.baseWinningBidLakhs)}.`,
-      });
-      return {
-        success: res.success,
-        message: res.message,
-        updatePayload: {
-          embeds: [
-            buildRtmPromptEmbed({
-              colorHex: prevTeam.colorHex,
-              title: `🪪 RTM MATCHED BY ${prevTeam.code}!`,
-              description: res.message,
-              footer: 'Auction Lot Settled',
-            }),
-          ],
-          components: [],
-        },
-      };
-    }
-
-    const newPrice = sess.baseWinningBidLakhs + jump;
-    const winRosterCount = await prisma.teamRosterPlayer.count({ where: { teamId: winTeam.id } });
-    const winGuard = computeMaxSafeSpendLakhs({
-      totalPurseLakhs: winTeam.totalPurseLakhs,
-      spentLakhs: winTeam.spentLakhs,
-      currentSquadCount: winRosterCount,
-      minSquadSize: season.minSquadSize,
-    });
-    if (newPrice > winGuard.maxSafeSpendLakhs) {
-      return { success: false, message: `❌ Counter-bid exceeds **${winTeam.code}**'s safe purse (**${formatLakhs(winGuard.maxSafeSpendLakhs)}**)!` };
-    }
-
-    const prevRosterCount = await prisma.teamRosterPlayer.count({ where: { teamId: prevTeam.id } });
-    const prevGuard = computeMaxSafeSpendLakhs({
-      totalPurseLakhs: prevTeam.totalPurseLakhs,
-      spentLakhs: prevTeam.spentLakhs,
-      currentSquadCount: prevRosterCount,
-      minSquadSize: season.minSquadSize,
-    });
-
-    if (newPrice > prevGuard.maxSafeSpendLakhs) {
-      const res = await finalizeLotAward(opts.client, sess.seasonId, sess.lotId, {
+      const price = activeSess.counterBidLakhs;
+      const res = await finalizeLotAwardLocked(opts.client, activeSess.seasonId, activeSess.lotId, {
         winnerTeamId: winTeam.id,
-        finalPriceLakhs: newPrice,
+        finalPriceLakhs: price,
         acquiredVia: 'AUCTION',
-        extraNote: `${prevTeam.emoji} **${prevTeam.code}** cannot afford to match **${formatLakhs(newPrice)}** (Max Safe: ${formatLakhs(prevGuard.maxSafeSpendLakhs)}).`,
+        extraNote: `${prevTeam.emoji} **${prevTeam.code}** passed on RTM.`,
       });
       return {
         success: res.success,
@@ -2074,7 +2317,7 @@ export async function handleRtmButtonInteraction(opts: {
           embeds: [
             buildRtmPromptEmbed({
               colorHex: winTeam.colorHex,
-              title: `🔨 COUNTER-BID WINS FOR ${winTeam.code}!`,
+              title: `❌ RTM DECLINED — ${winTeam.emoji} ${winTeam.code} Wins!`,
               description: res.message,
               footer: 'Auction Lot Settled',
             }),
@@ -2084,42 +2327,324 @@ export async function handleRtmButtonInteraction(opts: {
       };
     }
 
-    await scheduleRtmFinalMatchPhase(opts.client, sess, newPrice);
+    if (opts.action === 'rtm_use' || opts.action === 'rtm_final_match') {
+      const [lotRow, prevRosterRows] = await Promise.all([
+        prisma.auctionLot.findUnique({ where: { id: activeSess.lotId }, include: { player: true } }),
+        prisma.teamRosterPlayer.findMany({
+          where: { teamId: prevTeam.id },
+          include: { player: true },
+        }),
+      ]);
+      if (lotRow) {
+        const bucket = classifyCoreRetentionBucket(lotRow.player);
+        const avail = computeTeamRtmAvailabilityFromRoster({
+          teamCode: prevTeam.code,
+          rtmCardsLeft: prevTeam.rtmCardsLeft,
+          rtmEnabled: season.rtmEnabled,
+          maxOverseasRetentions: season.maxOverseasRetentions,
+          roster: prevRosterRows,
+        });
+        if (!avail.canRtmBucket(bucket)) {
+          restoreTimerIfRejected();
+          return {
+            success: false,
+            message: `❌ **${prevTeam.code}** cannot use RTM on **${lotRow.player.name}** (${avail.blockedReasonForBucket(bucket)}; usable RTM slots left: **${avail.slotsTag}**).`,
+          };
+        }
+      }
+    }
+
+    if (opts.action === 'rtm_use') {
+      if (activeSess.phase !== 'DECIDE_RTM') {
+        restoreTimerIfRejected();
+        return { success: false, message: '⚠️ RTM invocation already recorded.' };
+      }
+      if (!isTeamAuthorized(prevTeam)) {
+        restoreTimerIfRejected();
+        return { success: false, message: denyBidderMsg(prevTeam, 'invoke RTM') };
+      }
+
+      const [winRosterCount, prevRosterCount] = await Promise.all([
+        prisma.teamRosterPlayer.count({ where: { teamId: winTeam.id } }),
+        prisma.teamRosterPlayer.count({ where: { teamId: prevTeam.id } }),
+      ]);
+      const prevGuard = computeMaxSafeSpendLakhs({
+        totalPurseLakhs: prevTeam.totalPurseLakhs,
+        spentLakhs: prevTeam.spentLakhs,
+        currentSquadCount: prevRosterCount,
+        minSquadSize: season.minSquadSize,
+      });
+      if (prevGuard.maxSafeSpendLakhs < activeSess.baseWinningBidLakhs) {
+        restoreTimerIfRejected();
+        return {
+          success: false,
+          message: `❌ **${prevTeam.code}** lacks safe purse headroom (**${formatLakhs(prevGuard.maxSafeSpendLakhs)}**) to match **${formatLakhs(activeSess.baseWinningBidLakhs)}**.`,
+        };
+      }
+
+      const winGuard = computeMaxSafeSpendLakhs({
+        totalPurseLakhs: winTeam.totalPurseLakhs,
+        spentLakhs: winTeam.spentLakhs,
+        currentSquadCount: winRosterCount,
+        minSquadSize: season.minSquadSize,
+      });
+
+      // If highest bidder cannot even raise by ₹50 L, immediately award via RTM!
+      if (winGuard.maxSafeSpendLakhs < activeSess.baseWinningBidLakhs + 50) {
+        const res = await finalizeLotAwardLocked(opts.client, activeSess.seasonId, activeSess.lotId, {
+          winnerTeamId: prevTeam.id,
+          finalPriceLakhs: activeSess.baseWinningBidLakhs,
+          acquiredVia: 'RTM',
+          extraNote: `${winTeam.code} had no purse headroom for a counter-raise.`,
+        });
+        return {
+          success: res.success,
+          message: res.message,
+          updatePayload: {
+            embeds: [
+              buildRtmPromptEmbed({
+                colorHex: prevTeam.colorHex,
+                title: `🪪 RTM MATCHED BY ${prevTeam.code}!`,
+                description: res.message,
+                footer: 'Auction Lot Settled',
+              }),
+            ],
+            components: [],
+          },
+        };
+      }
+
+      activeSess.phase = 'COUNTER_RAISE';
+      const counterTimeoutMs = 20_000;
+      armRtmSessionTimeout(opts.client, activeSess, counterTimeoutMs);
+      const ch = await fetchTextChannelCached(opts.client, activeSess.channelId);
+      if (ch) {
+        await ch
+          .send(`🪪 ${prevTeam.emoji} **${prevTeam.code}** invoked **RTM** at **${formatLakhs(activeSess.baseWinningBidLakhs)}**! Waiting on ${winTeam.emoji} **${winTeam.code}**'s counter-raise...`)
+          .catch(() => {});
+      }
+
+      return {
+        success: true,
+        message: `🪪 ${prevTeam.code} invoked RTM — waiting on ${winTeam.code}'s counter-raise!`,
+        updatePayload: buildRtmCounterPayload(activeSess, winTeam, prevTeam, winGuard.maxSafeSpendLakhs, activeSess.deadlineMs),
+      };
+    }
+
+    if (opts.action === 'rtm_counter') {
+      if (activeSess.phase !== 'COUNTER_RAISE') {
+        restoreTimerIfRejected();
+        return { success: false, message: '⚠️ Counter window already resolved.' };
+      }
+      if (!isTeamAuthorized(winTeam)) {
+        restoreTimerIfRejected();
+        return { success: false, message: denyBidderMsg(winTeam, 'make the counter-raise') };
+      }
+
+      const jump = Math.max(0, opts.jumpLakhs ?? 0);
+      if (jump === 0) {
+        const res = await finalizeLotAwardLocked(opts.client, activeSess.seasonId, activeSess.lotId, {
+          winnerTeamId: prevTeam.id,
+          finalPriceLakhs: activeSess.baseWinningBidLakhs,
+          acquiredVia: 'RTM',
+          extraNote: `${winTeam.emoji} **${winTeam.code}** held at ${formatLakhs(activeSess.baseWinningBidLakhs)}.`,
+        });
+        return {
+          success: res.success,
+          message: res.message,
+          updatePayload: {
+            embeds: [
+              buildRtmPromptEmbed({
+                colorHex: prevTeam.colorHex,
+                title: `🪪 RTM MATCHED BY ${prevTeam.code}!`,
+                description: res.message,
+                footer: 'Auction Lot Settled',
+              }),
+            ],
+            components: [],
+          },
+        };
+      }
+
+      const newPrice = activeSess.baseWinningBidLakhs + jump;
+      const [winRosterCount, prevRosterCount] = await Promise.all([
+        prisma.teamRosterPlayer.count({ where: { teamId: winTeam.id } }),
+        prisma.teamRosterPlayer.count({ where: { teamId: prevTeam.id } }),
+      ]);
+      const winGuard = computeMaxSafeSpendLakhs({
+        totalPurseLakhs: winTeam.totalPurseLakhs,
+        spentLakhs: winTeam.spentLakhs,
+        currentSquadCount: winRosterCount,
+        minSquadSize: season.minSquadSize,
+      });
+      if (newPrice > winGuard.maxSafeSpendLakhs) {
+        restoreTimerIfRejected();
+        return { success: false, message: `❌ Counter-bid exceeds **${winTeam.code}**'s safe purse (**${formatLakhs(winGuard.maxSafeSpendLakhs)}**)!` };
+      }
+
+      const prevGuard = computeMaxSafeSpendLakhs({
+        totalPurseLakhs: prevTeam.totalPurseLakhs,
+        spentLakhs: prevTeam.spentLakhs,
+        currentSquadCount: prevRosterCount,
+        minSquadSize: season.minSquadSize,
+      });
+
+      if (newPrice > prevGuard.maxSafeSpendLakhs) {
+        const res = await finalizeLotAwardLocked(opts.client, activeSess.seasonId, activeSess.lotId, {
+          winnerTeamId: winTeam.id,
+          finalPriceLakhs: newPrice,
+          acquiredVia: 'AUCTION',
+          extraNote: `${prevTeam.emoji} **${prevTeam.code}** cannot afford to match **${formatLakhs(newPrice)}** (Max Safe: ${formatLakhs(prevGuard.maxSafeSpendLakhs)}).`,
+        });
+        return {
+          success: res.success,
+          message: res.message,
+          updatePayload: {
+            embeds: [
+              buildRtmPromptEmbed({
+                colorHex: winTeam.colorHex,
+                title: `🔨 COUNTER-BID WINS FOR ${winTeam.code}!`,
+                description: res.message,
+                footer: 'Auction Lot Settled',
+              }),
+            ],
+            components: [],
+          },
+        };
+      }
+
+      activeSess.phase = 'FINAL_MATCH';
+      activeSess.counterBidLakhs = newPrice;
+      armRtmSessionTimeout(opts.client, activeSess, 20_000);
+      const ch = await fetchTextChannelCached(opts.client, activeSess.channelId);
+      if (ch) {
+        await ch
+          .send(`🔥 ${winTeam.emoji} **${winTeam.code}** raised counter-bid to **${formatLakhs(newPrice)}**! Waiting on ${prevTeam.emoji} **${prevTeam.code}**...`)
+          .catch(() => {});
+      }
+
+      return {
+        success: true,
+        message: `🔥 ${winTeam.code} raised counter-bid to **${formatLakhs(newPrice)}**! Waiting on ${prevTeam.code}.`,
+        updatePayload: buildRtmFinalMatchPayload(activeSess, newPrice, activeSess.deadlineMs),
+      };
+    }
+
+    // rtm_final_match
+    if (activeSess.phase !== 'FINAL_MATCH') {
+      restoreTimerIfRejected();
+      return { success: false, message: '⚠️ Final RTM match window is not active.' };
+    }
+    if (!isTeamAuthorized(prevTeam)) {
+      restoreTimerIfRejected();
+      return { success: false, message: denyBidderMsg(prevTeam, 'match the final RTM bid') };
+    }
+
+    const finalPrice = activeSess.counterBidLakhs;
+    const res = await finalizeLotAwardLocked(opts.client, activeSess.seasonId, activeSess.lotId, {
+      winnerTeamId: prevTeam.id,
+      finalPriceLakhs: finalPrice,
+      acquiredVia: 'RTM',
+      extraNote: `${prevTeam.emoji} **${prevTeam.code}** matched ${winTeam.code}'s counter-raise of **${formatLakhs(finalPrice)}**!`,
+    });
     return {
-      success: true,
-      message: `🔥 ${winTeam.code} raised counter-bid to **${formatLakhs(newPrice)}**! Waiting on ${prevTeam.code}.`,
+      success: res.success,
+      message: res.message,
+      updatePayload: {
+        embeds: [
+          buildRtmPromptEmbed({
+            colorHex: prevTeam.colorHex,
+            title: `🪪 FINAL RTM MATCHED BY ${prevTeam.code}!`,
+            description: res.message,
+            footer: 'Auction Lot Settled',
+          }),
+        ],
+        components: [],
+      },
+    };
+  });
+}
+
+function freezeActiveAuctionStateLocked(seasonId: string, clearContinuousPreference: boolean): void {
+  const loop = activeSeasonLoops.get(seasonId);
+  if (loop) {
+    loop.wasContinuous = clearContinuousPreference ? false : loop.continuous || loop.wasContinuous;
+  }
+  stopContinuousAuction(seasonId);
+  for (const sess of activeRtmSessions.values()) {
+    if (sess.seasonId === seasonId) {
+      clearTimeout(sess.timer);
+      sess.pausedRemainingMs = Math.max(8_000, sess.deadlineMs - Date.now());
+    }
+  }
+}
+
+async function resumeCurrentLotLocked(
+  client: Client,
+  seasonId: string,
+  state: { currentLotId: string | null; autoTimerSeconds: number; guildId: string; channelId: string | null; currentSet: string | null },
+  opts?: { forceContinuous?: boolean; setFilter?: string; startedByUserId?: string; fallbackChannelId?: string }
+): Promise<{ resumed: boolean; playerName?: string; inRtm?: boolean; message: string }> {
+  if (!state.currentLotId) {
+    return { resumed: false, message: 'No lot on block.' };
+  }
+  const activeLot = await prisma.auctionLot.findUnique({
+    where: { id: state.currentLotId },
+    include: { player: true },
+  });
+  if (!activeLot || (activeLot.status !== 'ACTIVE' && activeLot.status !== 'RTM_WINDOW')) {
+    await prisma.auctionState.updateMany({ where: { seasonId }, data: { currentLotId: null } });
+    return { resumed: false, message: 'Previous lot already closed.' };
+  }
+
+  const chId = state.channelId || activeLot.channelId || opts?.fallbackChannelId || '';
+  const loop = getOrCreateLoopState(seasonId, state.guildId, chId);
+  loop.running = true;
+  loop.activeLotId = activeLot.id;
+  if (opts?.setFilter) {
+    loop.setFilter = opts.setFilter;
+    loop.activePool = opts.setFilter;
+  } else if (!loop.activePool && state.currentSet) {
+    loop.activePool = state.currentSet;
+  }
+  if (opts?.startedByUserId) loop.startedByUserId = opts.startedByUserId;
+  loop.continuous = opts?.forceContinuous ? true : Boolean(loop.wasContinuous);
+
+  const sess = activeRtmSessions.get(activeLot.id);
+  if (activeLot.status === 'RTM_WINDOW') {
+    await prisma.auctionState.update({
+      where: { seasonId },
+      data: { status: 'RTM_WINDOW' },
+    });
+    if (sess) {
+      const remMs = Math.max(15_000, sess.pausedRemainingMs ?? 20_000);
+      sess.pausedRemainingMs = undefined;
+      armRtmSessionTimeout(client, sess, remMs);
+    }
+    return {
+      resumed: true,
+      inRtm: true,
+      playerName: activeLot.player.name,
+      message: `▶️ **Auction ${opts?.forceContinuous ? 'Continued' : 'Resumed'}!** RTM decision window for **${activeLot.player.name}** is live again${loop.continuous ? ' (Auto-advance ON)' : ''}!`,
     };
   }
 
-  // rtm_final_match
-  if (sess.phase !== 'FINAL_MATCH') {
-    return { success: false, message: '⚠️ Final RTM match window is not active.' };
-  }
-  if (!isTeamAuthorized(prevTeam)) {
-    return { success: false, message: denyBidderMsg(prevTeam, 'match the final RTM bid') };
-  }
-
-  const finalPrice = sess.counterBidLakhs;
-  const res = await finalizeLotAward(opts.client, sess.seasonId, sess.lotId, {
-    winnerTeamId: prevTeam.id,
-    finalPriceLakhs: finalPrice,
-    acquiredVia: 'RTM',
-    extraNote: `${prevTeam.emoji} **${prevTeam.code}** matched ${winTeam.code}'s counter-raise of **${formatLakhs(finalPrice)}**!`,
+  const endsAt = new Date(Date.now() + state.autoTimerSeconds * 1000);
+  await prisma.auctionState.update({
+    where: { seasonId },
+    data: { status: 'ACTIVE' },
   });
+  await prisma.auctionLot.updateMany({
+    where: { id: activeLot.id, status: 'ACTIVE' },
+    data: { endsAt },
+  });
+  await flushAndRefreshLotMessage(client, activeLot.id);
+  await scheduleLotAutoClose(client, seasonId, activeLot.id, state.autoTimerSeconds * 1000, state.guildId, chId || undefined);
+
   return {
-    success: res.success,
-    message: res.message,
-    updatePayload: {
-      embeds: [
-        buildRtmPromptEmbed({
-          colorHex: prevTeam.colorHex,
-          title: `🪪 FINAL RTM MATCHED BY ${prevTeam.code}!`,
-          description: res.message,
-          footer: 'Auction Lot Settled',
-        }),
-      ],
-      components: [],
-    },
+    resumed: true,
+    playerName: activeLot.player.name,
+    message: `▶️ **Auction ${opts?.forceContinuous ? 'Continued' : 'Resumed'}!** **${activeLot.player.name}** is live again (**${state.autoTimerSeconds}s** timer${loop.continuous ? ', Auto-advance ON' : ''}).`,
   };
 }
 
@@ -2127,48 +2652,210 @@ export async function togglePauseAuction(
   client: Client,
   seasonId: string
 ): Promise<{ success: boolean; paused: boolean; message: string }> {
-  const state = await prisma.auctionState.findUnique({ where: { seasonId } });
-  if (!state) return { success: false, paused: false, message: '❌ No auction state found.' };
+  return withSeasonAuctionLock(seasonId, async () => {
+    const state = await prisma.auctionState.findUnique({ where: { seasonId } });
+    if (!state) return { success: false, paused: false, message: '❌ No auction state found.' };
 
-  if (state.status === 'PAUSED') {
+    if (state.status === 'PAUSED') {
+      if (state.currentLotId) {
+        const res = await resumeCurrentLotLocked(client, seasonId, state);
+        if (res.resumed) {
+          return { success: true, paused: false, message: res.message };
+        }
+      }
+      await prisma.auctionState.update({
+        where: { seasonId },
+        data: { status: 'ACTIVE' },
+      });
+      return {
+        success: true,
+        paused: false,
+        message: '▶️ **Auction Unpaused!** Run `-auction continue` or `/auction next` to bring up the next player.',
+      };
+    }
+
+    freezeActiveAuctionStateLocked(seasonId, false);
     await prisma.auctionState.update({
       where: { seasonId },
-      data: { status: 'ACTIVE' },
+      data: { status: 'PAUSED' },
     });
-    const loop = activeSeasonLoops.get(seasonId);
-    if (loop) loop.running = true;
     if (state.currentLotId) {
-      const endsAt = new Date(Date.now() + state.autoTimerSeconds * 1000);
-      await prisma.auctionLot.update({
-        where: { id: state.currentLotId },
-        data: { endsAt },
-      });
-      await refreshLotMessage(client, state.currentLotId);
-      await scheduleLotAutoClose(client, seasonId, state.currentLotId, state.autoTimerSeconds * 1000, state.guildId, state.channelId || undefined);
+      await flushAndRefreshLotMessage(client, state.currentLotId);
     }
-    return { success: true, paused: false, message: '▶️ **Auction Resumed!** Bidding is live again.' };
+    return {
+      success: true,
+      paused: true,
+      message: '⏸️ **Auction Paused!** Active timer frozen safely in PostgreSQL. Run `-auction pause` or `-auction continue` to resume.',
+    };
+  });
+}
+
+export async function stopAuctionMidRun(
+  client: Client,
+  seasonId: string
+): Promise<{ success: boolean; message: string }> {
+  return withSeasonAuctionLock(seasonId, async () => {
+    const state = await prisma.auctionState.findUnique({ where: { seasonId } });
+    const wasContinuous = Boolean(activeSeasonLoops.get(seasonId)?.continuous);
+    freezeActiveAuctionStateLocked(seasonId, true);
+
+    if (state && (state.status === 'ACTIVE' || state.status === 'RTM_WINDOW')) {
+      await prisma.auctionState.update({
+        where: { seasonId },
+        data: { status: 'PAUSED' },
+      });
+    }
+    if (state?.currentLotId) {
+      await flushAndRefreshLotMessage(client, state.currentLotId);
+    }
+    return {
+      success: true,
+      message: state?.currentLotId
+        ? '🛑 **Auction Stopped!** Auto-advance halted and current player paused safely in DB. Run `-auction continue` (or `/auction continue`) anytime to resume!'
+        : wasContinuous
+        ? '🛑 **Auction Stopped!** Continuous auto-advance halted cleanly. Use `-auction continue` or `/auction start` to resume.'
+        : '🛑 **Auction Stopped & Paused!** Use `-auction continue` or `/auction start` to resume.',
+    };
+  });
+}
+
+export async function continueAuction(opts: {
+  client: Client;
+  seasonId: string;
+  guildId: string;
+  channelId: string;
+  setFilter?: string;
+  actorUserId?: string;
+}): Promise<{ success: boolean; message: string }> {
+  const guildObj = opts.client.guilds.cache.get(opts.guildId) || null;
+  if (guildObj) {
+    await syncAllSeasonBidders(guildObj, opts.seasonId, opts.guildId).catch(() => 0);
   }
 
-  stopContinuousAuction(seasonId);
-  await prisma.auctionState.update({
-    where: { seasonId },
-    data: { status: 'PAUSED' },
+  const resolvedSet = opts.setFilter ? resolveAuctionSetKey(opts.setFilter) || opts.setFilter : undefined;
+
+  const lockResult = await withSeasonAuctionLock(opts.seasonId, async () => {
+    const state = await prisma.auctionState.findUnique({ where: { seasonId: opts.seasonId } });
+    const openLot = await prisma.auctionLot.findFirst({
+      where: { seasonId: opts.seasonId, status: { in: ['ACTIVE', 'RTM_WINDOW'] } },
+      select: { id: true },
+    });
+    const targetLotId = openLot?.id || state?.currentLotId || null;
+
+    if (state && targetLotId) {
+      if (state.currentLotId !== targetLotId) {
+        await prisma.auctionState.update({
+          where: { seasonId: opts.seasonId },
+          data: { currentLotId: targetLotId },
+        });
+      }
+      const resumed = await resumeCurrentLotLocked(
+        opts.client,
+        opts.seasonId,
+        { ...state, currentLotId: targetLotId },
+        {
+          forceContinuous: true,
+          setFilter: resolvedSet,
+          startedByUserId: opts.actorUserId,
+          fallbackChannelId: opts.channelId,
+        }
+      );
+      if (resumed.resumed) {
+        return { kind: 'RESUMED_LOT' as const, message: resumed.message };
+      }
+    }
+
+    // No lot currently on block — pick the current/next pool and announce only if it's fresh
+    const poolToCheck = resolvedSet || activeSeasonLoops.get(opts.seasonId)?.activePool || state?.currentSet || undefined;
+    let shouldAnnounce = Boolean(resolvedSet);
+    let targetSet = resolvedSet;
+
+    if (poolToCheck) {
+      const remainingInSet = await prisma.auctionLot.count({
+        where: { seasonId: opts.seasonId, status: 'QUEUED', auctionSet: poolToCheck },
+      });
+      if (remainingInSet > 0) {
+        targetSet = poolToCheck;
+        const alreadyProcessed = await prisma.auctionLot.count({
+          where: { seasonId: opts.seasonId, auctionSet: poolToCheck, status: { in: ['SOLD', 'UNSOLD'] } },
+        });
+        if (alreadyProcessed === 0) shouldAnnounce = true;
+      } else {
+        const nextPool = await findNextQueuedPool(opts.seasonId, poolToCheck);
+        if (nextPool) {
+          targetSet = nextPool.setKey;
+          shouldAnnounce = true;
+        }
+      }
+    } else {
+      const firstPool = await findNextQueuedPool(opts.seasonId);
+      if (firstPool) {
+        targetSet = firstPool.setKey;
+        shouldAnnounce = true;
+      }
+    }
+
+    return {
+      kind: 'LAUNCH_NEXT' as const,
+      targetSet,
+      shouldAnnounce,
+    };
   });
-  if (state.currentLotId) {
-    await refreshLotMessage(client, state.currentLotId);
+
+  if (lockResult.kind === 'RESUMED_LOT') {
+    return { success: true, message: lockResult.message };
   }
-  return { success: true, paused: true, message: '⏸️ **Auction Paused!** All bids frozen safely in PostgreSQL.' };
+
+  return await startNextQueuedLot({
+    client: opts.client,
+    seasonId: opts.seasonId,
+    guildId: opts.guildId,
+    channelId: opts.channelId,
+    setFilter: lockResult.targetSet,
+    continuous: true,
+    announcePool: lockResult.shouldAnnounce,
+    startedByUserId: opts.actorUserId,
+  });
 }
 
 /**
  * Crash-safe recovery: if hosting restarted mid-auction, resume any ACTIVE lot timer automatically!
  */
 export async function resumeAuctionLoopsOnBoot(client: Client): Promise<void> {
-  // Finalize any interrupted RTM_WINDOW lots cleanly so no auction gets wedged after restart
+  // Finalize any expired/interrupted RTM_WINDOW lots cleanly (rehydrate still-live DECIDE_RTM windows)
   const rtmInterrupted = await prisma.auctionLot.findMany({
     where: { status: 'RTM_WINDOW' },
+    include: { player: true },
   });
   for (const rLot of rtmInterrupted) {
+    if (
+      rLot.endsAt &&
+      rLot.endsAt.getTime() > Date.now() &&
+      rLot.previousTeamId &&
+      rLot.highestTeamId &&
+      rLot.channelId
+    ) {
+      const [pTeam, wTeam] = await Promise.all([
+        prisma.franchiseTeam.findUnique({ where: { id: rLot.previousTeamId } }),
+        prisma.franchiseTeam.findUnique({ where: { id: rLot.highestTeamId } }),
+      ]);
+      if (pTeam && wTeam) {
+        activeChannelSeasonHint.set(rLot.channelId, rLot.seasonId);
+        await createAndRegisterDecideRtmSession(client, {
+          lotId: rLot.id,
+          seasonId: rLot.seasonId,
+          channelId: rLot.channelId,
+          messageId: null,
+          playerName: rLot.player.name,
+          bidLakhs: rLot.currentBidLakhs,
+          deadlineMs: Math.max(rLot.endsAt.getTime(), Date.now() + 15_000),
+          prevTeam: pTeam,
+          winTeam: wTeam,
+        });
+        logger.info({ seasonId: rLot.seasonId, lotId: rLot.id }, 'Rehydrated live RTM_WINDOW lot across restart');
+        continue;
+      }
+    }
     if (rLot.highestTeamId && rLot.currentBidLakhs > 0) {
       await finalizeLotAward(client, rLot.seasonId, rLot.id, {
         winnerTeamId: rLot.highestTeamId,
@@ -2190,12 +2877,14 @@ export async function resumeAuctionLoopsOnBoot(client: Client): Promise<void> {
 
     // Give managers 15s grace period after bot comes back online
     const nextEnds = new Date(Date.now() + 15_000);
-    await prisma.auctionLot.update({
-      where: { id: lot.id },
+    await prisma.auctionLot.updateMany({
+      where: { id: lot.id, status: 'ACTIVE' },
       data: { endsAt: nextEnds },
     });
-    await refreshLotMessage(client, lot.id).catch(() => {});
-    await scheduleLotAutoClose(client, st.seasonId, lot.id, 15_000);
+    const loop = getOrCreateLoopState(st.seasonId, st.guildId, st.channelId || lot.channelId || '');
+    loop.activeLotId = lot.id;
+    await flushAndRefreshLotMessage(client, lot.id).catch(() => {});
+    await scheduleLotAutoClose(client, st.seasonId, lot.id, 15_000, st.guildId, st.channelId || lot.channelId || undefined);
     logger.info({ seasonId: st.seasonId, lotId: lot.id }, 'Resumed active auction lot after boot');
   }
 }

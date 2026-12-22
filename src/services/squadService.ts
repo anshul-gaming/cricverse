@@ -496,7 +496,7 @@ export async function autoConfigurePlayingXi(teamId: string): Promise<{
   return {
     success: true,
     xiNames: auto.xi.map((p) => p.name),
-    message: `✅ Auto-picked best **Playing ${auto.xi.length}** (+${auto.impactSubs.length} Impact Subs) for ${team.emoji} **${team.name}**!`,
+    message: `✅ Auto-picked best **Playing ${auto.xi.length}** (+${auto.impactSubs.length} Impact Subs — max 4 Overseas in XI, 5th allowed as Impact Sub) for ${team.emoji} **${team.name}**!`,
   };
 }
 
@@ -553,7 +553,7 @@ export async function setPlayingXiFromNames(
   if (overseasCount > MAX_XI_OVERSEAS) {
     return {
       success: false,
-      message: `❌ IPL Playing XI can have at most **${MAX_XI_OVERSEAS} overseas players** (you picked ${overseasCount}).`,
+      message: `❌ Starting Playing XI can have at most **${MAX_XI_OVERSEAS} overseas players** (you picked ${overseasCount}). *(Put a 5th overseas player on the Impact Bench to enter as Impact Player!)*`,
     };
   }
 
@@ -580,7 +580,7 @@ export async function setPlayingXiFromNames(
 
   return {
     success: true,
-    message: `✅ Saved Playing XI batting order (${overseasCount}/4 Overseas) for ${team.emoji} **${team.name}**!`,
+    message: `✅ Saved Playing XI batting order (${overseasCount}/${MAX_XI_OVERSEAS} Overseas in Starting XI; 5th Overseas allowed as Impact Player) for ${team.emoji} **${team.name}**!`,
   };
 }
 

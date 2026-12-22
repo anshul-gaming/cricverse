@@ -8,6 +8,8 @@ export const DEFAULT_MIN_SQUAD_SIZE = 15;
 export const DEFAULT_MAX_SQUAD_SIZE = 25;
 export const DEFAULT_MAX_OVERSEAS_SQUAD = 8;
 export const MAX_XI_OVERSEAS = 4;
+export const MAX_IMPACT_EXTRA_OVERSEAS = 1; // 5th overseas player may enter via the 1 Impact Player sub
+export const MAX_MATCH_OVERSEAS_WITH_IMPACT = MAX_XI_OVERSEAS + MAX_IMPACT_EXTRA_OVERSEAS; // 5
 export const DEFAULT_MIN_RESERVE_PER_EMPTY_SLOT_LAKHS = 20; // ₹20 L minimum base price per missing slot (10 left = ₹2.00 Cr locked)
 export const MAX_UNSOLD_NOMINATIONS_PER_TEAM = 5;
 export const ICON_AUCTION_SET = 'ICON_LEGEND';

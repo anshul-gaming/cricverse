@@ -15,6 +15,7 @@ import type { PitchType } from '../config/teams.js';
 import { FIELD_PRESET_MAP, type FieldPresetKey } from '../config/fieldPresets.js';
 import { prisma } from '../database/prisma.js';
 import { isAuctionHallChannel, isOwnerUser, isStaffOrAdmin } from '../utils/discordHelpers.js';
+import { formatLakhs } from '../utils/formatters.js';
 import { logger } from '../utils/logger.js';
 import { getOrCreateActiveSeason } from '../services/seasonService.js';
 import { findPlayerByQuery } from '../services/playerService.js';
@@ -39,6 +40,7 @@ import {
   buildUnsoldNominationsBoardEmbed,
   handlePoolGateButtonInteraction,
   handleRtmButtonInteraction,
+  previewAdminSoldAction,
   removeUnsoldNominationForTeam,
   settleActiveLot,
   togglePauseAuction,
@@ -102,6 +104,7 @@ import {
 } from '../handlers/leagueHandlers.js';
 import {
   cmdAuctionBidder,
+  cmdAuctionContinue,
   cmdAuctionHelper,
   cmdAuctionNext,
   cmdAuctionNominate,
@@ -251,6 +254,8 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
             await cmdAuctionStart(interaction, interaction.options.getString('set') || undefined);
           } else if (sub === 'stop') {
             await cmdAuctionStop(interaction);
+          } else if (sub === 'continue') {
+            await cmdAuctionContinue(interaction, interaction.options.getString('set') || undefined);
           } else if (sub === 'next') {
             await cmdAuctionNext(
               interaction,
@@ -663,6 +668,7 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         }
 
         if (action === 'rtm_use' || action === 'rtm_decline' || action === 'rtm_counter' || action === 'rtm_final_match') {
+          await interaction.deferUpdate().catch(() => {});
           const memberRoleIds =
             interaction.member && 'roles' in interaction.member && interaction.member.roles && 'cache' in interaction.member.roles
               ? Array.from(interaction.member.roles.cache.keys())
@@ -678,11 +684,19 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
             jumpLakhs,
           });
           if (res.updatePayload) {
-            await interaction.update(res.updatePayload).catch(async () => {
-              await interaction.reply({ content: res.message, ephemeral: true }).catch(() => {});
-            });
+            if (interaction.deferred || interaction.replied) {
+              await interaction.editReply(res.updatePayload).catch(async () => {
+                await interaction.followUp({ content: res.message, ephemeral: !res.success }).catch(() => {});
+              });
+            } else {
+              await interaction.update(res.updatePayload).catch(async () => {
+                await interaction.reply({ content: res.message, ephemeral: !res.success }).catch(() => {});
+              });
+            }
+          } else if (interaction.deferred || interaction.replied) {
+            await interaction.followUp({ content: res.message, ephemeral: !res.success }).catch(() => {});
           } else {
-            await interaction.reply({ content: res.message, ephemeral: !res.success });
+            await interaction.reply({ content: res.message, ephemeral: !res.success }).catch(() => {});
           }
           return;
         }
@@ -721,6 +735,7 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         }
 
         if (action === 'pool_next' || action === 'pool_halt' || action === 'pool_unsold' || action === 'pool_unsold_nominated') {
+          await interaction.deferUpdate().catch(() => {});
           const targetSeasonId = parts[2];
           const nextPoolKey = action === 'pool_next' ? parts[3] : undefined;
           const allowedUserId = action === 'pool_next' ? (parts[4] || '') : (parts[3] || '');
@@ -736,12 +751,22 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
             channelId: interaction.channelId,
           });
           if (!res.allowed) {
-            await interaction.reply({ content: res.updateContent, ephemeral: true });
+            if (interaction.deferred || interaction.replied) {
+              await interaction.followUp({ content: res.updateContent, ephemeral: true }).catch(() => {});
+            } else {
+              await interaction.reply({ content: res.updateContent, ephemeral: true }).catch(() => {});
+            }
             return;
           }
-          await interaction.update({ content: res.updateContent, components: [] }).catch(async () => {
-            await interaction.reply({ content: res.updateContent, ephemeral: false }).catch(() => {});
-          });
+          if (interaction.deferred || interaction.replied) {
+            await interaction.editReply({ content: res.updateContent, components: [] }).catch(async () => {
+              await interaction.followUp({ content: res.updateContent, ephemeral: false }).catch(() => {});
+            });
+          } else {
+            await interaction.update({ content: res.updateContent, components: [] }).catch(async () => {
+              await interaction.reply({ content: res.updateContent, ephemeral: false }).catch(() => {});
+            });
+          }
           return;
         }
 
@@ -751,18 +776,59 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         }
 
         if (action === 'sold') {
-          const res = await settleActiveLot(interaction.client, season.id, lotId, 'ADMIN_SOLD');
-          await interaction.reply({ content: res.message, ephemeral: true });
+          await interaction.deferReply({ ephemeral: true }).catch(() => {});
+          const preview = await previewAdminSoldAction(season.id, lotId);
+          if (!preview.allowed) {
+            await interaction.editReply({ content: preview.message }).catch(() => {});
+            return;
+          }
+          const confirmRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
+            new ButtonBuilder()
+              .setCustomId(`auc:sold_confirm:${preview.lotId}:${preview.bidCount}`)
+              .setLabel(`Confirm Sell ${preview.teamCode} (${formatLakhs(preview.priceLakhs)})`)
+              .setStyle(ButtonStyle.Danger)
+              .setEmoji('✅'),
+            new ButtonBuilder()
+              .setCustomId(`auc:sold_cancel:${preview.lotId}`)
+              .setLabel('Cancel')
+              .setStyle(ButtonStyle.Secondary)
+          );
+          await interaction
+            .editReply({
+              content: `⚠️ **Confirm Early Gavel Sale?**\nSell **${preview.playerName}** right now to ${preview.teamEmoji} **${preview.teamCode}** for **${formatLakhs(preview.priceLakhs)}**?\n*(Aborts automatically if a new bid arrives before confirmation.)*`,
+              components: [confirmRow],
+            })
+            .catch(() => {});
           return;
         }
-        if (action === 'unsold') {
-          const res = await settleActiveLot(interaction.client, season.id, lotId, 'ADMIN_UNSOLD');
-          await interaction.reply({ content: res.message, ephemeral: true });
+
+        if (action === 'sold_confirm') {
+          await interaction.deferUpdate().catch(() => {});
+          const expectedBidCount = parts[3] ? Number(parts[3]) : undefined;
+          const res = await settleActiveLot(interaction.client, season.id, lotId, 'ADMIN_SOLD', {
+            expectedBidCount: Number.isFinite(expectedBidCount) ? expectedBidCount : undefined,
+            actorUserId: interaction.user.id,
+          });
+          await interaction.editReply({ content: res.message, components: [] }).catch(() => {});
           return;
         }
-        if (action === 'pause') {
-          const res = await togglePauseAuction(interaction.client, season.id);
-          await interaction.reply({ content: res.message, ephemeral: true });
+
+        if (action === 'sold_cancel') {
+          await interaction.update({ content: '❎ Cancelled — auction continues normally!', components: [] }).catch(() => {});
+          return;
+        }
+
+        if (action === 'unsold' || action === 'pause') {
+          await interaction.deferReply({ ephemeral: true }).catch(() => {});
+          const res =
+            action === 'unsold'
+              ? await settleActiveLot(interaction.client, season.id, lotId, 'ADMIN_UNSOLD')
+              : await togglePauseAuction(interaction.client, season.id);
+          if (interaction.deferred || interaction.replied) {
+            await interaction.editReply({ content: res.message }).catch(() => {});
+          } else {
+            await interaction.reply({ content: res.message, ephemeral: true }).catch(() => {});
+          }
           return;
         }
       }
@@ -1180,32 +1246,6 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         return;
       }
       const parts = interaction.customId.split(':');
-
-      if (parts[0] === 'trade' && interaction.guildId) {
-        const sub = parts[1];
-        const tradeId = parts[2];
-        if (!tradeId || !['accept', 'reject', 'cancel'].includes(sub)) return;
-
-        const { config, season } = await getOrCreateActiveSeason(interaction.guildId);
-        const admin = isStaffOrAdmin(interaction, config.staffRoleId);
-        const memberRoles = (interaction.member as any)?.roles?.cache;
-        const memberRoleIds: string[] = memberRoles ? Array.from(memberRoles.keys()) : [];
-        const action = sub === 'accept' ? 'ACCEPT' : sub === 'reject' ? 'REJECT' : 'CANCEL';
-
-        await interaction.deferReply({ ephemeral: action !== 'ACCEPT' });
-        const res = await respondToPlayerTrade({
-          client: interaction.client,
-          guildId: interaction.guildId,
-          seasonId: season.id,
-          tradeId,
-          action,
-          actorUserId: interaction.user.id,
-          isAdmin: admin,
-          memberRoleIds,
-        });
-        await interaction.editReply({ content: res.message }).catch(() => {});
-        return;
-      }
 
       if (parts[0] === 'aucnom' && interaction.guildId) {
         const sub = parts[1];

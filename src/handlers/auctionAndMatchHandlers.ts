@@ -39,6 +39,7 @@ import {
   buildAuctionPoolForSeason,
   buildUnsoldNominationPanelPayload,
   buildUnsoldNominationsBoardEmbed,
+  continueAuction,
   getAuctionPoolDetail,
   getAuctionPoolsOverview,
   getAuctionSetSneakPeek,
@@ -48,7 +49,7 @@ import {
   removeUnsoldNominationForTeam,
   settleActiveLot,
   startNextQueuedLot,
-  stopContinuousAuction,
+  stopAuctionMidRun,
   togglePauseAuction,
 } from '../services/auctionService.js';
 import {
@@ -114,17 +115,33 @@ export async function cmdAuctionStop(src: CommandSource): Promise<void> {
     await replySource(src, '❌ Only Admins / Auctioneers can stop the auction.');
     return;
   }
-  const wasLoop = stopContinuousAuction(season.id);
-  const st = await prisma.auctionState.findUnique({ where: { seasonId: season.id } });
-  if (st && st.status === 'ACTIVE') {
-    await prisma.auctionState.update({ where: { seasonId: season.id }, data: { status: 'PAUSED' } });
+  await deferIfSlash(src, true);
+  const res = await stopAuctionMidRun(src.client, season.id);
+  await replySource(src, res.message);
+}
+
+export async function cmdAuctionContinue(src: CommandSource, setFilter?: string): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId || !src.channelId) return;
+  const { config, season } = await getOrCreateActiveSeason(guildId);
+  if (!isStaffOrAdmin(src, config.staffRoleId)) {
+    await replySource(src, '❌ Only Admins / Auctioneers can continue the auction.');
+    return;
   }
-  await replySource(
-    src,
-    wasLoop
-      ? '🛑 **Auction stopped!** Auto-advance halted cleanly. Use `/auction start` or `/auction next` to resume.'
-      : '🛑 **Auction stopped & paused!**'
-  );
+  await deferIfSlash(src, false);
+  if (src.guild) {
+    await applyAuctionRoomPermissions(src.guild, guildId, 'spectate').catch(() => {});
+  }
+  const user = getSourceUser(src);
+  const res = await continueAuction({
+    client: src.client,
+    seasonId: season.id,
+    guildId,
+    channelId: src.channelId,
+    setFilter,
+    actorUserId: user.id,
+  });
+  await replySource(src, { content: res.message, ephemeral: !res.success });
 }
 
 export async function cmdAuctionBidder(src: CommandSource, targetArg?: string, teamArg?: string): Promise<void> {
@@ -268,6 +285,7 @@ export async function cmdAuctionPause(src: CommandSource): Promise<void> {
     await replySource(src, '❌ Only Admins / Auctioneers can pause or resume the auction.');
     return;
   }
+  await deferIfSlash(src, false);
   const res = await togglePauseAuction(src.client, season.id);
   await replySource(src, res.message);
 }
@@ -285,7 +303,8 @@ export async function cmdAuctionSold(src: CommandSource): Promise<void> {
     await replySource(src, '❌ No active auction lot.');
     return;
   }
-  const res = await settleActiveLot(src.client, season.id, lot.id, 'ADMIN_SOLD');
+  const user = getSourceUser(src);
+  const res = await settleActiveLot(src.client, season.id, lot.id, 'ADMIN_SOLD', { actorUserId: user.id });
   await replySource(src, { content: res.message, ephemeral: true });
 }
 

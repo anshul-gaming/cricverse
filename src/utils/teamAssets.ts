@@ -55,25 +55,9 @@ export async function loadTeamLogoImage(teamCode: string, customLogoUrl?: string
   }
 }
 
-export function getThemeBackgroundPath(kind: 'CROWN' | 'STATS' | 'DUAL' = 'CROWN'): string | null {
-  const file =
-    kind === 'STATS'
-      ? 'meridian_stats_bg.jpg'
-      : kind === 'DUAL'
-      ? 'meridian_dual_box_bg.jpg'
-      : 'meridian_crown_bg.jpg';
+export function getThemeBackgroundPath(kind: 'CROWN' | 'STATS' = 'CROWN'): string | null {
+  const file = kind === 'STATS' ? 'meridian_stats_bg.jpg' : 'meridian_crown_bg.jpg';
   return resolveAssetFile('themes', file);
-}
-
-export function getCricketBannerPath(kind: 'LOBBY' | 'SUNNY' | 'CLOUDY' | 'FAST' | 'SPIN'): string | null {
-  const map: Record<string, string> = {
-    LOBBY: 'cricket_lobby_banner.jpg',
-    SUNNY: 'sunny_stadium.jpg',
-    CLOUDY: 'cloudy_stadium.jpg',
-    FAST: 'fast_bowler.jpg',
-    SPIN: 'spinner_bowler.jpg',
-  };
-  return resolveAssetFile(map[kind] || 'cricket_lobby_banner.jpg');
 }
 
 export function getRobotoBoldFontPath(): string | null {
