@@ -1,0 +1,1462 @@
+import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, ModalBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle, } from 'discord.js';
+import { MAX_UNSOLD_NOMINATIONS_PER_TEAM } from '../config/constants.js';
+import { FIELD_PRESET_MAP } from '../config/fieldPresets.js';
+import { prisma } from '../database/prisma.js';
+import { isAuctionHallChannel, isOwnerUser, isStaffOrAdmin } from '../utils/discordHelpers.js';
+import { formatLakhs } from '../utils/formatters.js';
+import { logger } from '../utils/logger.js';
+import { getOrCreateActiveSeason } from '../services/seasonService.js';
+import { findPlayerByQuery } from '../services/playerService.js';
+import { CO_MANAGER_PRESETS, approveApplication, assignOrUpdateTeamCoManager, findServerOnboardingRoles, hasTeamDuty, isMemberAdvisor, rejectApplication, removeTeamCoManager, submitManagerApplication, switchTeamActiveBidder, updateCoManagerDuties, } from '../services/registrationService.js';
+import { autoNominateAiUnsoldForTeam, buildUnsoldNominationPanelPayload, buildUnsoldNominationsBoardEmbed, handlePoolGateButtonInteraction, handleRtmButtonInteraction, previewAdminSoldAction, removeUnsoldNominationForTeam, settleActiveLot, togglePauseAuction, } from '../services/auctionService.js';
+import { buildAuctionHelperMessagePayload, } from '../services/auctionAiHelperService.js';
+import { respondToPlayerTrade } from '../services/tradeService.js';
+import { handleLiveMatchInteraction } from '../services/liveMatchConsole.js';
+import { renderFieldSettingMap } from '../renderers/cricketGifRenderer.js';
+import { assignBowlerToOvers, buildAutoPlayingXi, parseJsonIdList, parseTeamTactics, resetTeamTacticsToDefault, resolveAuthorizedTeam, resolvePlannedOverTactics, setBatterTacticalPlan, setBowlerTacticalPlan, setOppositionMatchupPlan, updateTeamTactics, } from '../services/squadService.js';
+import { buildCoManagerPanelPayload, buildTacticsMessagePayload, cmdCoManagerAssign, cmdCoManagerLeave, cmdCoManagerPanel, cmdCoManagerRemove, cmdCoManagerWork, cmdHelp, cmdIconBoard, cmdIconList, cmdIconPick, cmdIconRelease, cmdIconToggle, cmdLineupAuto, cmdLineupLeadership, cmdLineupSet, cmdLineupView, cmdPlayerSearch, cmdPlayerView, cmdRegister, cmdRelease, cmdRetain, cmdRetainables, cmdRetentionsList, cmdSetup, cmdSquad, cmdTactics, cmdTeamInfo, cmdTeams, cmdTradeList, cmdTradePropose, cmdTradeRespond, computeBalancedOverBowlerPlan, } from '../handlers/leagueHandlers.js';
+import { cmdAuctionBidder, cmdAuctionContinue, cmdAuctionHelper, cmdAuctionNext, cmdAuctionNominate, cmdAuctionPause, cmdAuctionPools, cmdAuctionRoomLock, cmdAuctionSneakPeek, cmdAuctionSold, cmdAuctionStart, cmdAuctionStatus, cmdAuctionStop, cmdAuctionTimer, cmdAuctionUnsold, cmdBid, cmdCaps, cmdFantasyLb, cmdFantasyMy, cmdFantasyPick, cmdMatchFriendly, cmdMatchScorecard, cmdMatchSim, cmdOdds, cmdPredictPlace, cmdPredictWallet, cmdScheduleGenerate, cmdScheduleList, cmdSchedulePlayoffs, cmdStandings, } from '../handlers/auctionAndMatchHandlers.js';
+import { cmdAdminAdvisor, cmdAdminAssign, cmdAdminAssistant, cmdAdminAutoFillSquads, cmdAdminLoadEftp, cmdAdminLockRetentions, cmdAdminMegaAuction, cmdAdminNewSeason, cmdAdminPurse, cmdAdminRegistration, cmdAdminResetAuction, cmdAdminSack, cmdAdminSetLogo, cmdAdminStimulus, cmdAdminTrades, } from '../handlers/adminHandlers.js';
+export async function onInteractionCreate(interaction) {
+    try {
+        if (interaction.isChatInputCommand()) {
+            if (interaction.guild) {
+                const inAuctionHall = await isAuctionHallChannel(interaction.guildId, {
+                    id: interaction.channelId,
+                    name: interaction.channel && 'name' in interaction.channel ? interaction.channel.name : null,
+                });
+                if (inAuctionHall && !isOwnerUser(interaction.guild, interaction.user.id)) {
+                    await interaction
+                        .reply({
+                        content: '🚫 Commands are disabled in `#auction-hall`! Only live price bidding (`2`, `4.5`, `75l`), bots, and Owner messages are allowed here. Please use `#bot-commands` or your `#war-room` for commands.',
+                        ephemeral: true,
+                    })
+                        .catch(() => { });
+                    return;
+                }
+            }
+            const cmd = interaction.commandName;
+            switch (cmd) {
+                case 'help':
+                    await cmdHelp(interaction);
+                    return;
+                case 'setup':
+                    await cmdSetup(interaction);
+                    return;
+                case 'register':
+                    await cmdRegister(interaction, interaction.options.getString('team', true), interaction.options.getString('note') || undefined);
+                    return;
+                case 'teams':
+                    await cmdTeams(interaction);
+                    return;
+                case 'team':
+                    await cmdTeamInfo(interaction, interaction.options.getString('team') || undefined);
+                    return;
+                case 'retain':
+                    await cmdRetain(interaction, interaction.options.getString('player') || undefined, interaction.options.getString('price') || undefined, interaction.options.getString('team') || undefined);
+                    return;
+                case 'icon': {
+                    const sub = interaction.options.getSubcommand();
+                    if (sub === 'list') {
+                        await cmdIconList(interaction, interaction.options.getString('team') || undefined);
+                    }
+                    else if (sub === 'pick') {
+                        await cmdIconPick(interaction, interaction.options.getString('player') || undefined, interaction.options.getString('team') || undefined);
+                    }
+                    else if (sub === 'release') {
+                        await cmdIconRelease(interaction, interaction.options.getString('team') || undefined);
+                    }
+                    else if (sub === 'board') {
+                        await cmdIconBoard(interaction);
+                    }
+                    else if (sub === 'toggle') {
+                        await cmdIconToggle(interaction, interaction.options.getBoolean('enabled') ?? undefined);
+                    }
+                    return;
+                }
+                case 'release':
+                    await cmdRelease(interaction, interaction.options.getString('player', true), interaction.options.getString('team') || undefined);
+                    return;
+                case 'retentions':
+                    await cmdRetentionsList(interaction);
+                    return;
+                case 'retainables':
+                    await cmdRetainables(interaction, interaction.options.getString('team') || undefined);
+                    return;
+                case 'player': {
+                    const sub = interaction.options.getSubcommand();
+                    if (sub === 'view') {
+                        await cmdPlayerView(interaction, interaction.options.getString('name', true));
+                    }
+                    else {
+                        await cmdPlayerSearch(interaction, {
+                            query: interaction.options.getString('query') || undefined,
+                            role: interaction.options.getString('role') || undefined,
+                            origin: interaction.options.getString('origin') || undefined,
+                            set: interaction.options.getString('set') || undefined,
+                        });
+                    }
+                    return;
+                }
+                case 'auction': {
+                    const sub = interaction.options.getSubcommand();
+                    if (sub === 'start') {
+                        await cmdAuctionStart(interaction, interaction.options.getString('set') || undefined);
+                    }
+                    else if (sub === 'stop') {
+                        await cmdAuctionStop(interaction);
+                    }
+                    else if (sub === 'continue') {
+                        await cmdAuctionContinue(interaction, interaction.options.getString('set') || undefined);
+                    }
+                    else if (sub === 'next') {
+                        await cmdAuctionNext(interaction, interaction.options.getString('player') || undefined, interaction.options.getString('set') || undefined);
+                    }
+                    else if (sub === 'bidder') {
+                        await cmdAuctionBidder(interaction, interaction.options.getString('target') || undefined, interaction.options.getString('team') || undefined);
+                    }
+                    else if (sub === 'roomlock') {
+                        await cmdAuctionRoomLock(interaction, interaction.options.getString('mode', true));
+                    }
+                    else if (sub === 'status') {
+                        await cmdAuctionStatus(interaction);
+                    }
+                    else if (sub === 'pause') {
+                        await cmdAuctionPause(interaction);
+                    }
+                    else if (sub === 'sold') {
+                        await cmdAuctionSold(interaction);
+                    }
+                    else if (sub === 'unsold') {
+                        await cmdAuctionUnsold(interaction, interaction.options.getString('mode') || undefined);
+                    }
+                    else if (sub === 'helper') {
+                        await cmdAuctionHelper(interaction, interaction.options.getString('player') || undefined, interaction.options.getString('team') || undefined);
+                    }
+                    else if (sub === 'nominate') {
+                        await cmdAuctionNominate(interaction, interaction.options.getString('player') || undefined, interaction.options.getBoolean('remove') ?? false, interaction.options.getString('team') || undefined);
+                    }
+                    else if (sub === 'timer') {
+                        await cmdAuctionTimer(interaction, interaction.options.getInteger('seconds', true));
+                    }
+                    else if (sub === 'sneakpeek') {
+                        await cmdAuctionSneakPeek(interaction, interaction.options.getString('set') || undefined);
+                    }
+                    else if (sub === 'pools') {
+                        await cmdAuctionPools(interaction, interaction.options.getString('pool') || undefined);
+                    }
+                    return;
+                }
+                case 'pools':
+                    await cmdAuctionPools(interaction, interaction.options.getString('pool') || undefined);
+                    return;
+                case 'bid':
+                    await cmdBid(interaction, interaction.options.getString('amount') || undefined, interaction.options.getString('team') || undefined);
+                    return;
+                case 'trade': {
+                    const sub = interaction.options.getSubcommand();
+                    if (sub === 'propose') {
+                        await cmdTradePropose(interaction, {
+                            targetTeam: interaction.options.getString('team', true),
+                            give: interaction.options.getString('give') || undefined,
+                            get: interaction.options.getString('get') || undefined,
+                            cash: interaction.options.getString('cash') || undefined,
+                            note: interaction.options.getString('note') || undefined,
+                        });
+                    }
+                    else if (sub === 'list') {
+                        await cmdTradeList(interaction, interaction.options.getString('team') || undefined);
+                    }
+                    else if (sub === 'accept') {
+                        await cmdTradeRespond(interaction, interaction.options.getString('id', true), 'ACCEPT');
+                    }
+                    else if (sub === 'reject') {
+                        await cmdTradeRespond(interaction, interaction.options.getString('id', true), 'REJECT');
+                    }
+                    else if (sub === 'cancel') {
+                        await cmdTradeRespond(interaction, interaction.options.getString('id', true), 'CANCEL');
+                    }
+                    return;
+                }
+                case 'squad':
+                    await cmdSquad(interaction, interaction.options.getString('team') || undefined);
+                    return;
+                case 'comanager': {
+                    const sub = interaction.options.getSubcommand();
+                    if (sub === 'assign') {
+                        const target = interaction.options.getUser('user', true);
+                        await cmdCoManagerAssign(interaction, target.id, target.bot, interaction.options.getString('role') || undefined, interaction.options.getString('team') || undefined);
+                    }
+                    else if (sub === 'work') {
+                        const target = interaction.options.getUser('user', true);
+                        await cmdCoManagerWork(interaction, target.id, interaction.options.getString('role', true), interaction.options.getString('team') || undefined);
+                    }
+                    else if (sub === 'remove') {
+                        await cmdCoManagerRemove(interaction, interaction.options.getUser('user', true).id, interaction.options.getString('team') || undefined);
+                    }
+                    else if (sub === 'leave') {
+                        await cmdCoManagerLeave(interaction);
+                    }
+                    else {
+                        await cmdCoManagerPanel(interaction, interaction.options.getString('team') || undefined);
+                    }
+                    return;
+                }
+                case 'lineup': {
+                    const sub = interaction.options.getSubcommand();
+                    if (sub === 'view') {
+                        await cmdLineupView(interaction, interaction.options.getString('team') || undefined);
+                    }
+                    else if (sub === 'auto') {
+                        await cmdLineupAuto(interaction, interaction.options.getString('team') || undefined);
+                    }
+                    else if (sub === 'set') {
+                        await cmdLineupSet(interaction, interaction.options.getString('players', true), interaction.options.getString('team') || undefined);
+                    }
+                    else if (sub === 'captain') {
+                        await cmdLineupLeadership(interaction, 'CAPTAIN', interaction.options.getString('player', true));
+                    }
+                    else if (sub === 'vicecaptain') {
+                        await cmdLineupLeadership(interaction, 'VICE_CAPTAIN', interaction.options.getString('player', true));
+                    }
+                    else if (sub === 'keeper') {
+                        await cmdLineupLeadership(interaction, 'WICKETKEEPER', interaction.options.getString('player', true));
+                    }
+                    return;
+                }
+                case 'tactics':
+                    await cmdTactics(interaction);
+                    return;
+                case 'schedule': {
+                    const sub = interaction.options.getSubcommand();
+                    if (sub === 'generate') {
+                        const fmt = interaction.options.getString('format') || 'SINGLE';
+                        await cmdScheduleGenerate(interaction, fmt);
+                    }
+                    else if (sub === 'list') {
+                        await cmdScheduleList(interaction, 'FIXTURES');
+                    }
+                    else if (sub === 'results') {
+                        await cmdScheduleList(interaction, 'RESULTS');
+                    }
+                    else if (sub === 'playoffs') {
+                        await cmdSchedulePlayoffs(interaction);
+                    }
+                    return;
+                }
+                case 'match': {
+                    const sub = interaction.options.getSubcommand();
+                    if (sub === 'sim') {
+                        await cmdMatchSim(interaction, {
+                            mode: interaction.options.getString('mode') || 'FAST',
+                            matchNumber: interaction.options.getInteger('number') || undefined,
+                        });
+                    }
+                    else if (sub === 'friendly') {
+                        await cmdMatchFriendly(interaction, {
+                            home: interaction.options.getString('home', true),
+                            away: interaction.options.getString('away', true),
+                            pitch: interaction.options.getString('pitch') || undefined,
+                            mode: interaction.options.getString('mode') || 'FAST',
+                        });
+                    }
+                    else if (sub === 'scorecard') {
+                        await cmdMatchScorecard(interaction, interaction.options.getInteger('number', true));
+                    }
+                    return;
+                }
+                case 'standings':
+                    await cmdStandings(interaction);
+                    return;
+                case 'caps':
+                    await cmdCaps(interaction, interaction.options.getString('category') || 'ORANGE');
+                    return;
+                case 'fantasy': {
+                    const sub = interaction.options.getSubcommand();
+                    if (sub === 'pick') {
+                        await cmdFantasyPick(interaction, interaction.options.getString('players', true));
+                    }
+                    else if (sub === 'my') {
+                        await cmdFantasyMy(interaction);
+                    }
+                    else if (sub === 'lb') {
+                        await cmdFantasyLb(interaction);
+                    }
+                    return;
+                }
+                case 'odds':
+                    await cmdOdds(interaction, interaction.options.getInteger('match') || undefined);
+                    return;
+                case 'predict': {
+                    const sub = interaction.options.getSubcommand();
+                    if (sub === 'place') {
+                        await cmdPredictPlace(interaction, interaction.options.getInteger('match', true), interaction.options.getString('pick', true), interaction.options.getString('stake', true));
+                    }
+                    else if (sub === 'wallet') {
+                        await cmdPredictWallet(interaction);
+                    }
+                    return;
+                }
+                case 'admin': {
+                    const sub = interaction.options.getSubcommand();
+                    if (sub === 'megaauction') {
+                        await cmdAdminMegaAuction(interaction, {
+                            purseCr: interaction.options.getInteger('purse_cr') || undefined,
+                            maxRetentions: interaction.options.getInteger('max_retentions') || undefined,
+                            maxOverseas: interaction.options.getInteger('max_overseas') || undefined,
+                            iconPicks: interaction.options.getBoolean('icon_picks') ?? undefined,
+                            rtm: interaction.options.getBoolean('rtm') ?? undefined,
+                        });
+                    }
+                    else if (sub === 'loadeftp') {
+                        await cmdAdminLoadEftp(interaction);
+                    }
+                    else if (sub === 'lockretentions') {
+                        await cmdAdminLockRetentions(interaction, interaction.options.getBoolean('locked', true));
+                    }
+                    else if (sub === 'registration') {
+                        await cmdAdminRegistration(interaction, interaction.options.getBoolean('open', true), interaction.options.getBoolean('auto_approve') ?? undefined);
+                    }
+                    else if (sub === 'assign') {
+                        await cmdAdminAssign(interaction, interaction.options.getString('team', true), interaction.options.getUser('user', true).id);
+                    }
+                    else if (sub === 'sack') {
+                        await cmdAdminSack(interaction, interaction.options.getString('team', true));
+                    }
+                    else if (sub === 'assistant') {
+                        await cmdAdminAssistant(interaction, interaction.options.getString('team', true), interaction.options.getUser('user')?.id ?? null);
+                    }
+                    else if (sub === 'advisor') {
+                        const target = interaction.options.getUser('user', true);
+                        await cmdAdminAdvisor(interaction, target.id, target.bot, interaction.options.getString('mode') || 'toggle');
+                    }
+                    else if (sub === 'purse') {
+                        await cmdAdminPurse(interaction, interaction.options.getString('team', true), interaction.options.getString('delta', true));
+                    }
+                    else if (sub === 'stimulus') {
+                        await cmdAdminStimulus(interaction, interaction.options.getString('bonus', true), interaction.options.getString('threshold') || undefined);
+                    }
+                    else if (sub === 'autofillsquads') {
+                        await cmdAdminAutoFillSquads(interaction);
+                    }
+                    else if (sub === 'resetauction') {
+                        await cmdAdminResetAuction(interaction);
+                    }
+                    else if (sub === 'trades') {
+                        await cmdAdminTrades(interaction, interaction.options.getBoolean('enabled') ?? undefined);
+                    }
+                    else if (sub === 'newseason') {
+                        await cmdAdminNewSeason(interaction, interaction.options.getString('type') || 'MEGA', interaction.options.getBoolean('carry_managers') ?? true);
+                    }
+                    else if (sub === 'setlogo') {
+                        await cmdAdminSetLogo(interaction, interaction.options.getString('team', true), interaction.options.getString('url') || null);
+                    }
+                    return;
+                }
+            }
+            return;
+        }
+        // ================= BUTTON INTERACTIONS =================
+        if (interaction.isButton()) {
+            const parts = interaction.customId.split(':');
+            const scope = parts[0];
+            if (scope === 'rules' && parts[1] === 'accept') {
+                if (!interaction.guild)
+                    return;
+                await interaction.deferReply({ ephemeral: true });
+                try {
+                    const [{ unverifiedRole, memberRole }, member] = await Promise.all([
+                        findServerOnboardingRoles(interaction.guild),
+                        interaction.guild.members.fetch(interaction.user.id).catch(() => null),
+                    ]);
+                    if (!member) {
+                        await interaction.editReply('❌ Could not load your server profile. Please try again.');
+                        return;
+                    }
+                    const hadUnverified = Boolean(unverifiedRole && member.roles.cache.has(unverifiedRole.id));
+                    const addedMember = Boolean(memberRole && !member.roles.cache.has(memberRole.id));
+                    if (hadUnverified && unverifiedRole) {
+                        await member.roles.remove(unverifiedRole, 'Accepted CricVerse rules & unlocked server');
+                    }
+                    if (addedMember && memberRole) {
+                        await member.roles.add(memberRole, 'Accepted CricVerse rules & unlocked server').catch(() => { });
+                    }
+                    const { config } = await getOrCreateActiveSeason(interaction.guild.id, interaction.guild.name);
+                    if (!hadUnverified && !addedMember) {
+                        await interaction.editReply(`✅ You are already verified!${config.registrationChannelId ? ` Head to <#${config.registrationChannelId}> to claim or manage a team.` : ''}`);
+                        return;
+                    }
+                    await interaction.editReply(`✅ **Rules Accepted — Server Unlocked!**\n` +
+                        `Welcome to **CricVerse**! Check <#${config.registrationChannelId || interaction.channelId}> to apply for a franchise or explore the community chats.`);
+                }
+                catch (err) {
+                    logger.error({ err, userId: interaction.user.id }, 'Failed rules verification');
+                    await interaction.editReply('❌ Could not verify your roles due to a permission issue. Please ping Staff.');
+                }
+                return;
+            }
+            if (scope === 'reg') {
+                if (!interaction.guildId)
+                    return;
+                const { config, teams } = await getOrCreateActiveSeason(interaction.guildId);
+                if (parts[1] === 'open_select') {
+                    if (isMemberAdvisor(interaction.member, config.advisorRoleId)) {
+                        await interaction.reply({
+                            content: '🎓 Users with the **Advisor** role can see every franchise War Room to help managers and cannot apply for a team!',
+                            ephemeral: true,
+                        });
+                        return;
+                    }
+                    const openTeams = teams.filter((t) => !t.managerId);
+                    if (openTeams.length === 0) {
+                        await interaction.reply({ content: `❌ All ${teams.length} IPL teams already have managers!`, ephemeral: true });
+                        return;
+                    }
+                    const select = new StringSelectMenuBuilder()
+                        .setCustomId('reg:pick_team')
+                        .setPlaceholder('Choose your IPL Franchise')
+                        .addOptions(openTeams.map((t) => ({
+                        label: `${t.code} — ${t.name}`,
+                        description: t.homeVenue.slice(0, 100),
+                        value: t.code,
+                        emoji: t.emoji,
+                    })));
+                    await interaction.reply({
+                        content: '📝 Select a franchise to apply:',
+                        components: [new ActionRowBuilder().addComponents(select)],
+                        ephemeral: true,
+                    });
+                    return;
+                }
+                if (parts[1] === 'approve' || parts[1] === 'reject') {
+                    if (!isStaffOrAdmin(interaction, config.staffRoleId)) {
+                        await interaction.reply({ content: '❌ Only Staff/Admins can review applications.', ephemeral: true });
+                        return;
+                    }
+                    const appId = parts[2];
+                    if (parts[1] === 'approve') {
+                        const res = await approveApplication(appId, interaction.user.id, interaction.guild);
+                        await interaction.update({
+                            content: res.message,
+                            components: [],
+                        });
+                    }
+                    else {
+                        const res = await rejectApplication(appId, interaction.user.id);
+                        await interaction.update({
+                            content: res.message,
+                            components: [],
+                        });
+                    }
+                    return;
+                }
+            }
+            if (interaction.customId.startsWith('lmt:')) {
+                await handleLiveMatchInteraction(interaction);
+                return;
+            }
+            if (parts[0] === 'auc') {
+                if (!interaction.guildId)
+                    return;
+                const { config, season } = await getOrCreateActiveSeason(interaction.guildId);
+                const admin = isStaffOrAdmin(interaction, config.staffRoleId);
+                const action = parts[1];
+                const lotId = parts[2];
+                if (action === 'bid') {
+                    await interaction.reply({
+                        content: '💬 **Button bidding is disabled!** Active `@🔨 Auction Bidder` managers bid directly by typing a number in `#auction-hall` (e.g. `2`, `4.5`, `75l`).',
+                        ephemeral: true,
+                    });
+                    return;
+                }
+                if (action === 'rtm_use' || action === 'rtm_decline' || action === 'rtm_counter' || action === 'rtm_final_match') {
+                    await interaction.deferUpdate().catch(() => { });
+                    const memberRoleIds = interaction.member && 'roles' in interaction.member && interaction.member.roles && 'cache' in interaction.member.roles
+                        ? Array.from(interaction.member.roles.cache.keys())
+                        : [];
+                    const jumpLakhs = parts[3] ? Number(parts[3]) : undefined;
+                    const res = await handleRtmButtonInteraction({
+                        client: interaction.client,
+                        action,
+                        lotId,
+                        userId: interaction.user.id,
+                        isAdmin: admin,
+                        memberRoleIds,
+                        jumpLakhs,
+                    });
+                    if (res.updatePayload) {
+                        if (interaction.deferred || interaction.replied) {
+                            await interaction.editReply(res.updatePayload).catch(async () => {
+                                await interaction.followUp({ content: res.message, ephemeral: !res.success }).catch(() => { });
+                            });
+                        }
+                        else {
+                            await interaction.update(res.updatePayload).catch(async () => {
+                                await interaction.reply({ content: res.message, ephemeral: !res.success }).catch(() => { });
+                            });
+                        }
+                    }
+                    else if (interaction.deferred || interaction.replied) {
+                        await interaction.followUp({ content: res.message, ephemeral: !res.success }).catch(() => { });
+                    }
+                    else {
+                        await interaction.reply({ content: res.message, ephemeral: !res.success }).catch(() => { });
+                    }
+                    return;
+                }
+                if (action === 'nom_open') {
+                    const targetSeasonId = parts[2] || season.id;
+                    const memberRoleIds = interaction.member && 'roles' in interaction.member && interaction.member.roles && 'cache' in interaction.member.roles
+                        ? Array.from(interaction.member.roles.cache.keys())
+                        : [];
+                    const { team, error } = await resolveAuthorizedTeam(targetSeasonId, interaction.user.id, admin, undefined, memberRoleIds, 'AUCTION');
+                    if (!team) {
+                        await interaction.reply({
+                            content: error || '❌ Only Franchise Managers or Auction Co-Managers can pick Unsold players.',
+                            ephemeral: true,
+                        });
+                        return;
+                    }
+                    const panel = await buildUnsoldNominationPanelPayload(targetSeasonId, team.id);
+                    await interaction.reply({ ...panel, ephemeral: true });
+                    return;
+                }
+                if (action === 'nom_board') {
+                    const targetSeasonId = parts[2] || season.id;
+                    const board = await buildUnsoldNominationsBoardEmbed(targetSeasonId);
+                    await interaction.reply({ embeds: [board], ephemeral: true });
+                    return;
+                }
+                if (action === 'pool_next' || action === 'pool_halt' || action === 'pool_unsold' || action === 'pool_unsold_nominated') {
+                    await interaction.deferUpdate().catch(() => { });
+                    const targetSeasonId = parts[2];
+                    const nextPoolKey = action === 'pool_next' ? parts[3] : undefined;
+                    const allowedUserId = action === 'pool_next' ? (parts[4] || '') : (parts[3] || '');
+                    const res = await handlePoolGateButtonInteraction({
+                        client: interaction.client,
+                        action,
+                        seasonId: targetSeasonId || season.id,
+                        nextPoolKey,
+                        allowedUserId,
+                        actorUserId: interaction.user.id,
+                        guildId: interaction.guildId,
+                        guildOwnerId: interaction.guild?.ownerId,
+                        channelId: interaction.channelId,
+                    });
+                    if (!res.allowed) {
+                        if (interaction.deferred || interaction.replied) {
+                            await interaction.followUp({ content: res.updateContent, ephemeral: true }).catch(() => { });
+                        }
+                        else {
+                            await interaction.reply({ content: res.updateContent, ephemeral: true }).catch(() => { });
+                        }
+                        return;
+                    }
+                    if (interaction.deferred || interaction.replied) {
+                        await interaction.editReply({ content: res.updateContent, components: [] }).catch(async () => {
+                            await interaction.followUp({ content: res.updateContent, ephemeral: false }).catch(() => { });
+                        });
+                    }
+                    else {
+                        await interaction.update({ content: res.updateContent, components: [] }).catch(async () => {
+                            await interaction.reply({ content: res.updateContent, ephemeral: false }).catch(() => { });
+                        });
+                    }
+                    return;
+                }
+                if (!admin) {
+                    await interaction.reply({ content: '❌ Only Auctioneers / Admins can use gavel controls.', ephemeral: true });
+                    return;
+                }
+                if (action === 'sold') {
+                    await interaction.deferReply({ ephemeral: true }).catch(() => { });
+                    const preview = await previewAdminSoldAction(season.id, lotId);
+                    if (!preview.allowed) {
+                        await interaction.editReply({ content: preview.message }).catch(() => { });
+                        return;
+                    }
+                    const confirmRow = new ActionRowBuilder().addComponents(new ButtonBuilder()
+                        .setCustomId(`auc:sold_confirm:${preview.lotId}:${preview.bidCount}`)
+                        .setLabel(`Confirm Sell ${preview.teamCode} (${formatLakhs(preview.priceLakhs)})`)
+                        .setStyle(ButtonStyle.Danger)
+                        .setEmoji('✅'), new ButtonBuilder()
+                        .setCustomId(`auc:sold_cancel:${preview.lotId}`)
+                        .setLabel('Cancel')
+                        .setStyle(ButtonStyle.Secondary));
+                    await interaction
+                        .editReply({
+                        content: `⚠️ **Confirm Early Gavel Sale?**\nSell **${preview.playerName}** right now to ${preview.teamEmoji} **${preview.teamCode}** for **${formatLakhs(preview.priceLakhs)}**?\n*(Aborts automatically if a new bid arrives before confirmation.)*`,
+                        components: [confirmRow],
+                    })
+                        .catch(() => { });
+                    return;
+                }
+                if (action === 'sold_confirm') {
+                    await interaction.deferUpdate().catch(() => { });
+                    const expectedBidCount = parts[3] ? Number(parts[3]) : undefined;
+                    const res = await settleActiveLot(interaction.client, season.id, lotId, 'ADMIN_SOLD', {
+                        expectedBidCount: Number.isFinite(expectedBidCount) ? expectedBidCount : undefined,
+                        actorUserId: interaction.user.id,
+                    });
+                    await interaction.editReply({ content: res.message, components: [] }).catch(() => { });
+                    return;
+                }
+                if (action === 'sold_cancel') {
+                    await interaction.update({ content: '❎ Cancelled — auction continues normally!', components: [] }).catch(() => { });
+                    return;
+                }
+                if (action === 'unsold' || action === 'pause') {
+                    await interaction.deferReply({ ephemeral: true }).catch(() => { });
+                    const res = action === 'unsold'
+                        ? await settleActiveLot(interaction.client, season.id, lotId, 'ADMIN_UNSOLD')
+                        : await togglePauseAuction(interaction.client, season.id);
+                    if (interaction.deferred || interaction.replied) {
+                        await interaction.editReply({ content: res.message }).catch(() => { });
+                    }
+                    else {
+                        await interaction.reply({ content: res.message, ephemeral: true }).catch(() => { });
+                    }
+                    return;
+                }
+            }
+            if (parts[0] === 'trade' && interaction.guildId) {
+                const sub = parts[1];
+                const tradeId = parts[2];
+                if (!tradeId || !['accept', 'reject', 'cancel'].includes(sub))
+                    return;
+                const { config, season } = await getOrCreateActiveSeason(interaction.guildId);
+                const admin = isStaffOrAdmin(interaction, config.staffRoleId);
+                const memberRoles = interaction.member?.roles?.cache;
+                const memberRoleIds = memberRoles ? Array.from(memberRoles.keys()) : [];
+                const action = sub === 'accept' ? 'ACCEPT' : sub === 'reject' ? 'REJECT' : 'CANCEL';
+                await interaction.deferReply({ ephemeral: action !== 'ACCEPT' });
+                const res = await respondToPlayerTrade({
+                    client: interaction.client,
+                    guildId: interaction.guildId,
+                    seasonId: season.id,
+                    tradeId,
+                    action,
+                    actorUserId: interaction.user.id,
+                    isAdmin: admin,
+                    memberRoleIds,
+                });
+                await interaction.editReply({ content: res.message }).catch(() => { });
+                return;
+            }
+            if (parts[0] === 'aucnom' && interaction.guildId) {
+                const sub = parts[1];
+                const seasonId = parts[2];
+                const teamId = parts[3];
+                const { config } = await getOrCreateActiveSeason(interaction.guildId);
+                const admin = isStaffOrAdmin(interaction, config.staffRoleId);
+                const team = await prisma.franchiseTeam.findUnique({ where: { id: teamId } });
+                if (!team) {
+                    await interaction.reply({ content: '❌ Franchise not found.', ephemeral: true });
+                    return;
+                }
+                const memberRoles = interaction.member?.roles?.cache;
+                const memberRoleIds = memberRoles ? Array.from(memberRoles.keys()) : [];
+                const auth = hasTeamDuty(team, interaction.user.id, 'AUCTION', { isAdmin: admin, memberRoleIds });
+                if (!auth.allowed) {
+                    await interaction.reply({ content: auth.error || '❌ Unauthorized.', ephemeral: true });
+                    return;
+                }
+                if (sub === 'ai') {
+                    const aiRes = await autoNominateAiUnsoldForTeam(seasonId, team.id);
+                    await interaction.update(await buildUnsoldNominationPanelPayload(seasonId, team.id));
+                    await interaction
+                        .followUp({
+                        content: aiRes.addedNames.length > 0
+                            ? `🤖 AI added **${aiRes.addedNames.length}** pick(s) for **${team.code}** (**${aiRes.totalCount}/${MAX_UNSOLD_NOMINATIONS_PER_TEAM}**): ${aiRes.addedNames.join(', ')}`
+                            : aiRes.totalCount >= MAX_UNSOLD_NOMINATIONS_PER_TEAM
+                                ? `ℹ️ **${team.code}** already filled all **${MAX_UNSOLD_NOMINATIONS_PER_TEAM}/${MAX_UNSOLD_NOMINATIONS_PER_TEAM}** Unsold nomination slots.`
+                                : 'ℹ️ No affordable Unsold players remain that fit under your squad cap.',
+                        ephemeral: true,
+                    })
+                        .catch(() => { });
+                    return;
+                }
+                if (sub === 'clear') {
+                    await prisma.unsoldNomination.deleteMany({ where: { seasonId, teamId: team.id } });
+                    await interaction.update(await buildUnsoldNominationPanelPayload(seasonId, team.id));
+                    return;
+                }
+                if (sub === 'refresh') {
+                    await interaction.update(await buildUnsoldNominationPanelPayload(seasonId, team.id));
+                    return;
+                }
+            }
+            if (parts[0] === 'auchelp' && parts[1] === 'tab' && interaction.guildId) {
+                const teamId = parts[2];
+                const tab = parts[3] || 'OVERVIEW';
+                const { config } = await getOrCreateActiveSeason(interaction.guildId);
+                const admin = isStaffOrAdmin(interaction, config.staffRoleId);
+                const team = await prisma.franchiseTeam.findUnique({ where: { id: teamId } });
+                if (!team) {
+                    await interaction.reply({ content: '❌ Franchise not found.', ephemeral: true });
+                    return;
+                }
+                const memberRoles = interaction.member?.roles?.cache;
+                const memberRoleIds = memberRoles ? Array.from(memberRoles.keys()) : [];
+                const auth = hasTeamDuty(team, interaction.user.id, undefined, { isAdmin: admin, memberRoleIds });
+                const advisorOk = isMemberAdvisor(interaction.member, config.advisorRoleId);
+                if (!auth.allowed && !advisorOk) {
+                    await interaction.reply({ content: auth.error || '❌ Only this franchise Manager/Co-Manager can use this AI panel.', ephemeral: true });
+                    return;
+                }
+                await interaction.update(await buildAuctionHelperMessagePayload(team.seasonId, team.id, { tab }));
+                return;
+            }
+            if ((parts[0] === 'cmtog' || parts[0] === 'cmbtn') && interaction.guildId) {
+                const sub = parts[1];
+                const teamId = parts[2];
+                const targetId = parts[3];
+                const { config, season } = await getOrCreateActiveSeason(interaction.guildId);
+                const admin = isStaffOrAdmin(interaction, config.staffRoleId);
+                const team = await prisma.franchiseTeam.findUnique({ where: { id: teamId } });
+                if (!team) {
+                    await interaction.reply({ content: '❌ Franchise not found.', ephemeral: true });
+                    return;
+                }
+                if (parts[0] === 'cmbtn' && sub === 'refresh') {
+                    const memberRoles = interaction.member?.roles?.cache;
+                    const auth = hasTeamDuty(team, interaction.user.id, undefined, {
+                        isAdmin: admin,
+                        memberRoleIds: memberRoles ? Array.from(memberRoles.keys()) : [],
+                    });
+                    if (!auth.allowed) {
+                        await interaction.reply({ content: auth.error || '❌ Unauthorized.', ephemeral: true });
+                        return;
+                    }
+                    await interaction.update(await buildCoManagerPanelPayload(teamId, targetId));
+                    return;
+                }
+                if (parts[0] === 'cmbtn' && sub === 'leave') {
+                    const res = await removeTeamCoManager({
+                        seasonId: season.id,
+                        guildId: interaction.guildId,
+                        guild: interaction.guild || null,
+                        actorId: interaction.user.id,
+                        isAdmin: false,
+                        targetUserId: interaction.user.id,
+                        selfResign: true,
+                    });
+                    if (!res.success) {
+                        await interaction.reply({ content: res.message, ephemeral: true });
+                        return;
+                    }
+                    await interaction.update(await buildCoManagerPanelPayload(teamId));
+                    await interaction.followUp({ content: res.message, ephemeral: true }).catch(() => { });
+                    return;
+                }
+                if (!admin && team.managerId !== interaction.user.id) {
+                    await interaction.reply({
+                        content: `❌ Only **${team.code}**'s Head Manager${team.managerId ? ` (<@${team.managerId}>)` : ''} can assign or modify Co-Manager duties!`,
+                        ephemeral: true,
+                    });
+                    return;
+                }
+                if (parts[0] === 'cmbtn' && sub === 'claimbidder') {
+                    const res = await switchTeamActiveBidder({
+                        seasonId: season.id,
+                        guildId: interaction.guildId,
+                        guild: interaction.guild || null,
+                        requesterId: interaction.user.id,
+                        isAdmin: admin,
+                        targetArg: 'manager',
+                        teamArg: admin ? team.code : undefined,
+                    });
+                    if (!res.success) {
+                        await interaction.reply({ content: res.message, ephemeral: true });
+                        return;
+                    }
+                    await interaction.update(await buildCoManagerPanelPayload(teamId));
+                    await interaction.followUp({ content: res.message, ephemeral: true }).catch(() => { });
+                    return;
+                }
+                if (parts[0] === 'cmbtn' && sub === 'remove' && targetId) {
+                    const res = await removeTeamCoManager({
+                        seasonId: season.id,
+                        guildId: interaction.guildId,
+                        guild: interaction.guild || null,
+                        actorId: interaction.user.id,
+                        isAdmin: admin,
+                        targetUserId: targetId,
+                        teamInput: team.code,
+                    });
+                    if (!res.success) {
+                        await interaction.reply({ content: res.message, ephemeral: true });
+                        return;
+                    }
+                    await interaction.update(await buildCoManagerPanelPayload(teamId));
+                    await interaction.followUp({ content: res.message, ephemeral: true }).catch(() => { });
+                    return;
+                }
+                if (parts[0] === 'cmtog' && targetId) {
+                    const res = await updateCoManagerDuties({
+                        seasonId: season.id,
+                        guildId: interaction.guildId,
+                        guild: interaction.guild || null,
+                        actorId: interaction.user.id,
+                        isAdmin: admin,
+                        targetUserId: targetId,
+                        teamInput: team.code,
+                        toggleDuty: sub,
+                    });
+                    if (!res.success) {
+                        await interaction.reply({ content: res.message, ephemeral: true });
+                        return;
+                    }
+                    await interaction.update(await buildCoManagerPanelPayload(teamId, targetId));
+                    return;
+                }
+                return;
+            }
+            if ((parts[0] === 'tacnav' || parts[0] === 'tacphase' || parts[0] === 'tacbtn') && interaction.guildId) {
+                const sub = parts[1];
+                const teamId = parts[2];
+                const team = await authorizeTacticsInteraction(interaction, teamId);
+                if (!team)
+                    return;
+                if (parts[0] === 'tacnav') {
+                    const payload = await buildTacticsMessagePayload(teamId, { tab: sub });
+                    await interaction.update(payload);
+                    return;
+                }
+                if (parts[0] === 'tacphase') {
+                    const payload = await buildTacticsMessagePayload(teamId, { tab: 'PHASE', phase: sub });
+                    await interaction.update(payload);
+                    return;
+                }
+                if (sub === 'refresh_cond') {
+                    await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'CONDITION' }));
+                    return;
+                }
+                if (sub === 'reset_defaults') {
+                    await resetTeamTacticsToDefault(teamId);
+                    await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'PHASE', phase: 'PP' }));
+                    await interaction.followUp({
+                        content: '♻️ Tactics reset to **Smart IPL Defaults** (auto PP Attack, Spin In-Out, Death Spread + Auto-Captain)!',
+                        ephemeral: true,
+                    }).catch(() => { });
+                    return;
+                }
+                if (sub === 'autofill_overs') {
+                    const storedXiIds = parseJsonIdList(team.playingXiJson);
+                    const autoPick = buildAutoPlayingXi(team.roster);
+                    const xiSet = new Set(storedXiIds.length >= 11 ? storedXiIds.slice(0, 11) : autoPick.xi.map((p) => p.id));
+                    const xiRoster = team.roster.filter((r) => xiSet.has(r.playerId));
+                    const primaryBowlers = xiRoster
+                        .filter((r) => r.player.bowlingOvr >= 48 || r.player.primaryRole === 'BOWLER' || r.player.primaryRole === 'ALL_ROUNDER')
+                        .sort((a, b) => b.player.bowlingOvr - a.player.bowlingOvr);
+                    const fallbackPool = primaryBowlers.length >= 5
+                        ? primaryBowlers
+                        : [...xiRoster].sort((a, b) => b.player.bowlingOvr - a.player.bowlingOvr);
+                    const overBowlerPlan = computeBalancedOverBowlerPlan(fallbackPool.map((r) => r.player));
+                    await updateTeamTactics(teamId, { overBowlerPlan });
+                    await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'OVERS' }));
+                    return;
+                }
+                if (sub === 'clear_overs') {
+                    await updateTeamTactics(teamId, { overBowlerPlan: {} });
+                    await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'OVERS' }));
+                    return;
+                }
+                if (sub === 'clear_bowler') {
+                    const target = parts[3] || 'PACE';
+                    if (target === 'PACE') {
+                        await updateTeamTactics(teamId, { paceField: 'FOLLOW_PHASE', paceLine: 'FOLLOW_PHASE' });
+                    }
+                    else if (target === 'SPIN') {
+                        await updateTeamTactics(teamId, { spinField: 'FOLLOW_PHASE', spinLine: 'FOLLOW_PHASE' });
+                    }
+                    else {
+                        await setBowlerTacticalPlan(teamId, target, {
+                            fieldSetting: 'FOLLOW_PHASE',
+                            bowlingLine: 'FOLLOW_PHASE',
+                            bowlPlan: 'FOLLOW_PHASE',
+                        });
+                    }
+                    await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'BOWLERS', bowlerTarget: target }));
+                    return;
+                }
+                if (sub === 'clear_batter') {
+                    const batterId = parts[3];
+                    if (batterId) {
+                        await setBatterTacticalPlan(teamId, batterId, { tempo: 'FOLLOW_PHASE', intent: 'NATURAL' });
+                    }
+                    await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'BATTERS', batterTarget: batterId }));
+                    return;
+                }
+                if (sub === 'clear_all_batters') {
+                    await updateTeamTactics(teamId, { batterPlans: {} });
+                    await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'BATTERS' }));
+                    return;
+                }
+                if (sub === 'cycle_impact') {
+                    const t = parseTeamTactics(team.tacticsJson);
+                    const nextMode = t.impactSubMode === 'AUTO'
+                        ? 'BAT_DEEP'
+                        : t.impactSubMode === 'BAT_DEEP'
+                            ? 'EXTRA_BOWLER'
+                            : 'AUTO';
+                    await updateTeamTactics(teamId, { impactSubMode: nextMode });
+                    await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'MAIN' }));
+                    return;
+                }
+                if (sub === 'preview_phase' || sub === 'preview_bowler') {
+                    const t = parseTeamTactics(team.tacticsJson);
+                    let preset = t.middleField;
+                    let isPowerplay = false;
+                    let overNumber = 10;
+                    let subtitle = '';
+                    if (sub === 'preview_phase') {
+                        const ph = parts[3] || 'PP';
+                        preset = ph === 'PP' ? t.powerplayField : ph === 'MID' ? t.middleField : t.deathField;
+                        isPowerplay = ph === 'PP';
+                        overNumber = ph === 'PP' ? 3 : ph === 'MID' ? 10 : 18;
+                        subtitle = `${ph} Phase Plan`;
+                    }
+                    else {
+                        const target = parts[3] || 'PACE';
+                        if (target === 'PACE') {
+                            preset = t.paceField === 'FOLLOW_PHASE' ? t.powerplayField : t.paceField;
+                            isPowerplay = t.paceField === 'FOLLOW_PHASE';
+                            overNumber = 3;
+                            subtitle = 'Pace Bowlers Default';
+                        }
+                        else if (target === 'SPIN') {
+                            preset = t.spinField === 'FOLLOW_PHASE' ? t.middleField : t.spinField;
+                            subtitle = 'Spin Bowlers Default';
+                        }
+                        else {
+                            const b = team.roster.find((r) => r.playerId === target)?.player;
+                            const eff = resolvePlannedOverTactics({
+                                tactics: t,
+                                overNumber: b?.bowlingCategory === 'SPIN' ? 10 : 3,
+                                maxOversPerSide: 20,
+                                bowler: b,
+                            });
+                            preset = eff.fieldSetting;
+                            isPowerplay = eff.phase === 'PP';
+                            overNumber = isPowerplay ? 3 : 10;
+                            subtitle = `${b?.name || 'Bowler'} Plan (${eff.fieldSource})`;
+                        }
+                    }
+                    const mapPng = await renderFieldSettingMap({
+                        teamCode: team.code,
+                        teamName: team.name,
+                        teamColorHex: team.colorHex,
+                        preset,
+                        overNumber,
+                        isPowerplay,
+                    }).catch(() => null);
+                    if (mapPng) {
+                        const fileName = `field_${team.code.toLowerCase()}.png`;
+                        const att = new AttachmentBuilder(mapPng, { name: fileName });
+                        const mapEmbed = new EmbedBuilder()
+                            .setColor(team.colorHex)
+                            .setTitle(`🗺️ ${team.code} 2D Field Map — ${subtitle}`)
+                            .setDescription(`Preset: **${FIELD_PRESET_MAP[preset]?.label || preset}**`)
+                            .setImage(`attachment://${fileName}`);
+                        await interaction.reply({ embeds: [mapEmbed], files: [att], ephemeral: true });
+                    }
+                    else {
+                        await interaction.reply({ content: `🗺️ Active Field: **${FIELD_PRESET_MAP[preset]?.label || preset}**`, ephemeral: true });
+                    }
+                    return;
+                }
+            }
+        }
+        // ================= USER SELECT MENU INTERACTIONS =================
+        if (interaction.isUserSelectMenu() && interaction.guildId) {
+            const parts = interaction.customId.split(':');
+            if (parts[0] === 'cmsel' && parts[1] === 'adduser') {
+                const teamId = parts[2];
+                const targetUser = interaction.users.first();
+                if (!targetUser)
+                    return;
+                const { config, season } = await getOrCreateActiveSeason(interaction.guildId);
+                const admin = isStaffOrAdmin(interaction, config.staffRoleId);
+                const team = await prisma.franchiseTeam.findUnique({ where: { id: teamId } });
+                if (!team) {
+                    await interaction.reply({ content: '❌ Franchise not found.', ephemeral: true });
+                    return;
+                }
+                const res = await assignOrUpdateTeamCoManager({
+                    seasonId: season.id,
+                    guildId: interaction.guildId,
+                    guild: interaction.guild || null,
+                    actorId: interaction.user.id,
+                    isAdmin: admin,
+                    targetUserId: targetUser.id,
+                    targetIsBot: targetUser.bot,
+                    teamInput: team.code,
+                    preset: 'FULL',
+                });
+                if (!res.success) {
+                    await interaction.reply({ content: res.message, ephemeral: true });
+                    return;
+                }
+                await interaction.update(await buildCoManagerPanelPayload(teamId, targetUser.id));
+                await interaction.followUp({ content: res.message, ephemeral: true }).catch(() => { });
+                return;
+            }
+        }
+        // ================= SELECT MENU INTERACTIONS =================
+        if (interaction.isStringSelectMenu()) {
+            if (interaction.customId.startsWith('lmt:')) {
+                await handleLiveMatchInteraction(interaction);
+                return;
+            }
+            const parts = interaction.customId.split(':');
+            if (parts[0] === 'aucnom' && interaction.guildId) {
+                const sub = parts[1];
+                const seasonId = parts[2];
+                const teamId = parts[3];
+                const playerId = interaction.values[0];
+                const { config } = await getOrCreateActiveSeason(interaction.guildId);
+                const admin = isStaffOrAdmin(interaction, config.staffRoleId);
+                const team = await prisma.franchiseTeam.findUnique({ where: { id: teamId } });
+                if (!team) {
+                    await interaction.reply({ content: '❌ Franchise not found.', ephemeral: true });
+                    return;
+                }
+                const memberRoles = interaction.member?.roles?.cache;
+                const memberRoleIds = memberRoles ? Array.from(memberRoles.keys()) : [];
+                const auth = hasTeamDuty(team, interaction.user.id, 'AUCTION', { isAdmin: admin, memberRoleIds });
+                if (!auth.allowed) {
+                    await interaction.reply({ content: auth.error || '❌ Unauthorized.', ephemeral: true });
+                    return;
+                }
+                if (sub === 'add' && playerId) {
+                    const lot = await prisma.auctionLot.findUnique({
+                        where: { seasonId_playerId: { seasonId, playerId } },
+                        include: { player: true },
+                    });
+                    if (!lot || lot.status !== 'UNSOLD') {
+                        await interaction.reply({ content: '❌ That player is no longer in the Unsold pool.', ephemeral: true });
+                        return;
+                    }
+                    const existingCount = await prisma.unsoldNomination.count({ where: { seasonId, teamId: team.id } });
+                    if (existingCount >= MAX_UNSOLD_NOMINATIONS_PER_TEAM) {
+                        await interaction.reply({
+                            content: `❌ ${team.emoji} **${team.code}** already selected **${MAX_UNSOLD_NOMINATIONS_PER_TEAM}/${MAX_UNSOLD_NOMINATIONS_PER_TEAM}** Unsold players! Remove one first.`,
+                            ephemeral: true,
+                        });
+                        return;
+                    }
+                    await prisma.unsoldNomination.upsert({
+                        where: { seasonId_teamId_playerId: { seasonId, teamId: team.id, playerId } },
+                        update: {},
+                        create: { seasonId, teamId: team.id, playerId },
+                    });
+                    await interaction.update(await buildUnsoldNominationPanelPayload(seasonId, team.id));
+                    return;
+                }
+                if (sub === 'del' && playerId) {
+                    await removeUnsoldNominationForTeam({ seasonId, teamId: team.id, playerQueryOrId: playerId });
+                    await interaction.update(await buildUnsoldNominationPanelPayload(seasonId, team.id));
+                    return;
+                }
+            }
+            if (parts[0] === 'auchelp' && parts[1] === 'eval' && interaction.guildId) {
+                const teamId = parts[2];
+                const playerId = interaction.values[0];
+                const { config } = await getOrCreateActiveSeason(interaction.guildId);
+                const admin = isStaffOrAdmin(interaction, config.staffRoleId);
+                const team = await prisma.franchiseTeam.findUnique({ where: { id: teamId } });
+                if (!team) {
+                    await interaction.reply({ content: '❌ Franchise not found.', ephemeral: true });
+                    return;
+                }
+                const memberRoles = interaction.member?.roles?.cache;
+                const memberRoleIds = memberRoles ? Array.from(memberRoles.keys()) : [];
+                const auth = hasTeamDuty(team, interaction.user.id, undefined, { isAdmin: admin, memberRoleIds });
+                const advisorOk = isMemberAdvisor(interaction.member, config.advisorRoleId);
+                if (!auth.allowed && !advisorOk) {
+                    await interaction.reply({ content: auth.error || '❌ Unauthorized.', ephemeral: true });
+                    return;
+                }
+                const player = playerId ? await prisma.cricketPlayer.findUnique({ where: { id: playerId } }) : null;
+                await interaction.update(await buildAuctionHelperMessagePayload(team.seasonId, team.id, {
+                    tab: 'ACTIVE_LOT',
+                    playerFocus: player,
+                }));
+                return;
+            }
+            if ((parts[0] === 'cmsel' || parts[0] === 'cmset') && interaction.guildId) {
+                const sub = parts[1];
+                const teamId = parts[2];
+                const targetId = parts[3];
+                const { config, season } = await getOrCreateActiveSeason(interaction.guildId);
+                const admin = isStaffOrAdmin(interaction, config.staffRoleId);
+                const team = await prisma.franchiseTeam.findUnique({ where: { id: teamId } });
+                if (!team) {
+                    await interaction.reply({ content: '❌ Franchise not found.', ephemeral: true });
+                    return;
+                }
+                if (parts[0] === 'cmsel' && sub === 'target') {
+                    const pickedUserId = interaction.values[0];
+                    const memberRoles = interaction.member?.roles?.cache;
+                    const auth = hasTeamDuty(team, interaction.user.id, undefined, {
+                        isAdmin: admin,
+                        memberRoleIds: memberRoles ? Array.from(memberRoles.keys()) : [],
+                    });
+                    if (!auth.allowed) {
+                        await interaction.reply({ content: auth.error || '❌ Unauthorized.', ephemeral: true });
+                        return;
+                    }
+                    await interaction.update(await buildCoManagerPanelPayload(teamId, pickedUserId));
+                    return;
+                }
+                if (parts[0] === 'cmset' && sub === 'preset' && targetId) {
+                    const presetKey = interaction.values[0];
+                    const res = await updateCoManagerDuties({
+                        seasonId: season.id,
+                        guildId: interaction.guildId,
+                        guild: interaction.guild || null,
+                        actorId: interaction.user.id,
+                        isAdmin: admin,
+                        targetUserId: targetId,
+                        teamInput: team.code,
+                        preset: presetKey,
+                    });
+                    if (!res.success) {
+                        await interaction.reply({ content: res.message, ephemeral: true });
+                        return;
+                    }
+                    await interaction.update(await buildCoManagerPanelPayload(teamId, targetId));
+                    if (CO_MANAGER_PRESETS[presetKey]?.grantBidder) {
+                        await interaction.followUp({
+                            content: `🔨 Transferred **\`@🔨 Auction Bidder\`** role & Retentions lead to <@${targetId}>!`,
+                            ephemeral: true,
+                        }).catch(() => { });
+                    }
+                    return;
+                }
+            }
+            if (parts[0] === 'reg' && parts[1] === 'pick_team' && interaction.guildId) {
+                const teamCode = interaction.values[0];
+                const res = await submitManagerApplication({
+                    guildId: interaction.guildId,
+                    userId: interaction.user.id,
+                    username: interaction.user.username,
+                    teamInput: teamCode,
+                    guild: interaction.guild,
+                });
+                await interaction.update({ content: res.message, components: [] });
+                if (res.success && !res.autoApproved && res.application) {
+                    const appEmbed = new EmbedBuilder()
+                        .setColor(res.team?.colorHex || '#38BDF8')
+                        .setTitle(`📝 Manager Application — ${res.team?.emoji || ''} ${res.team?.name || teamCode}`)
+                        .setDescription(`**Applicant:** <@${interaction.user.id}> • **Team:** **${teamCode}**`)
+                        .setFooter({ text: `Application ID: ${res.application.id}` });
+                    const reviewRow = new ActionRowBuilder().addComponents(new ButtonBuilder()
+                        .setCustomId(`reg:approve:${res.application.id}`)
+                        .setLabel('Approve Manager')
+                        .setStyle(ButtonStyle.Success)
+                        .setEmoji('✅'), new ButtonBuilder()
+                        .setCustomId(`reg:reject:${res.application.id}`)
+                        .setLabel('Reject')
+                        .setStyle(ButtonStyle.Danger)
+                        .setEmoji('❌'));
+                    const approvalsCh = interaction.guild?.channels.cache.find((c) => c.isTextBased() && c.name.toLowerCase().includes('app-approvals'));
+                    const targetCh = approvalsCh && 'send' in approvalsCh ? approvalsCh : interaction.channel;
+                    if (targetCh && 'send' in targetCh) {
+                        await targetCh.send({ embeds: [appEmbed], components: [reviewRow] }).catch(() => { });
+                    }
+                }
+                return;
+            }
+            if ((parts[0] === 'tac' ||
+                parts[0] === 'tacsel' ||
+                parts[0] === 'tacbat' ||
+                parts[0] === 'tacbowler' ||
+                parts[0] === 'tacmu' ||
+                parts[0] === 'tacovers') &&
+                interaction.guildId) {
+                const teamId = parts[2];
+                const team = await authorizeTacticsInteraction(interaction, teamId);
+                if (!team)
+                    return;
+                if (parts[0] === 'tacsel') {
+                    const kind = parts[1];
+                    const val = interaction.values[0];
+                    if (kind === 'matchup' && val === '__SEARCH__') {
+                        const modal = new ModalBuilder()
+                            .setCustomId(`tacmodal:matchup_search:${teamId}`)
+                            .setTitle(`Find Opposition Batsman (${team.code})`);
+                        const input = new TextInputBuilder()
+                            .setCustomId('batsman_query')
+                            .setLabel('Opposition Batsman Name (e.g. Kohli, Head)')
+                            .setStyle(TextInputStyle.Short)
+                            .setRequired(true)
+                            .setMaxLength(60);
+                        modal.addComponents(new ActionRowBuilder().addComponents(input));
+                        await interaction.showModal(modal);
+                        return;
+                    }
+                    const payload = kind === 'batter'
+                        ? await buildTacticsMessagePayload(teamId, { tab: 'BATTERS', batterTarget: val })
+                        : kind === 'bowler'
+                            ? await buildTacticsMessagePayload(teamId, { tab: 'BOWLERS', bowlerTarget: val })
+                            : kind === 'matchup'
+                                ? await buildTacticsMessagePayload(teamId, { tab: 'MATCHUPS', matchupTarget: val })
+                                : await buildTacticsMessagePayload(teamId, { tab: 'OVERS', overBowlerId: val });
+                    await interaction.update(payload);
+                    return;
+                }
+                if (parts[0] === 'tacbat') {
+                    const attr = parts[1]; // 'tempo' | 'intent'
+                    const target = parts[3];
+                    const val = interaction.values[0];
+                    if (target) {
+                        await setBatterTacticalPlan(teamId, target, attr === 'tempo' ? { tempo: val } : { intent: val });
+                    }
+                    await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'BATTERS', batterTarget: target }));
+                    return;
+                }
+                if (parts[0] === 'tacbowler') {
+                    const attr = parts[1]; // 'field' | 'line' | 'plan'
+                    const target = parts[3] || 'PACE';
+                    const val = interaction.values[0];
+                    if (attr === 'field' && val === '__PREVIEW__') {
+                        const t = parseTeamTactics(team.tacticsJson);
+                        const b = team.roster.find((r) => r.playerId === target)?.player;
+                        const eff = resolvePlannedOverTactics({
+                            tactics: t,
+                            overNumber: b?.bowlingCategory === 'SPIN' ? 10 : 3,
+                            maxOversPerSide: 20,
+                            bowler: b,
+                        });
+                        await interaction.deferUpdate();
+                        await sendTacticsFieldPreviewFollowUp(interaction, {
+                            team,
+                            preset: eff.fieldSetting,
+                            overNumber: eff.phase === 'PP' ? 3 : 10,
+                            isPowerplay: eff.phase === 'PP',
+                            title: `🗺️ ${team.code} 2D Field Map — ${b?.name || target}`,
+                            description: `Effective Preset: **${FIELD_PRESET_MAP[eff.fieldSetting]?.label || eff.fieldSetting}** (${eff.fieldSource})`,
+                        });
+                        return;
+                    }
+                    if (target === 'PACE') {
+                        await updateTeamTactics(teamId, attr === 'field' ? { paceField: val } : { paceLine: val });
+                    }
+                    else if (target === 'SPIN') {
+                        await updateTeamTactics(teamId, attr === 'field' ? { spinField: val } : { spinLine: val });
+                    }
+                    else if (attr === 'plan' && val === '__RESET__') {
+                        await setBowlerTacticalPlan(teamId, target, {
+                            fieldSetting: 'FOLLOW_PHASE',
+                            bowlingLine: 'FOLLOW_PHASE',
+                            bowlPlan: 'FOLLOW_PHASE',
+                        });
+                    }
+                    else {
+                        await setBowlerTacticalPlan(teamId, target, attr === 'field'
+                            ? { fieldSetting: val }
+                            : attr === 'line'
+                                ? { bowlingLine: val }
+                                : { bowlPlan: val });
+                    }
+                    await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'BOWLERS', bowlerTarget: target }));
+                    if (attr === 'field' && val !== 'FOLLOW_PHASE' && val !== '__PREVIEW__') {
+                        const targetLabel = target === 'PACE'
+                            ? 'Pace Bowlers Default'
+                            : target === 'SPIN'
+                                ? 'Spin Bowlers Default'
+                                : team.roster.find((r) => r.playerId === target)?.player.name || 'Bowler';
+                        await sendTacticsFieldPreviewFollowUp(interaction, {
+                            team,
+                            preset: val,
+                            overNumber: target === 'SPIN' ? 10 : 3,
+                            isPowerplay: target === 'PACE',
+                            title: `🗺️ ${team.code} 2D Field Map — ${targetLabel}`,
+                            description: `Updated preset: **${FIELD_PRESET_MAP[val]?.label || val}**`,
+                        });
+                    }
+                    return;
+                }
+                if (parts[0] === 'tacmu') {
+                    const attr = parts[1]; // 'field' | 'line' | 'bowler'
+                    const targetId = parts[3];
+                    const val = interaction.values[0];
+                    const targetPlayer = targetId
+                        ? await prisma.cricketPlayer.findUnique({ where: { id: targetId }, select: { name: true } })
+                        : null;
+                    const playerName = targetPlayer?.name;
+                    if (attr === 'field' && val === '__PREVIEW__') {
+                        const t = parseTeamTactics(team.tacticsJson);
+                        const rule = t.matchupPlans[targetId];
+                        const preset = rule?.fieldSetting && rule.fieldSetting !== 'FOLLOW_PHASE' ? rule.fieldSetting : t.middleField;
+                        await interaction.deferUpdate();
+                        await sendTacticsFieldPreviewFollowUp(interaction, {
+                            team,
+                            preset,
+                            overNumber: 10,
+                            isPowerplay: false,
+                            title: `🗺️ ${team.code} Matchup Field vs ${playerName || 'Batsman'}`,
+                            description: `Preset: **${FIELD_PRESET_MAP[preset]?.label || preset}**`,
+                        });
+                        return;
+                    }
+                    if (targetId) {
+                        if (attr === 'bowler' && val === '__CLEAR__') {
+                            await setOppositionMatchupPlan(teamId, targetId, {
+                                fieldSetting: 'FOLLOW_PHASE',
+                                bowlingLine: 'FOLLOW_PHASE',
+                                clearPreferredBowler: true,
+                            });
+                        }
+                        else if (attr === 'bowler') {
+                            await setOppositionMatchupPlan(teamId, targetId, val === 'AUTO' ? { playerName, clearPreferredBowler: true } : { playerName, preferredBowlerId: val });
+                        }
+                        else if (attr === 'field') {
+                            await setOppositionMatchupPlan(teamId, targetId, { playerName, fieldSetting: val });
+                        }
+                        else if (attr === 'line') {
+                            await setOppositionMatchupPlan(teamId, targetId, { playerName, bowlingLine: val });
+                        }
+                    }
+                    await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'MATCHUPS', matchupTarget: targetId }));
+                    if (attr === 'field' && val !== 'FOLLOW_PHASE' && val !== '__PREVIEW__') {
+                        await sendTacticsFieldPreviewFollowUp(interaction, {
+                            team,
+                            preset: val,
+                            overNumber: 10,
+                            isPowerplay: false,
+                            title: `🗺️ ${team.code} Matchup Field vs ${playerName || 'Batsman'}`,
+                            description: `Updated trap field: **${FIELD_PRESET_MAP[val]?.label || val}**`,
+                        });
+                    }
+                    return;
+                }
+                if (parts[0] === 'tacovers' && parts[1] === 'assign') {
+                    const bowlerId = parts[3] || 'AUTO';
+                    const overs = interaction.values.map((v) => Number(v)).filter((n) => Number.isInteger(n));
+                    await assignBowlerToOvers(teamId, bowlerId, overs);
+                    await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'OVERS', overBowlerId: bowlerId }));
+                    return;
+                }
+                // Standard 'tac:<field>:<teamId>[:phaseTag]'
+                const field = parts[1];
+                const value = interaction.values[0];
+                const extraTag = parts[3];
+                await updateTeamTactics(teamId, { [field]: value });
+                const refreshed = extraTag === 'CONDITION'
+                    ? await buildTacticsMessagePayload(teamId, { tab: 'CONDITION' })
+                    : extraTag
+                        ? await buildTacticsMessagePayload(teamId, { tab: 'PHASE', phase: extraTag })
+                        : await buildTacticsMessagePayload(teamId, { tab: 'MAIN' });
+                await interaction.update(refreshed);
+                if (field === 'fieldSetting' || field.endsWith('Field')) {
+                    const phaseTag = extraTag === 'PP' || extraTag === 'MID' || extraTag === 'DEATH' ? extraTag : undefined;
+                    await sendTacticsFieldPreviewFollowUp(interaction, {
+                        team,
+                        preset: value,
+                        overNumber: phaseTag === 'PP' ? 3 : phaseTag === 'DEATH' ? 18 : 10,
+                        isPowerplay: phaseTag === 'PP',
+                        title: `🗺️ ${team.code} 2D Field Map Updated`,
+                        description: `Active preset: **${FIELD_PRESET_MAP[value]?.label || value}**`,
+                    });
+                }
+                return;
+            }
+        }
+        // ================= MODAL SUBMIT INTERACTIONS =================
+        if (interaction.isModalSubmit() && interaction.guildId) {
+            const parts = interaction.customId.split(':');
+            if (parts[0] === 'tacmodal' && parts[1] === 'matchup_search') {
+                const teamId = parts[2];
+                const team = await authorizeTacticsInteraction(interaction, teamId);
+                if (!team)
+                    return;
+                const query = interaction.fields.getTextInputValue('batsman_query').trim();
+                const found = query ? await findPlayerByQuery(query) : null;
+                if (!found) {
+                    await interaction.reply({
+                        content: `❌ No player found matching \`${query || '...'}\`. Try typing the full name (e.g. \`Virat Kohli\`).`,
+                        ephemeral: true,
+                    });
+                    return;
+                }
+                if (team.roster.some((r) => r.playerId === found.id)) {
+                    await interaction.reply({
+                        content: `⚠️ **${found.name}** plays for your own **${team.code}** squad! Use the **🧍 Batters** tab to set instructions for your own batsmen.`,
+                        ephemeral: true,
+                    });
+                    return;
+                }
+                const payload = await buildTacticsMessagePayload(teamId, { tab: 'MATCHUPS', matchupTarget: found.id });
+                if (interaction.isFromMessage()) {
+                    await interaction.update(payload);
+                }
+                else {
+                    await interaction.reply({ ...payload, ephemeral: true });
+                }
+                return;
+            }
+        }
+    }
+    catch (err) {
+        logger.error({ err }, 'Unhandled error in interactionCreate');
+        if (interaction.isRepliable()) {
+            const replyFn = interaction.deferred || interaction.replied ? interaction.editReply.bind(interaction) : interaction.reply.bind(interaction);
+            await replyFn({ content: '❌ Something went wrong while processing that action.' }).catch(() => { });
+        }
+    }
+}
+async function sendTacticsFieldPreviewFollowUp(interaction, opts) {
+    const mapPng = await renderFieldSettingMap({
+        teamCode: opts.team.code,
+        teamName: opts.team.name,
+        teamColorHex: opts.team.colorHex,
+        preset: opts.preset,
+        overNumber: opts.overNumber,
+        isPowerplay: opts.isPowerplay,
+    }).catch(() => null);
+    if (mapPng) {
+        const fileName = `field_${opts.team.code.toLowerCase()}.png`;
+        const att = new AttachmentBuilder(mapPng, { name: fileName });
+        const mapEmbed = new EmbedBuilder()
+            .setColor(opts.team.colorHex)
+            .setTitle(opts.title)
+            .setDescription(opts.description)
+            .setImage(`attachment://${fileName}`);
+        await interaction.followUp({ embeds: [mapEmbed], files: [att], ephemeral: true }).catch(() => { });
+    }
+    else {
+        await interaction.followUp({
+            content: `🗺️ ${opts.description}`,
+            ephemeral: true,
+        }).catch(() => { });
+    }
+}
+async function authorizeTacticsInteraction(interaction, teamId) {
+    const { config } = await getOrCreateActiveSeason(interaction.guildId);
+    const team = await prisma.franchiseTeam.findUnique({
+        where: { id: teamId },
+        include: { roster: { include: { player: true } } },
+    });
+    if (!team) {
+        await interaction.reply({ content: '❌ Team not found.', ephemeral: true });
+        return null;
+    }
+    const admin = isStaffOrAdmin(interaction, config.staffRoleId);
+    const memberRoles = interaction.member?.roles?.cache;
+    const roleIds = memberRoles ? Array.from(memberRoles.keys()) : [];
+    const auth = hasTeamDuty(team, interaction.user.id, 'TACTICS', {
+        isAdmin: admin,
+        memberRoleIds: roleIds,
+    });
+    if (!auth.allowed) {
+        await interaction.reply({
+            content: auth.error || '❌ Only this franchise Manager or authorized Tactics Co-Manager can change tactics!',
+            ephemeral: true,
+        });
+        return null;
+    }
+    return team;
+}

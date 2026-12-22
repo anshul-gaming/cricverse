@@ -1,0 +1,1944 @@
+import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ChatInputCommandInteraction, EmbedBuilder, StringSelectMenuBuilder, UserSelectMenuBuilder, } from 'discord.js';
+import { prisma } from '../database/prisma.js';
+import { FRANCHISE_MAP, resolveTeamCode } from '../config/teams.js';
+import { BOWLING_LINE_MAP, BOWLING_LINE_ORDER, FIELD_PRESET_MAP, FIELD_PRESET_ORDER, } from '../config/fieldPresets.js';
+import { DEFAULT_MAX_CAPPED_INDIAN_RETENTIONS, DEFAULT_MAX_UNCAPPED_RETENTIONS, MAX_RETENTION_PRICE_LAKHS, PITCH_DESCRIPTIONS, classifyCoreRetentionBucket, computeStatBasedRetentionPriceLakhs, isNoRtmExpansionTeam, } from '../config/constants.js';
+import { computeNetRunRate, formatBowlingStyleLabel, formatLakhs, formatNrr, formatPlayerRoleTag, formatStatBar, parseCurrencyToLakhs, } from '../utils/formatters.js';
+import { renderIplPlayerStatsCard } from '../renderers/statsAndPlayerRenderer.js';
+import { renderTeamInfoCard } from '../renderers/teamInfoRenderer.js';
+import { mapPlayersToLineupCard, renderTeamLineupShowcaseCard } from '../renderers/lineupRenderer.js';
+import { getTeamLogoAttachment } from '../utils/teamAssets.js';
+import { getPlayerPhotoUrl } from '../services/playerImageService.js';
+import { syncEftpServerStructure } from '../services/serverSetupService.js';
+import { deferIfSlash, getSourceGuildId, getSourceUser, isStaffOrAdmin, replySource, } from '../utils/discordHelpers.js';
+import { getActiveLiveConditionSnapshotForTeam } from '../services/liveMatchConsole.js';
+import { getOrCreateActiveSeason } from '../services/seasonService.js';
+import { findPlayerByQuery, searchPlayers } from '../services/playerService.js';
+import { CO_MANAGER_PRESETS, DUTY_META, MAX_CO_MANAGERS_PER_TEAM, assignOrUpdateTeamCoManager, formatTeamStaffInline, getEffectiveBidderId, isMemberAdvisor, parseCoManagers, removeTeamCoManager, resolveCoManagerPresetKey, resolveUserTeam, submitManagerApplication, updateCoManagerDuties, } from '../services/registrationService.js';
+import { getEligiblePreviousSeasonPlayers, getSeasonRetentionSummary, releaseRetainedPlayer, retainPlayerForTeam, } from '../services/retentionService.js';
+import { buildTradeListEmbed, proposePlayerTrade, respondToPlayerTrade, } from '../services/tradeService.js';
+import { logIconPickTrackerEvent, logIconReleaseTrackerEvent, logReleaseTrackerEvent, logRetentionTrackerEvent, } from '../services/auctionLogService.js';
+import { buildIconBoardEmbed, buildIconListEmbed, pickFranchiseIcon, releaseFranchiseIcon, } from '../services/iconService.js';
+import { assignTeamLeadershipRole, autoConfigurePlayingXi, buildAutoPlayingXi, getOverPhaseKey, getTeamWithSquad, parseJsonIdList, parseTeamTactics, resolveAuthorizedTeam, resolvePlannedOverTactics, setPlayingXiFromNames, } from '../services/squadService.js';
+export async function cmdHelp(src) {
+    const embed = new EmbedBuilder()
+        .setColor('#F59E0B')
+        .setTitle('🏏 CricVerse — IPL Team Manager Simulator')
+        .setDescription('All commands work with **Slash (`/`)** or **Prefix (`-`)**!')
+        .addFields({
+        name: '📝 Registration, Retentions & Icon Legends',
+        value: '• `/register <team> [note]` (`-register mi`)\n' +
+            '• `/teams` (`-teams`) — View all IPL franchises, managers & purses\n' +
+            '• `/icon list [team]` / `/icon pick <player>` / `/icon release` / `/icon board` (`-icon ...`) — Draft **1 calibrated 91–92 OVR Legend** from your team career history!\n' +
+            '• `/retainables [team]` (`-retainables mi`, `-eligible`) — See players you can retain & ₹ prices *(KTK & RPS pick from Unassigned Pools, 0 RTMs)*\n' +
+            '• `/retain <player> [price]` (`-retain Rohit Sharma`) — Retain an eligible player\n' +
+            '• `/release <player>` (`-release ...`) — Undo retention before lock\n' +
+            '• `/retentions` (`-retentions`) — All-team Mega Retention Board',
+    }, {
+        name: '🔍 Real Player Database & Team Info (0–100 Ratings)',
+        value: '• `/player view <name>` (`-player Jasprit Bumrah`) — Meridian Stats Card + real photo\n' +
+            '• `/player search [query] [role] [origin] [set]` (`-players ...`)\n' +
+            '• `/team [code]` (`-team mi`) — Official Logo, Motto, Stadium, Purse & Star Showcase',
+    }, {
+        name: '🔨 Live Mega Auction (IPL Pools, AI Helper & Unsold Picks)',
+        value: '• `/pools [pool]` (`-pools [m1|ba1|fa1]`) — Browse all 18 IPL Auction Pools & live player counts\n' +
+            '• `/auction helper [player]` (`-aihelper [player]`) — **Smart AI Strategist:** squad gaps, ₹20L/slot reserve cap & bid verdicts!\n' +
+            '• `/auction nominate [player]` (`-nominate`) — Nominate up to **5 Unsold players** per team for post-pool Re-Auction\n' +
+            '• `/auction start [pool]` / `/auction stop` / `/auction next [player|pool]`\n' +
+            '• **Only `@🔨 Auction Bidder` bids:** Simply type a number (`2`, `4.5`, `50l`, `20l`, `150`) in `#auction-hall` (delegate via `/auction bidder assistant|manager`)\n' +
+            '• `/auction roomlock` • `/auction status` • `/auction sneakpeek` • `/auction pause` • `/auction sold` • `/auction unsold`',
+    }, {
+        name: '🔒 Squad, Co-Managers, Trades & Tactics',
+        value: '• `/squad [team]` (`-squad csk`) — Full roster, staff & purse\n' +
+            '• `/trade propose|list|accept|reject|cancel` (`-trade ...`) — **Trade Window!** Swap players or do cash deals cleanly inside `#player-trades`\n' +
+            '• `/comanager [assign|work|remove|leave]` (`-comanager`) — Appoint Co-Managers & distribute Auction, Retentions, Lineup & Tactics duties!\n' +
+            '• `/lineup view|auto|set|captain|vicecaptain|keeper` — **Private!** Generates IRL Playing XI graphic with player photos\n' +
+            '• `/tactics` (`-tactics`) — **Private War Room** phase tactics, per-batter tempo/intent, per-bowler fields/plans, vs-batsman matchups & Over 1–20 planner',
+    }, {
+        name: '🏆 Season, Fantasy 5 & Match Predictions',
+        value: '• `/schedule generate|list|results|playoffs` (`-fixtures`, `-results`)\n' +
+            '• `/match sim|friendly|scorecard` (`-sim`, `-friendly mi csk`)\n' +
+            '• `/standings` (`-pt`) • `/caps` (`-caps`)\n' +
+            '• `/fantasy pick|my|list|lb` (`-fantasy ...`) • `/predict` & `/odds` (`-bet`, `-odds`)',
+    }, {
+        name: '⚙️ Commissioner / Admin',
+        value: '• `/setup` • `/admin megaauction` • `/admin loadeftp` • `/admin stimulus <bonus> [threshold]`\n' +
+            '• `/admin assign` • `/admin sack` • `/admin assistant` • `/admin advisor` • `/admin purse` • `/admin autofillsquads`',
+    })
+        .setFooter({ text: 'CricVerse — Where Legends Are Made!' });
+    await replySource(src, { embeds: [embed] });
+}
+function getSourceRoleIds(src) {
+    const member = src.member;
+    if (!member || !('roles' in member) || !member.roles)
+        return [];
+    return 'cache' in member.roles ? Array.from(member.roles.cache.keys()) : [];
+}
+export async function cmdSetup(src) {
+    const guild = src.guild;
+    if (!guild) {
+        await replySource(src, '❌ Run this inside a Discord server.');
+        return;
+    }
+    const { config } = await getOrCreateActiveSeason(guild.id, guild.name);
+    if (!isStaffOrAdmin(src, config.staffRoleId)) {
+        await replySource(src, '❌ Administrator permission is required to run `/setup`.');
+        return;
+    }
+    await deferIfSlash(src, false);
+    const res = await syncEftpServerStructure({
+        guild,
+        client: src.client,
+        wipeLegacy: false,
+        repostInfoBoards: true,
+    });
+    await replySource(src, {
+        embeds: [
+            new EmbedBuilder()
+                .setColor('#22C55E')
+                .setTitle('✅ CricVerse IPL Server & Role-Gated War Rooms Synced!')
+                .setDescription(`• Welcome & Rules: <#${res.channels.welcome.id}> • <#${res.channels.rules.id}>\n` +
+                `• Registration: <#${res.channels.registration.id}>\n` +
+                `• Announcements: <#${res.channels.announcements.id}>\n` +
+                `• Live Auction: <#${res.channels.auction.id}> • Coaches Lounge: <#${res.channels.coachesLounge.id}>\n` +
+                `• Match Arena: <#${res.channels.matchArena.id}>\n` +
+                `• Points Table & Caps: <#${res.channels.standings.id}>\n` +
+                (res.coachRole ? `• Coaches Role: <@&${res.coachRole.id}>\n` : '') +
+                (res.advisorRole ? `• Advisor Role: <@&${res.advisorRole.id}> *(sees all War Rooms, cannot take a team)*\n` : '') +
+                `• Private War Rooms Created/Synced: **${res.warRooms.length}/10 franchises** (strict role-locked privacy)`),
+        ],
+    });
+}
+export async function cmdRegister(src, teamArg, note) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId) {
+        await replySource(src, '❌ Run this inside a server.');
+        return;
+    }
+    const user = getSourceUser(src);
+    const { config, teams } = await getOrCreateActiveSeason(guildId);
+    if (isMemberAdvisor(src.member, config.advisorRoleId)) {
+        await replySource(src, {
+            content: '🎓 Users with the **Advisor** role can see every team’s War Room to help managers and cannot take a team!',
+            ephemeral: true,
+        });
+        return;
+    }
+    if (!teamArg) {
+        const openTeams = teams.filter((t) => !t.managerId);
+        if (openTeams.length === 0) {
+            await replySource(src, `❌ All ${teams.length} IPL franchises currently have managers assigned!`);
+            return;
+        }
+        const select = new StringSelectMenuBuilder()
+            .setCustomId('reg:pick_team')
+            .setPlaceholder('Choose an open IPL Franchise to manage')
+            .addOptions(openTeams.map((t) => ({
+            label: `${t.code} — ${t.name}`,
+            description: `Home: ${t.homeVenue}`.slice(0, 100),
+            value: t.code,
+            emoji: t.emoji,
+        })));
+        await replySource(src, {
+            content: '📝 Select an available franchise below to submit your Manager Application:',
+            components: [new ActionRowBuilder().addComponents(select)],
+            ephemeral: true,
+        });
+        return;
+    }
+    const res = await submitManagerApplication({
+        guildId,
+        userId: user.id,
+        username: user.username,
+        teamInput: teamArg,
+        pitchNote: note,
+        guild: src.guild,
+    });
+    if (!res.success || res.autoApproved || !res.application) {
+        await replySource(src, res.message);
+        return;
+    }
+    const appEmbed = new EmbedBuilder()
+        .setColor(res.team?.colorHex || '#38BDF8')
+        .setTitle(`📝 New Manager Application — ${res.team?.emoji || ''} ${res.team?.name || res.application.teamCode}`)
+        .setDescription(`**Applicant:** <@${user.id}> (\`${user.username}\`)\n` +
+        `**Franchise:** **${res.application.teamCode}**\n` +
+        (note ? `**Pitch:** ${note}` : ''))
+        .setFooter({ text: `Application ID: ${res.application.id}` })
+        .setTimestamp();
+    const row = new ActionRowBuilder().addComponents(new ButtonBuilder()
+        .setCustomId(`reg:approve:${res.application.id}`)
+        .setLabel('Approve Manager')
+        .setStyle(ButtonStyle.Success)
+        .setEmoji('✅'), new ButtonBuilder()
+        .setCustomId(`reg:reject:${res.application.id}`)
+        .setLabel('Reject')
+        .setStyle(ButtonStyle.Danger)
+        .setEmoji('❌'));
+    await replySource(src, { content: res.message, embeds: [appEmbed], components: [row] });
+}
+export async function cmdTeams(src) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    await deferIfSlash(src, false);
+    const { season, teams } = await getOrCreateActiveSeason(guildId);
+    const rosterCounts = await prisma.teamRosterPlayer.findMany({
+        where: { seasonId: season.id },
+        include: { player: { select: { isOverseas: true } } },
+    });
+    const statsMap = new Map();
+    for (const r of rosterCounts) {
+        const curr = statsMap.get(r.teamId) || { total: 0, overseas: 0 };
+        curr.total++;
+        if (r.player.isOverseas)
+            curr.overseas++;
+        statsMap.set(r.teamId, curr);
+    }
+    const lines = teams.map((t) => {
+        const s = statsMap.get(t.id) || { total: 0, overseas: 0 };
+        const remaining = t.totalPurseLakhs - t.spentLakhs;
+        const mgr = t.managerId ? `<@${t.managerId}>` : '*Vacant*';
+        const staffInline = formatTeamStaffInline(t);
+        const ast = staffInline ? ` (Co: ${staffInline})` : '';
+        const rtmTag = season.rtmEnabled ? ` | 🪪 RTM: **${t.rtmCardsLeft}**` : '';
+        return `${t.emoji} **${t.code}** | Mgr: ${mgr}${ast} | Squad: **${s.total}/${season.maxSquadSize}** (✈️ ${s.overseas}/${season.maxOverseasSquad}) | Purse: **${formatLakhs(remaining)}**${rtmTag}`;
+    });
+    const embed = new EmbedBuilder()
+        .setColor('#0EA5E9')
+        .setTitle(`🏏 IPL Franchises — ${season.name} (${season.status})`)
+        .setDescription(lines.join('\n'))
+        .setFooter({ text: `Purse Cap: ${formatLakhs(season.totalPurseLakhs)} • Min Squad: ${season.minSquadSize}` });
+    await replySource(src, { embeds: [embed] });
+}
+const RETENTION_SHORT_ROLE = {
+    BATTER: 'BAT',
+    WICKETKEEPER: 'WK',
+    ALL_ROUNDER: 'AR',
+    BOWLER: 'BOWL',
+};
+function formatEligibleRetentionField(lines, emptyText = '*None remaining*') {
+    if (lines.length === 0)
+        return emptyText;
+    const kept = [];
+    let totalLen = 0;
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        const nextLen = totalLen + (kept.length > 0 ? 1 : 0) + line.length;
+        const remainingCount = lines.length - i;
+        const reserveForMore = remainingCount > 1 ? 22 : 0;
+        if (nextLen + reserveForMore > 1020) {
+            kept.push(`*...+${remainingCount} more*`);
+            break;
+        }
+        kept.push(line);
+        totalLen = nextLen;
+    }
+    return kept.join('\n');
+}
+export async function cmdRetainables(src, teamArg) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    const user = getSourceUser(src);
+    const { season } = await getOrCreateActiveSeason(guildId);
+    const roleIds = getSourceRoleIds(src);
+    let team = null;
+    if (teamArg) {
+        const code = resolveTeamCode(teamArg);
+        if (!code) {
+            await replySource(src, `❌ Unknown IPL team \`${teamArg}\`. Use e.g. \`MI\`, \`CSK\`, \`RCB\`, \`KKR\`.`);
+            return;
+        }
+        team = await prisma.franchiseTeam.findUnique({
+            where: { seasonId_code: { seasonId: season.id, code } },
+        });
+    }
+    else {
+        team = await resolveUserTeam(season.id, user.id, roleIds);
+    }
+    if (!team) {
+        await replySource(src, '❌ You do not manage a team yet. Pass a team code like `/retainables team:MI` (or `-retainables mi`) to check any franchise, or apply with `/register`!');
+        return;
+    }
+    const [retained, takenRows, eligible] = await Promise.all([
+        prisma.teamRosterPlayer.findMany({
+            where: { teamId: team.id, acquiredVia: 'RETENTION' },
+            include: { player: true },
+            orderBy: [{ retentionSlot: 'asc' }, { priceLakhs: 'desc' }],
+        }),
+        prisma.teamRosterPlayer.findMany({
+            where: { seasonId: season.id },
+            select: { playerId: true },
+        }),
+        getEligiblePreviousSeasonPlayers(season.id, team.code),
+    ]);
+    const takenIds = new Set(takenRows.map((r) => r.playerId));
+    let osCount = 0;
+    let cappedIndCount = 0;
+    let uncappedIndCount = 0;
+    for (const r of retained) {
+        const b = classifyCoreRetentionBucket(r.player);
+        if (b === 'CAPPED_IND')
+            cappedIndCount++;
+        else if (b === 'OVERSEAS')
+            osCount++;
+        else
+            uncappedIndCount++;
+    }
+    const isExpansionTeam = isNoRtmExpansionTeam(team.code);
+    const remPurse = team.totalPurseLakhs - team.spentLakhs;
+    const rtmCards = season.rtmEnabled && !isExpansionTeam ? Math.max(0, season.maxRetentions - retained.length) : 0;
+    const listText = retained.length > 0
+        ? retained
+            .map((r, i) => {
+            const b = classifyCoreRetentionBucket(r.player);
+            const cat = b === 'UNCAPPED_IND' ? 'Uncapped IND' : b === 'OVERSEAS' ? 'Foreigner' : 'Capped IND';
+            return `${i + 1}. **${r.player.name}** (${cat} • OVR ${r.player.overallRating}) — **${formatLakhs(r.priceLakhs)}**`;
+        })
+            .join('\n')
+        : isExpansionTeam
+            ? `*No players picked yet! **${team.name}** has no prior-season retention list, so pick up to **${season.maxRetentions}** (**3 Capped IND**, **1 Foreigner**, **1 Uncapped IND**) directly from Unassigned Pools (**0 RTMs**).*`
+            : `*No players retained yet! Retain up to **${season.maxRetentions}** (**3 Capped IND**, **1 Foreigner**, **1 Uncapped IND**) — unused slots stay as **🪪 RTM Cards** in the Mega Auction.*`;
+    const buildBucketField = (bucket) => {
+        const lines = eligible.players
+            .filter((p) => classifyCoreRetentionBucket(p) === bucket && !takenIds.has(p.id))
+            .map((p) => {
+            const tag = RETENTION_SHORT_ROLE[p.primaryRole] || p.primaryRole;
+            return `• **${p.name}** (${tag} • ${p.overallRating}) — **${formatLakhs(computeStatBasedRetentionPriceLakhs(p))}**`;
+        });
+        return formatEligibleRetentionField(lines);
+    };
+    const embed = new EmbedBuilder()
+        .setColor(team.colorHex)
+        .setTitle(`🔒 Retainable Players & Slots — ${team.emoji} ${team.name}`)
+        .setDescription(`${listText}\n\n💡 *To retain from below: \`/retain player:<name>\` or \`-retain <name>\`*`)
+        .addFields({ name: 'Retained / Max', value: `**${retained.length}/${season.maxRetentions}**`, inline: true }, { name: '🪪 Auction RTM Cards', value: `**${rtmCards}**`, inline: true }, { name: '💰 Remaining Purse', value: `**${formatLakhs(remPurse)}** / ${formatLakhs(team.totalPurseLakhs)}`, inline: true }, {
+        name: 'IRL IPL Limits',
+        value: `Capped IND: **${cappedIndCount}/${DEFAULT_MAX_CAPPED_INDIAN_RETENTIONS}** • Foreigner: **${osCount}/${season.maxOverseasRetentions}** • Uncapped IND: **${uncappedIndCount}/${DEFAULT_MAX_UNCAPPED_RETENTIONS}**`,
+    }, {
+        name: `🇮🇳 Capped Indians (${cappedIndCount}/${DEFAULT_MAX_CAPPED_INDIAN_RETENTIONS} used • ${eligible.sourceLabel})`,
+        value: buildBucketField('CAPPED_IND'),
+        inline: true,
+    }, {
+        name: `✈️ Foreigners (${osCount}/${season.maxOverseasRetentions} used • ${eligible.sourceLabel})`,
+        value: buildBucketField('OVERSEAS'),
+        inline: true,
+    }, {
+        name: `🌟 Uncapped Indians (${uncappedIndCount}/${DEFAULT_MAX_UNCAPPED_RETENTIONS} used)`,
+        value: buildBucketField('UNCAPPED_IND'),
+    })
+        .setFooter({
+        text: `${season.retentionLocked ? '🔒 Retentions Locked' : '🟢 Open'} • Stat-based pricing capped at ${formatLakhs(MAX_RETENTION_PRICE_LAKHS)} • Use /release <name> to undo`,
+    });
+    await replySource(src, { embeds: [embed] });
+}
+export async function cmdRetain(src, playerQuery, priceArg, teamArg) {
+    if (!playerQuery) {
+        await cmdRetainables(src, teamArg);
+        return;
+    }
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    const user = getSourceUser(src);
+    const { config, season } = await getOrCreateActiveSeason(guildId);
+    const admin = isStaffOrAdmin(src, config.staffRoleId);
+    let customPriceLakhs;
+    if (priceArg) {
+        const parsed = parseCurrencyToLakhs(priceArg);
+        if (!parsed) {
+            await replySource(src, `❌ Invalid price format \`${priceArg}\`. Examples: \`18cr\`, \`75l\`, \`16.35cr\`.`);
+            return;
+        }
+        customPriceLakhs = parsed;
+    }
+    const res = await retainPlayerForTeam({
+        seasonId: season.id,
+        actorUserId: user.id,
+        isAdmin: admin,
+        playerQuery,
+        teamOverride: teamArg,
+        customPriceLakhs,
+        memberRoleIds: getSourceRoleIds(src),
+    });
+    await replySource(src, res.message);
+    if (res.success && res.trackerPayload) {
+        await logRetentionTrackerEvent({
+            client: src.client,
+            guildId,
+            ...res.trackerPayload,
+        });
+    }
+}
+export async function cmdRelease(src, playerQuery, teamArg) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    const user = getSourceUser(src);
+    const { config, season } = await getOrCreateActiveSeason(guildId);
+    const res = await releaseRetainedPlayer({
+        seasonId: season.id,
+        actorUserId: user.id,
+        isAdmin: isStaffOrAdmin(src, config.staffRoleId),
+        playerQuery,
+        teamOverride: teamArg,
+        memberRoleIds: getSourceRoleIds(src),
+    });
+    await replySource(src, res.message);
+    if (res.success && res.trackerPayload) {
+        await logReleaseTrackerEvent({
+            client: src.client,
+            guildId,
+            ...res.trackerPayload,
+        });
+    }
+}
+export async function cmdRetentionsList(src) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    await deferIfSlash(src, false);
+    const { season } = await getOrCreateActiveSeason(guildId);
+    const summary = await getSeasonRetentionSummary(season.id);
+    if (summary.blocks.length === 0) {
+        await replySource(src, '📋 No retentions have been submitted yet for this season.');
+        return;
+    }
+    const description = summary.blocks
+        .map((b) => `**${b.name} (${b.count}/${season.maxRetentions}${season.rtmEnabled ? ` • 🪪 ${b.rtmCardsLeft} RTM [${b.rtmSlotsTag}]` : ''}) - ${formatLakhs(b.spentLakhs)}**\n${b.lines.length > 0 ? b.lines.join('\n') : `*0 retained — full ${season.maxRetentions} RTMs in auction!*`}`)
+        .join('\n\n');
+    const embed = new EmbedBuilder()
+        .setColor('#3B82F6')
+        .setTitle('📋 Retention List - All Teams (Mega Retention)')
+        .setDescription(description.slice(0, 4050))
+        .setFooter({
+        text: `The IPL Auction • Mega Retention • Total Purse Used: ${formatLakhs(summary.totalPurseUsedLakhs)}`,
+    })
+        .setTimestamp();
+    await replySource(src, { embeds: [embed] });
+}
+export async function cmdPlayerView(src, query) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    await deferIfSlash(src, false);
+    const { season } = await getOrCreateActiveSeason(guildId);
+    const player = await findPlayerByQuery(query);
+    if (!player) {
+        await replySource(src, `❌ Player matching \`${query}\` not found in the real player database.`);
+        return;
+    }
+    const [owner, seasonStat, photoUrl] = await Promise.all([
+        prisma.teamRosterPlayer.findUnique({
+            where: { seasonId_playerId: { seasonId: season.id, playerId: player.id } },
+            include: { team: true },
+        }),
+        prisma.seasonPlayerStat.findUnique({
+            where: { seasonId_playerId: { seasonId: season.id, playerId: player.id } },
+        }),
+        getPlayerPhotoUrl(player.name).catch(() => null),
+    ]);
+    const png = await renderIplPlayerStatsCard({
+        player,
+        teamCode: owner?.team.code || null,
+        teamName: owner?.team.name || null,
+        teamLogoUrl: owner?.team.logoUrl || null,
+        priceLakhs: owner?.priceLakhs || null,
+        seasonStats: seasonStat
+            ? {
+                runs: seasonStat.runs,
+                ballsFaced: seasonStat.ballsFaced,
+                fifties: seasonStat.fifties,
+                hundreds: seasonStat.hundreds,
+                wickets: seasonStat.wickets,
+                ballsBowled: seasonStat.ballsBowled,
+                runsConceded: seasonStat.runsConceded,
+                catches: seasonStat.catches,
+                mvpPoints: seasonStat.mvpPoints,
+            }
+            : null,
+    }).catch(() => null);
+    const embed = new EmbedBuilder()
+        .setColor('#F59E0B')
+        .setTitle(`🏏 ${player.name} — OVR ${player.overallRating}/100`)
+        .setDescription(`**${formatPlayerRoleTag(player)}** • ${player.isOverseas ? `✈️ ${player.country}` : '🇮🇳 India'}${player.isUncapped ? ' (Uncapped)' : ''} • Age ${player.age}\n` +
+        `**Batting:** ${player.battingHand} (${player.battingOrderHint.replace('_', ' ')}) • **Bowling:** ${formatBowlingStyleLabel(player.bowlingStyle)}\n` +
+        `**Status:** ${owner ? `${owner.team.emoji} **${owner.team.name}** (${formatLakhs(owner.priceLakhs)})` : `🔨 Auction Pool — Base ${formatLakhs(player.basePriceLakhs)} • Est. Retention ${formatLakhs(computeStatBasedRetentionPriceLakhs(player))}`}`)
+        .addFields({
+        name: 'Core Ratings (0–100)',
+        value: `\`\`\`\n` +
+            `BAT ${String(player.battingOvr).padStart(2, ' ')} ${formatStatBar(player.battingOvr)}\n` +
+            `BWL ${String(player.bowlingOvr).padStart(2, ' ')} ${formatStatBar(player.bowlingOvr)}\n` +
+            `FLD ${String(player.fieldingOvr).padStart(2, ' ')} ${formatStatBar(player.fieldingOvr)}\n` +
+            `WK  ${String(player.keepingOvr).padStart(2, ' ')} ${formatStatBar(player.keepingOvr)}\n` +
+            `\`\`\``,
+        inline: true,
+    }, {
+        name: 'Matchup & Mental Sub-Stats',
+        value: `• vs Pace: **${player.batVsPace}** | vs Spin: **${player.batVsSpin}**\n` +
+            `• Power: **${player.batPower}** | Timing: **${player.batTiming}**\n` +
+            `• Pace (Spd/Swg/Dth): **${player.paceSpeed}/${player.paceSwing}/${player.paceDeath}**\n` +
+            `• Spin (Turn/Ctrl): **${player.spinTurn}/${player.spinControl}**\n` +
+            `• Temperament: **${player.temperament}** | Fitness: **${player.fitness}**`,
+        inline: true,
+    });
+    if (photoUrl)
+        embed.setThumbnail(photoUrl);
+    if (png) {
+        const file = new AttachmentBuilder(png, { name: `${player.slug}.png` });
+        embed.setImage(`attachment://${player.slug}.png`);
+        await replySource(src, { embeds: [embed], files: [file] });
+    }
+    else {
+        await replySource(src, { embeds: [embed] });
+    }
+}
+export async function cmdTeamInfo(src, teamArg) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    await deferIfSlash(src, false);
+    const user = getSourceUser(src);
+    const { season } = await getOrCreateActiveSeason(guildId);
+    let code = teamArg ? resolveTeamCode(teamArg) : null;
+    if (!code) {
+        const owned = await resolveUserTeam(season.id, user.id);
+        if (!owned) {
+            await replySource(src, '❌ Specify an IPL franchise code (e.g. `/team mi`) or register as a manager first.');
+            return;
+        }
+        code = owned.code;
+    }
+    const team = await getTeamWithSquad(season.id, code);
+    if (!team) {
+        await replySource(src, `❌ Team \`${code}\` not found.`);
+        return;
+    }
+    const def = FRANCHISE_MAP.get(team.code);
+    const byId = new Map(team.roster.map((r) => [r.playerId, r.player]));
+    const cap = team.captainPlayerId ? byId.get(team.captainPlayerId) : null;
+    const vc = team.viceCaptainPlayerId ? byId.get(team.viceCaptainPlayerId) : null;
+    const wk = team.wicketkeeperPlayerId ? byId.get(team.wicketkeeperPlayerId) : null;
+    let mgrTag = 'Vacant';
+    if (team.managerId && src.guild) {
+        const m = await src.guild.members.fetch(team.managerId).catch(() => null);
+        mgrTag = m ? m.user.username : `User ${team.managerId.slice(-4)}`;
+    }
+    const overseasCount = team.roster.filter((r) => r.player.isOverseas).length;
+    const remPurse = team.totalPurseLakhs - team.spentLakhs;
+    const nrr = computeNetRunRate(team.runsScored, team.ballsFaced, team.runsConceded, team.ballsBowled);
+    const topStars = [...team.roster]
+        .sort((a, b) => b.player.overallRating - a.player.overallRating || b.priceLakhs - a.priceLakhs)
+        .slice(0, 4)
+        .map((r) => ({ player: r.player, priceLakhs: r.priceLakhs }));
+    const cardBuf = await renderTeamInfoCard({
+        code: team.code,
+        name: team.name,
+        motto: def?.motto || 'CricVerse',
+        titlesCount: def?.titlesCount ?? 0,
+        homeVenue: team.homeVenue,
+        venueCapacity: def?.venueCapacity ?? 40000,
+        pitchLabel: PITCH_DESCRIPTIONS[team.homePitchType]?.label || team.homePitchType,
+        colorHex: team.colorHex,
+        logoUrl: team.logoUrl,
+        managerTag: mgrTag,
+        captainName: cap?.name || 'TBD',
+        viceCaptainName: vc?.name || 'TBD',
+        keeperName: wk?.name || 'TBD',
+        squadCount: team.roster.length,
+        maxSquadSize: season.maxSquadSize,
+        overseasCount,
+        maxOverseasSquad: season.maxOverseasSquad,
+        purseLeftLakhs: remPurse,
+        totalPurseLakhs: team.totalPurseLakhs,
+        played: team.played,
+        won: team.won,
+        lost: team.lost,
+        points: team.points,
+        nrr,
+        topStars,
+    }).catch(() => null);
+    const logoAtt = getTeamLogoAttachment(team.code);
+    const files = [];
+    const staffLine = formatTeamStaffInline(team);
+    const embed = new EmbedBuilder()
+        .setColor(team.colorHex)
+        .setTitle(`${team.emoji} ${team.name} — Franchise Profile`)
+        .setDescription(`*"${def?.motto || ''}"* ${def?.titlesCount ? `• 🏆 **${def.titlesCount}× IPL Titles**` : ''}\n` +
+        `**Manager:** ${team.managerId ? `<@${team.managerId}>` : '*Vacant*'} • ` +
+        `**Purse Left:** **${formatLakhs(remPurse)}** • ` +
+        `**Record:** **${team.won}W-${team.lost}L** (${team.points} pts • NRR \`${formatNrr(nrr)}\`)\n` +
+        (staffLine ? `**Co-Managers:** ${staffLine}\n` : '') +
+        `**Home Ground:** ${team.homeVenue}`);
+    if (logoAtt && !team.logoUrl) {
+        files.push(logoAtt.attachment);
+        embed.setThumbnail(logoAtt.attachmentUrl);
+    }
+    else if (team.logoUrl) {
+        embed.setThumbnail(team.logoUrl);
+    }
+    if (cardBuf) {
+        const cardFile = new AttachmentBuilder(cardBuf, { name: `team_${team.code.toLowerCase()}.png` });
+        files.push(cardFile);
+        embed.setImage(`attachment://team_${team.code.toLowerCase()}.png`);
+    }
+    await replySource(src, { embeds: [embed], files });
+}
+export async function cmdPlayerSearch(src, opts) {
+    await deferIfSlash(src, false);
+    await getOrCreateActiveSeason(getSourceGuildId(src) || 'global');
+    const results = await searchPlayers({
+        query: opts.query,
+        role: opts.role,
+        countryType: opts.origin || 'ALL',
+        auctionSet: opts.set,
+        limit: 18,
+    });
+    if (results.length === 0) {
+        await replySource(src, '❌ No real players matched those filters.');
+        return;
+    }
+    const lines = results.map((p, idx) => `${idx + 1}. **${p.name}** (${p.isOverseas ? '✈️' : '🇮🇳'} ${p.country}) • **OVR ${p.overallRating}** | ` +
+        `BAT ${p.battingOvr} / BWL ${p.bowlingOvr} / FLD ${p.fieldingOvr} | ${formatPlayerRoleTag(p)} | Base ${formatLakhs(p.basePriceLakhs)}`);
+    const embed = new EmbedBuilder()
+        .setColor('#38BDF8')
+        .setTitle(`🔍 Real Player Scout (${results.length} matches)`)
+        .setDescription(lines.join('\n'))
+        .setFooter({ text: 'Use /player view <name> to inspect detailed 0-100 ratings' });
+    await replySource(src, { embeds: [embed] });
+}
+export async function cmdSquad(src, teamArg) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    await deferIfSlash(src, false);
+    const user = getSourceUser(src);
+    const { season } = await getOrCreateActiveSeason(guildId);
+    let code = teamArg ? resolveTeamCode(teamArg) : null;
+    if (!code) {
+        const owned = await resolveUserTeam(season.id, user.id);
+        if (!owned) {
+            await replySource(src, '❌ Specify a team code (e.g. `/squad csk`) or register as a manager first.');
+            return;
+        }
+        code = owned.code;
+    }
+    const team = await getTeamWithSquad(season.id, code);
+    if (!team) {
+        await replySource(src, `❌ Team \`${code}\` not found.`);
+        return;
+    }
+    const byCat = {
+        Batters: [],
+        Wicketkeepers: [],
+        'All-Rounders': [],
+        Bowlers: [],
+    };
+    let overseasCount = 0;
+    for (const r of team.roster) {
+        if (r.player.isOverseas)
+            overseasCount++;
+        const badges = [
+            r.player.isOverseas ? '✈️' : '🇮🇳',
+            r.player.id === team.captainPlayerId ? '**(C)**' : '',
+            r.player.id === team.viceCaptainPlayerId ? '**(VC)**' : '',
+            r.player.id === team.wicketkeeperPlayerId ? '**(WK)**' : '',
+        ]
+            .filter(Boolean)
+            .join(' ');
+        const line = `• **${r.player.name}** ${badges} — OVR **${r.player.overallRating}** (${formatLakhs(r.priceLakhs)})`;
+        const key = r.player.retentionCategory || 'Batters';
+        (byCat[key] || byCat.Batters).push(line);
+    }
+    const remPurse = team.totalPurseLakhs - team.spentLakhs;
+    const staffLine = formatTeamStaffInline(team);
+    const embed = new EmbedBuilder()
+        .setColor(team.colorHex)
+        .setTitle(`${team.emoji} ${team.name} — Squad (${team.roster.length}/${season.maxSquadSize})`)
+        .setDescription(`**Manager:** ${team.managerId ? `<@${team.managerId}>` : '*Vacant*'} • ` +
+        `**Overseas:** ${overseasCount}/${season.maxOverseasSquad} • ` +
+        `**Purse Left:** ${formatLakhs(remPurse)} / ${formatLakhs(team.totalPurseLakhs)}` +
+        (staffLine ? `\n**Co-Managers:** ${staffLine}` : ''))
+        .addFields({ name: `🏏 Batters (${byCat.Batters.length})`, value: byCat.Batters.join('\n') || '*None*' }, { name: `🧤 Wicketkeepers (${byCat.Wicketkeepers.length})`, value: byCat.Wicketkeepers.join('\n') || '*None*' }, { name: `⚡ All-Rounders (${byCat['All-Rounders'].length})`, value: byCat['All-Rounders'].join('\n') || '*None*' }, { name: `🎯 Bowlers (${byCat.Bowlers.length})`, value: byCat.Bowlers.join('\n') || '*None*' })
+        .setFooter({ text: `Home Venue: ${team.homeVenue} • Pitch: ${PITCH_DESCRIPTIONS[team.homePitchType]?.label || team.homePitchType}` });
+    await replySource(src, { embeds: [embed] });
+}
+export async function cmdLineupView(src, teamArg) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    const user = getSourceUser(src);
+    const roleIds = getSourceRoleIds(src);
+    const { config, season } = await getOrCreateActiveSeason(guildId);
+    const isAdmin = isStaffOrAdmin(src, config.staffRoleId);
+    const { team, error } = await resolveAuthorizedTeam(season.id, user.id, isAdmin, teamArg, roleIds);
+    if (!team) {
+        await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
+        return;
+    }
+    if (team.roster.length === 0) {
+        await replySource(src, {
+            content: `❌ **${team.code}** has no players in its squad yet.`,
+            ephemeral: true,
+        });
+        return;
+    }
+    const outsideWarRoom = Boolean(team.officeChannelId && src.channelId !== team.officeChannelId);
+    if (outsideWarRoom && !(src instanceof ChatInputCommandInteraction)) {
+        await replySource(src, `🔒 Lineups are private! Use your franchise war room <#${team.officeChannelId}> or run slash \`/lineup view\` to inspect secretly.`);
+        return;
+    }
+    await deferIfSlash(src, outsideWarRoom);
+    const byId = new Map(team.roster.map((r) => [r.playerId, r.player]));
+    const savedXi = parseJsonIdList(team.playingXiJson)
+        .map((id) => byId.get(id))
+        .filter((p) => Boolean(p));
+    const savedSubs = parseJsonIdList(team.impactSubsJson)
+        .map((id) => byId.get(id))
+        .filter((p) => Boolean(p));
+    const fallback = buildAutoPlayingXi(team.roster);
+    const xi = savedXi.length > 0 ? savedXi : fallback.xi;
+    const subs = savedSubs.length > 0 ? savedSubs : fallback.impactSubs;
+    const capId = team.captainPlayerId || fallback.captainId;
+    const vcId = team.viceCaptainPlayerId || fallback.viceCaptainId;
+    const wkId = team.wicketkeeperPlayerId || fallback.wicketkeeperId;
+    const xiText = xi
+        .map((p, i) => {
+        const tags = [
+            p.id === capId ? '(C)' : '',
+            p.id === vcId ? '(VC)' : '',
+            p.id === wkId ? '(WK)' : '',
+            p.isOverseas ? '✈️' : '',
+        ]
+            .filter(Boolean)
+            .join(' ');
+        return `${String(i + 1).padStart(2, '0')}. **${p.name}** ${tags} — ${formatPlayerRoleTag(p)} (OVR ${p.overallRating})`;
+    })
+        .join('\n');
+    const subsText = subs
+        .map((p) => `• **${p.name}** ${p.isOverseas ? '✈️' : ''} (${formatPlayerRoleTag(p)} • OVR ${p.overallRating})`)
+        .join('\n');
+    const lineupPng = await renderTeamLineupShowcaseCard({
+        code: team.code,
+        name: team.name,
+        colorHex: team.colorHex,
+        logoUrl: team.logoUrl,
+        subtitle: `${savedXi.length > 0 ? 'CONFIDENTIAL MANAGER XI' : 'AUTO-OPTIMAL XI'} • HOME: ${team.homeVenue}`,
+        badgeText: `${team.code} PLAYING XI`,
+        xi: mapPlayersToLineupCard(xi, { captainId: capId, viceCaptainId: vcId, keeperId: wkId }),
+        subs: mapPlayersToLineupCard(subs, {}),
+    }).catch(() => null);
+    const xiOsCount = xi.filter((p) => p.isOverseas).length;
+    const embed = new EmbedBuilder()
+        .setColor(team.colorHex)
+        .setTitle(`🔒 Playing XI Showcase — ${team.emoji} ${team.name}`)
+        .setDescription((savedXi.length > 0
+        ? '*Custom Manager XI*'
+        : '*Auto-Generated Optimal XI (save with `/lineup auto` or `/lineup set`)*') +
+        `\n✈️ **Starting XI Overseas:** **${xiOsCount}/4** *(5th Overseas may enter as your 1 Impact Player)*` +
+        (outsideWarRoom && team.officeChannelId
+            ? `\n📌 *Private tip: Manage your lineup inside <#${team.officeChannelId}>.*`
+            : ''))
+        .addFields({ name: '🏏 Batting Order & XI', value: xiText || '*Empty*' }, { name: '🔄 Impact Player Bench', value: subsText || '*None*' });
+    const files = [];
+    if (lineupPng) {
+        const fileName = `lineup_${team.code.toLowerCase()}.png`;
+        files.push(new AttachmentBuilder(lineupPng, { name: fileName }));
+        embed.setImage(`attachment://${fileName}`);
+    }
+    await replySource(src, { embeds: [embed], files, ephemeral: outsideWarRoom });
+}
+export async function cmdLineupAuto(src, teamArg) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    const user = getSourceUser(src);
+    const { config, season } = await getOrCreateActiveSeason(guildId);
+    const { team, error } = await resolveAuthorizedTeam(season.id, user.id, isStaffOrAdmin(src, config.staffRoleId), teamArg, getSourceRoleIds(src), 'LINEUP');
+    if (!team) {
+        await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
+        return;
+    }
+    const res = await autoConfigurePlayingXi(team.id);
+    const isPrivate = Boolean(team.officeChannelId && src.channelId !== team.officeChannelId);
+    await replySource(src, { content: res.message, ephemeral: isPrivate });
+}
+export async function cmdLineupSet(src, playersCsv, teamArg) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    const user = getSourceUser(src);
+    const { config, season } = await getOrCreateActiveSeason(guildId);
+    const { team, error } = await resolveAuthorizedTeam(season.id, user.id, isStaffOrAdmin(src, config.staffRoleId), teamArg, getSourceRoleIds(src), 'LINEUP');
+    if (!team) {
+        await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
+        return;
+    }
+    const list = playersCsv.split(',').map((s) => s.trim()).filter(Boolean);
+    const res = await setPlayingXiFromNames(team.id, list);
+    const isPrivate = Boolean(team.officeChannelId && src.channelId !== team.officeChannelId);
+    await replySource(src, { content: res.message, ephemeral: isPrivate });
+}
+export async function cmdLineupLeadership(src, role, playerQuery) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    const user = getSourceUser(src);
+    const { config, season } = await getOrCreateActiveSeason(guildId);
+    const { team, error } = await resolveAuthorizedTeam(season.id, user.id, isStaffOrAdmin(src, config.staffRoleId), undefined, getSourceRoleIds(src), 'LINEUP');
+    if (!team) {
+        await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
+        return;
+    }
+    const res = await assignTeamLeadershipRole(team.id, role, playerQuery);
+    const isPrivate = Boolean(team.officeChannelId && src.channelId !== team.officeChannelId);
+    await replySource(src, { content: res.message, ephemeral: isPrivate });
+}
+const BATTING_TEMPO_OPTIONS = [
+    { label: 'Ultra Aggressive', value: 'ULTRA_AGGRESSIVE', emoji: '💥', desc: 'Max boundaries & blitz tempo' },
+    { label: 'Aggressive', value: 'AGGRESSIVE', emoji: '🔥', desc: 'High intent positive strokeplay' },
+    { label: 'Balanced', value: 'BALANCED', emoji: '⚖️', desc: 'Rotate strike & punish loose balls' },
+    { label: 'Anchor', value: 'ANCHOR', emoji: '🛡️', desc: 'Protect wicket & consolidate' },
+];
+const BATTER_TEMPO_OPTIONS = [
+    { label: 'Follow Phase Tempo (Auto)', value: 'FOLLOW_PHASE', emoji: '📋', desc: 'Use Powerplay / Middle / Death team tempo automatically' },
+    { label: 'Play Slow / See Off New Ball', value: 'PLAY_SLOW', emoji: '🐢', desc: 'Very cautious start (-15% run rate, -22% wicket risk)' },
+    { label: 'Anchor Innings', value: 'ANCHOR', emoji: '⚓', desc: 'Protect wicket & build partnerships (-10% scoring, -18% risk)' },
+    { label: 'Balanced', value: 'BALANCED', emoji: '⚖️', desc: 'Steady natural risk-reward regardless of team phase' },
+    { label: 'Aggressive Strokeplay', value: 'AGGRESSIVE', emoji: '🔥', desc: 'Positive boundary hunting (+9% scoring, +12% risk)' },
+    { label: 'Finisher All-Out Blitz', value: 'FINISHER_ALL_OUT', emoji: '💥', desc: 'Max boundaries every delivery (+15% scoring, +16% risk)' },
+];
+const BATTER_INTENT_OPTIONS = [
+    { label: 'Natural Game', value: 'NATURAL', emoji: '✨', desc: 'Let base player ratings decide shot selection' },
+    { label: 'Rotate Strike (Low Risk)', value: 'ROTATE_STRIKE', emoji: '🔄', desc: 'Work gaps & singles, cut risky big shots' },
+    { label: 'Target Fast Bowlers', value: 'TARGET_PACE', emoji: '⚡', desc: 'Take on pace & bounce aggressively' },
+    { label: 'Attack Spinners', value: 'TARGET_SPIN', emoji: '🌀', desc: 'Use feet & sweep against spin bowlers' },
+    { label: 'Hold Till Death (16-20)', value: 'FINISH_DEATH', emoji: '💀', desc: 'Conservative overs 1–15, explode overs 16–20' },
+];
+const BOWL_PLAN_OPTIONS = [
+    { label: 'Wicket Hunt', value: 'WICKET_HUNT', emoji: '💥', desc: 'Attacking lines chasing breakthroughs' },
+    { label: 'Balanced', value: 'BALANCED', emoji: '⚖️', desc: 'Standard wicket & economy mix' },
+    { label: 'Contain', value: 'CONTAIN', emoji: '🛡️', desc: 'Defensive fields to choke boundary runs' },
+    { label: 'Spin Choke', value: 'SPIN_CHOKE', emoji: '🌀', desc: 'Strangle middle overs with dot-ball pressure' },
+    { label: 'Yorker Death', value: 'YORKER_DEATH', emoji: '🎯', desc: 'Yorkers, slower balls & boundary protection' },
+];
+function buildBattingTempoRow(teamId, fieldKey, phaseLabel, current) {
+    return new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
+        .setCustomId(`tac:${fieldKey}:${teamId}`)
+        .setPlaceholder(`${phaseLabel} Batting: ${current}`)
+        .addOptions(BATTING_TEMPO_OPTIONS.map((opt) => ({
+        label: `${opt.emoji} ${phaseLabel}: ${opt.label}`,
+        value: opt.value,
+        description: opt.desc,
+        default: current === opt.value,
+    }))));
+}
+function formatTeamFormBadges(formJson) {
+    try {
+        const arr = formJson ? JSON.parse(formJson) : [];
+        if (!Array.isArray(arr) || arr.length === 0)
+            return '🆕 Season Opener *(No recent matches)*';
+        return arr
+            .slice(-5)
+            .map((r) => (r === 'W' ? '🟢W' : r === 'L' ? '🔴L' : '🟡T'))
+            .join(' ');
+    }
+    catch {
+        return '🆕 Season Opener';
+    }
+}
+function formatFieldOptionShort(opt) {
+    if (opt === 'FOLLOW_PHASE')
+        return 'Follow Phase';
+    return FIELD_PRESET_MAP[opt]?.shortTag || opt;
+}
+function formatLineOptionShort(opt) {
+    if (opt === 'FOLLOW_PHASE')
+        return 'Follow Phase';
+    return BOWLING_LINE_MAP[opt]?.shortTag || opt;
+}
+function formatBowlPlanShort(opt) {
+    if (!opt || opt === 'FOLLOW_PHASE')
+        return 'Follow Phase';
+    return BOWL_PLAN_OPTIONS.find((x) => x.value === opt)?.label || opt;
+}
+function formatBatterTempoShort(opt) {
+    if (!opt || opt === 'FOLLOW_PHASE')
+        return 'Follow Phase';
+    return BATTER_TEMPO_OPTIONS.find((x) => x.value === opt)?.label || opt;
+}
+function formatBatterIntentShort(opt) {
+    if (!opt || opt === 'NATURAL')
+        return 'Natural';
+    return BATTER_INTENT_OPTIONS.find((x) => x.value === opt)?.label || opt;
+}
+function buildFieldSelectRow(customId, placeholder, current, includePreview = false) {
+    const options = [
+        ...(includePreview
+            ? [{ label: '🗺️ Preview Active 2D Field Map', value: '__PREVIEW__', description: 'Render current effective 2D field layout image', default: false }]
+            : []),
+        {
+            label: '📋 Follow Phase Plan (Auto)',
+            value: 'FOLLOW_PHASE',
+            description: 'Inherit Powerplay / Middle / Death phase field automatically',
+            default: current === 'FOLLOW_PHASE',
+        },
+        ...FIELD_PRESET_ORDER.map((k) => {
+            const def = FIELD_PRESET_MAP[k];
+            return {
+                label: `${def.emoji} ${def.label}`.slice(0, 95),
+                value: def.key,
+                description: def.summary.slice(0, 95),
+                default: current === def.key,
+            };
+        }),
+    ];
+    return new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(customId).setPlaceholder(placeholder.slice(0, 140)).addOptions(options.slice(0, 25)));
+}
+function buildLineSelectRow(customId, placeholder, current) {
+    return new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
+        .setCustomId(customId)
+        .setPlaceholder(placeholder.slice(0, 140))
+        .addOptions([
+        {
+            label: '📋 Follow Phase Plan (Auto)',
+            value: 'FOLLOW_PHASE',
+            description: 'Inherit Powerplay / Middle / Death phase bowling line automatically',
+            default: current === 'FOLLOW_PHASE',
+        },
+        ...BOWLING_LINE_ORDER.map((k) => {
+            const def = BOWLING_LINE_MAP[k];
+            return {
+                label: `${def.emoji} ${def.label}`.slice(0, 95),
+                value: def.key,
+                description: def.summary.slice(0, 95),
+                default: current === def.key,
+            };
+        }),
+    ]));
+}
+/**
+ * Generates a balanced 20-over pre-match bowling blueprint across top squad bowlers
+ * obeying 4-over caps, non-consecutive overs, and phase Pace/Spin specialization.
+ */
+export function computeBalancedOverBowlerPlan(candidates) {
+    const pool = candidates.slice(0, 6);
+    if (pool.length === 0)
+        return {};
+    const maxQuota = pool.length >= 5 ? 4 : Math.ceil(20 / pool.length);
+    const counts = new Map();
+    const out = {};
+    let prevId = null;
+    for (let ov = 1; ov <= 20; ov++) {
+        const phase = getOverPhaseKey(ov, 20);
+        const eligible = pool.filter((b) => (counts.get(b.id) ?? 0) < maxQuota && b.id !== prevId);
+        const fallbackEligible = eligible.length > 0 ? eligible : pool.filter((b) => (counts.get(b.id) ?? 0) < maxQuota);
+        if (fallbackEligible.length === 0)
+            break;
+        const maxSafeRemAfter = Math.ceil((20 - ov) / 2);
+        const urgent = pool.filter((b) => b.id !== prevId && maxQuota - (counts.get(b.id) ?? 0) > maxSafeRemAfter);
+        const consider = urgent.length > 0 ? urgent : fallbackEligible;
+        consider.sort((a, b) => {
+            const score = (x) => {
+                const rem = maxQuota - (counts.get(x.id) ?? 0);
+                const isSpin = x.bowlingCategory === 'SPIN';
+                let phaseBonus = 0;
+                if (phase === 'PP')
+                    phaseBonus = isSpin ? -10 : 18 + x.paceSwing * 0.25;
+                else if (phase === 'MID')
+                    phaseBonus = isSpin ? 22 + x.spinTurn * 0.25 : 2;
+                else
+                    phaseBonus = isSpin ? -14 : 20 + x.paceDeath * 0.3;
+                return x.bowlingOvr + phaseBonus + rem * 4;
+            };
+            return score(b) - score(a);
+        });
+        const chosen = consider[0];
+        out[String(ov)] = chosen.id;
+        counts.set(chosen.id, (counts.get(chosen.id) ?? 0) + 1);
+        prevId = chosen.id;
+    }
+    return out;
+}
+export async function buildTacticsMessagePayload(teamId, opts = {}) {
+    const tab = opts.tab || 'MAIN';
+    const activePhase = opts.phase || 'PP';
+    const team = await prisma.franchiseTeam.findUniqueOrThrow({
+        where: { id: teamId },
+        include: { roster: { include: { player: true } } },
+    });
+    const t = parseTeamTactics(team.tacticsJson);
+    const storedXiIds = parseJsonIdList(team.playingXiJson);
+    const autoPick = buildAutoPlayingXi(team.roster);
+    const xiIds = storedXiIds.length >= 11 ? storedXiIds.slice(0, 11) : autoPick.xi.map((p) => p.id);
+    const xiSet = new Set(xiIds);
+    const playerById = new Map(team.roster.map((r) => [r.playerId, r.player]));
+    const xiPlayers = xiIds.map((id) => playerById.get(id)).filter((p) => Boolean(p));
+    const impactSub = autoPick.impactSubs[0] || null;
+    const bowlerCandidates = [...team.roster]
+        .filter((r) => xiSet.has(r.playerId)
+        ? r.player.bowlingOvr >= 48 || r.player.primaryRole === 'BOWLER' || r.player.primaryRole === 'ALL_ROUNDER'
+        : r.player.bowlingOvr >= 60 || r.player.primaryRole === 'BOWLER')
+        .sort((a, b) => {
+        const aXi = xiSet.has(a.playerId) ? 0 : 1;
+        const bXi = xiSet.has(b.playerId) ? 0 : 1;
+        return aXi - bXi || b.player.bowlingOvr - a.player.bowlingOvr;
+    })
+        .slice(0, 15)
+        .map((r) => r.player);
+    const batterCandidates = [
+        ...xiPlayers,
+        ...team.roster
+            .filter((r) => !xiSet.has(r.playerId))
+            .sort((a, b) => b.player.battingOvr - a.player.battingOvr)
+            .map((r) => r.player),
+    ].slice(0, 25);
+    const navRow = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tacnav:MAIN:${team.id}`).setLabel('Overview').setEmoji('🏏').setStyle(tab === 'MAIN' ? ButtonStyle.Primary : ButtonStyle.Secondary), new ButtonBuilder().setCustomId(`tacnav:BATTERS:${team.id}`).setLabel('Batters').setEmoji('🧍').setStyle(tab === 'BATTERS' ? ButtonStyle.Primary : ButtonStyle.Secondary), new ButtonBuilder().setCustomId(`tacnav:BOWLERS:${team.id}`).setLabel('Bowlers').setEmoji('🎯').setStyle(tab === 'BOWLERS' ? ButtonStyle.Primary : ButtonStyle.Secondary), new ButtonBuilder().setCustomId(`tacnav:MATCHUPS:${team.id}`).setLabel('Matchups').setEmoji('⚔️').setStyle(tab === 'MATCHUPS' ? ButtonStyle.Primary : ButtonStyle.Secondary), new ButtonBuilder().setCustomId(`tacnav:OVERS:${team.id}`).setLabel('Overs 1-20').setEmoji('📅').setStyle(tab === 'OVERS' ? ButtonStyle.Primary : ButtonStyle.Secondary));
+    if (tab === 'PHASE') {
+        const phaseName = activePhase === 'PP' ? 'Powerplay (Overs 1–6)' : activePhase === 'MID' ? 'Middle (Overs 7–15)' : 'Death (Overs 16–20)';
+        const phaseFieldKey = activePhase === 'PP' ? 'powerplayField' : activePhase === 'MID' ? 'middleField' : 'deathField';
+        const phaseLineKey = activePhase === 'PP' ? 'powerplayLine' : activePhase === 'MID' ? 'middleLine' : 'deathLine';
+        const phaseBowlKey = activePhase === 'PP' ? 'powerplayBowl' : activePhase === 'MID' ? 'middleBowl' : 'deathBowl';
+        const curField = t[phaseFieldKey];
+        const curLine = t[phaseLineKey];
+        const curBowl = t[phaseBowlKey];
+        const embed = new EmbedBuilder()
+            .setColor(team.colorHex)
+            .setTitle(`🗺️ Phase Tactics — ${team.emoji} ${team.name} | Editing: ${phaseName}`)
+            .setDescription(`Configure automatic **2D Field Presets, Bowling Lines & Plans** per phase. If you're offline during a match, your team shifts tactics automatically every phase!\n` +
+            `*Default smart tactics already work automatically for casual play.*`)
+            .addFields({
+            name: '🔥 Powerplay (1–6)',
+            value: `Field: **${FIELD_PRESET_MAP[t.powerplayField].shortTag}**\nLine: **${BOWLING_LINE_MAP[t.powerplayLine].shortTag}**\nPlan: **${t.powerplayBowl}**`,
+            inline: true,
+        }, {
+            name: '🧠 Middle (7–15)',
+            value: `Field: **${FIELD_PRESET_MAP[t.middleField].shortTag}**\nLine: **${BOWLING_LINE_MAP[t.middleLine].shortTag}**\nPlan: **${t.middleBowl}**`,
+            inline: true,
+        }, {
+            name: '💀 Death (16–20)',
+            value: `Field: **${FIELD_PRESET_MAP[t.deathField].shortTag}**\nLine: **${BOWLING_LINE_MAP[t.deathLine].shortTag}**\nPlan: **${t.deathBowl}**`,
+            inline: true,
+        });
+        const rowPhaseBtns = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tacphase:PP:${team.id}`).setLabel('Powerplay (1-6)').setEmoji('🔥').setStyle(activePhase === 'PP' ? ButtonStyle.Primary : ButtonStyle.Secondary), new ButtonBuilder().setCustomId(`tacphase:MID:${team.id}`).setLabel('Middle (7-15)').setEmoji('🧠').setStyle(activePhase === 'MID' ? ButtonStyle.Primary : ButtonStyle.Secondary), new ButtonBuilder().setCustomId(`tacphase:DEATH:${team.id}`).setLabel('Death (16-20)').setEmoji('💀').setStyle(activePhase === 'DEATH' ? ButtonStyle.Primary : ButtonStyle.Secondary), new ButtonBuilder().setCustomId(`tacbtn:preview_phase:${team.id}:${activePhase}`).setLabel('2D Field Preview').setEmoji('🗺️').setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId(`tacbtn:reset_defaults:${team.id}`).setLabel('Smart Defaults').setEmoji('♻️').setStyle(ButtonStyle.Danger));
+        const rowField = new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
+            .setCustomId(`tac:${phaseFieldKey}:${team.id}:${activePhase}`)
+            .setPlaceholder(`${activePhase} Field: ${FIELD_PRESET_MAP[curField].label}`)
+            .addOptions(FIELD_PRESET_ORDER.map((k) => {
+            const def = FIELD_PRESET_MAP[k];
+            return {
+                label: `${def.emoji} ${activePhase} Field: ${def.label}`.slice(0, 95),
+                value: def.key,
+                description: def.summary.slice(0, 95),
+                default: curField === def.key,
+            };
+        })));
+        const rowLine = new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
+            .setCustomId(`tac:${phaseLineKey}:${team.id}:${activePhase}`)
+            .setPlaceholder(`${activePhase} Line: ${BOWLING_LINE_MAP[curLine].label}`)
+            .addOptions(BOWLING_LINE_ORDER.map((k) => {
+            const def = BOWLING_LINE_MAP[k];
+            return {
+                label: `${def.emoji} ${activePhase} Line: ${def.label}`.slice(0, 95),
+                value: def.key,
+                description: def.summary.slice(0, 95),
+                default: curLine === def.key,
+            };
+        })));
+        const rowBowl = new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
+            .setCustomId(`tac:${phaseBowlKey}:${team.id}:${activePhase}`)
+            .setPlaceholder(`${activePhase} Plan: ${curBowl}`)
+            .addOptions(BOWL_PLAN_OPTIONS.map((opt) => ({
+            label: `${opt.emoji} ${activePhase} Plan: ${opt.label}`,
+            value: opt.value,
+            description: opt.desc,
+            default: curBowl === opt.value,
+        }))));
+        return { embeds: [embed], components: [rowPhaseBtns, rowField, rowLine, rowBowl, navRow] };
+    }
+    if (tab === 'BATTERS') {
+        const selectedBatter = (opts.batterTarget ? batterCandidates.find((b) => b.id === opts.batterTarget) || playerById.get(opts.batterTarget) : null) ||
+            batterCandidates[0] ||
+            team.roster[0]?.player;
+        if (!selectedBatter) {
+            const emptyEmbed = new EmbedBuilder()
+                .setColor(team.colorHex)
+                .setTitle(`🧍 Individual Batter Instructions — ${team.emoji} ${team.code}`)
+                .setDescription('*No players drafted in squad yet.*');
+            return { embeds: [emptyEmbed], components: [navRow] };
+        }
+        const curPlan = t.batterPlans[selectedBatter.id] || {};
+        const curTempo = curPlan.tempo || 'FOLLOW_PHASE';
+        const curIntent = curPlan.intent || 'NATURAL';
+        const squadBatterLines = batterCandidates.slice(0, 14).map((p) => {
+            const bp = t.batterPlans[p.id];
+            const tag = xiSet.has(p.id) ? 'XI' : 'Bench';
+            const hasCustom = bp && ((bp.tempo && bp.tempo !== 'FOLLOW_PHASE') || (bp.intent && bp.intent !== 'NATURAL'));
+            if (hasCustom) {
+                return `🧍 **${p.name}** (${tag} • BAT ${p.battingOvr}): \`${formatBatterTempoShort(bp.tempo)}\` • \`${formatBatterIntentShort(bp.intent)}\``;
+            }
+            return `• ${p.name} (${tag} • BAT ${p.battingOvr}): *Follow Phase Auto*`;
+        });
+        const embed = new EmbedBuilder()
+            .setColor(team.colorHex)
+            .setTitle(`🧍 Individual Batter Instructions — ${team.emoji} ${team.code}`)
+            .setDescription(`**Currently Editing:** **${selectedBatter.name}** (\`${formatPlayerRoleTag(selectedBatter)}\` • BAT **${selectedBatter.battingOvr}** | Pace ${selectedBatter.batVsPace} | Spin ${selectedBatter.batVsSpin} | PWR ${selectedBatter.batPower})\n` +
+            `• **Tempo:** \`${formatBatterTempoShort(curTempo)}\`\n` +
+            `• **Shot / Matchup Intent:** \`${formatBatterIntentShort(curIntent)}\`\n` +
+            `*Override phase batting tempo per individual player (e.g. tell your opener to Play Slow / Anchor while telling finishers to All-Out Blitz or Target Spin!).*\n\n` +
+            `**Squad Batter Plan Board:**\n` +
+            squadBatterLines.join('\n'));
+        const rowPickBatter = new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
+            .setCustomId(`tacsel:batter:${team.id}`)
+            .setPlaceholder(`Select Batter (${selectedBatter.name})`)
+            .addOptions(batterCandidates.map((p, idx) => {
+            const bp = t.batterPlans[p.id];
+            const tag = xiSet.has(p.id) ? `XI #${idx + 1}` : 'Bench';
+            const hasCustom = bp && ((bp.tempo && bp.tempo !== 'FOLLOW_PHASE') || (bp.intent && bp.intent !== 'NATURAL'));
+            const desc = hasCustom
+                ? `Custom: ${formatBatterTempoShort(bp.tempo)} / ${formatBatterIntentShort(bp.intent)}`
+                : `Auto (Follows Phase Tempo) • Pace ${p.batVsPace} / Spin ${p.batVsSpin}`;
+            return {
+                label: `${p.name} (${tag} • BAT ${p.battingOvr})`.slice(0, 95),
+                value: p.id,
+                description: desc.slice(0, 95),
+                default: p.id === selectedBatter.id,
+            };
+        })));
+        const rowBatterTempo = new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
+            .setCustomId(`tacbat:tempo:${team.id}:${selectedBatter.id}`)
+            .setPlaceholder(`Tempo for ${selectedBatter.name}: ${formatBatterTempoShort(curTempo)}`.slice(0, 140))
+            .addOptions(BATTER_TEMPO_OPTIONS.map((opt) => ({
+            label: `${opt.emoji} ${opt.label}`.slice(0, 95),
+            value: opt.value,
+            description: opt.desc.slice(0, 95),
+            default: curTempo === opt.value,
+        }))));
+        const rowBatterIntent = new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
+            .setCustomId(`tacbat:intent:${team.id}:${selectedBatter.id}`)
+            .setPlaceholder(`Intent for ${selectedBatter.name}: ${formatBatterIntentShort(curIntent)}`.slice(0, 140))
+            .addOptions(BATTER_INTENT_OPTIONS.map((opt) => ({
+            label: `${opt.emoji} ${opt.label}`.slice(0, 95),
+            value: opt.value,
+            description: opt.desc.slice(0, 95),
+            default: curIntent === opt.value,
+        }))));
+        const rowBatterBtns = new ActionRowBuilder().addComponents(new ButtonBuilder()
+            .setCustomId(`tacbtn:clear_batter:${team.id}:${selectedBatter.id}`)
+            .setLabel('Reset This Batter')
+            .setEmoji('🧹')
+            .setStyle(ButtonStyle.Secondary), new ButtonBuilder()
+            .setCustomId(`tacbtn:clear_all_batters:${team.id}`)
+            .setLabel('Clear All Batter Plans')
+            .setEmoji('♻️')
+            .setStyle(ButtonStyle.Danger));
+        return { embeds: [embed], components: [rowPickBatter, rowBatterTempo, rowBatterIntent, rowBatterBtns, navRow] };
+    }
+    if (tab === 'BOWLERS') {
+        const validTarget = opts.bowlerTarget &&
+            (opts.bowlerTarget === 'PACE' ||
+                opts.bowlerTarget === 'SPIN' ||
+                bowlerCandidates.some((b) => b.id === opts.bowlerTarget))
+            ? opts.bowlerTarget
+            : 'PACE';
+        const targetBowler = validTarget !== 'PACE' && validTarget !== 'SPIN' ? bowlerCandidates.find((b) => b.id === validTarget) || null : null;
+        const currentTargetField = validTarget === 'PACE'
+            ? t.paceField
+            : validTarget === 'SPIN'
+                ? t.spinField
+                : t.bowlerPlans[validTarget]?.fieldSetting || 'FOLLOW_PHASE';
+        const currentTargetLine = validTarget === 'PACE'
+            ? t.paceLine
+            : validTarget === 'SPIN'
+                ? t.spinLine
+                : t.bowlerPlans[validTarget]?.bowlingLine || 'FOLLOW_PHASE';
+        const currentTargetPlan = targetBowler ? t.bowlerPlans[validTarget]?.bowlPlan || 'FOLLOW_PHASE' : 'FOLLOW_PHASE';
+        const targetTitle = validTarget === 'PACE'
+            ? '⚡ Pace Bowlers Default (Overs 1–15)'
+            : validTarget === 'SPIN'
+                ? '🌀 Spin Bowlers Default (Overs 1–15)'
+                : `🎯 ${targetBowler?.name || 'Bowler'} (${targetBowler?.bowlingCategory || 'BOWL'})`;
+        const customListLines = bowlerCandidates.slice(0, 12).map((b) => {
+            const bp = t.bowlerPlans[b.id];
+            const tag = xiSet.has(b.id) ? 'XI' : 'Bench';
+            const styleIcon = b.bowlingCategory === 'SPIN' ? '🌀' : '⚡';
+            const hasCustom = bp &&
+                ((bp.fieldSetting && bp.fieldSetting !== 'FOLLOW_PHASE') ||
+                    (bp.bowlingLine && bp.bowlingLine !== 'FOLLOW_PHASE') ||
+                    (bp.bowlPlan && bp.bowlPlan !== 'FOLLOW_PHASE'));
+            if (hasCustom) {
+                return `${styleIcon} **${b.name}** (${tag} • ${b.bowlingOvr}): \`${formatFieldOptionShort(bp.fieldSetting || 'FOLLOW_PHASE')}\` • \`${formatLineOptionShort(bp.bowlingLine || 'FOLLOW_PHASE')}\` • \`${formatBowlPlanShort(bp.bowlPlan)}\``;
+            }
+            const eff = resolvePlannedOverTactics({ tactics: t, overNumber: b.bowlingCategory === 'SPIN' ? 10 : 3, maxOversPerSide: 20, bowler: b });
+            return `${styleIcon} ${b.name} (${tag} • ${b.bowlingOvr}): *Auto* → \`${FIELD_PRESET_MAP[eff.fieldSetting].shortTag}\` / \`${BOWLING_LINE_MAP[eff.bowlingLine].shortTag}\``;
+        });
+        const embed = new EmbedBuilder()
+            .setColor(team.colorHex)
+            .setTitle(`🎯 Bowler Type & Per-Bowler Instructions — ${team.emoji} ${team.code}`)
+            .setDescription(`**Currently Editing:** **${targetTitle}**\n` +
+            `Field: \`${formatFieldOptionShort(currentTargetField)}\` • Line: \`${formatLineOptionShort(currentTargetLine)}\`` +
+            (targetBowler ? ` • Plan: \`${formatBowlPlanShort(currentTargetPlan)}\`` : '') +
+            `\n*Priority: vs-Batsman Matchup > Per-Bowler Override > Pace/Spin Type (Ov 1–15) > Phase Plan*\n` +
+            `*Tip: Choosing a Field preset automatically previews your 2D Field Map below!*\n\n` +
+            `**Type Defaults:**\n` +
+            `• ⚡ Pace Default: \`${formatFieldOptionShort(t.paceField)}\` / \`${formatLineOptionShort(t.paceLine)}\`\n` +
+            `• 🌀 Spin Default: \`${formatFieldOptionShort(t.spinField)}\` / \`${formatLineOptionShort(t.spinLine)}\`\n\n` +
+            `**Squad Bowler Plans:**\n` +
+            (customListLines.length > 0 ? customListLines.join('\n') : '*No squad bowlers drafted yet.*'));
+        const targetOptions = [
+            {
+                label: '⚡ PACE DEFAULT (All Fast Bowlers • Overs 1–15)',
+                value: 'PACE',
+                description: `Current: ${formatFieldOptionShort(t.paceField)} / ${formatLineOptionShort(t.paceLine)}`.slice(0, 95),
+                default: validTarget === 'PACE',
+            },
+            {
+                label: '🌀 SPIN DEFAULT (All Spinners • Overs 1–15)',
+                value: 'SPIN',
+                description: `Current: ${formatFieldOptionShort(t.spinField)} / ${formatLineOptionShort(t.spinLine)}`.slice(0, 95),
+                default: validTarget === 'SPIN',
+            },
+            ...bowlerCandidates.map((b) => {
+                const bp = t.bowlerPlans[b.id];
+                const status = bp
+                    ? `Custom: ${formatFieldOptionShort(bp.fieldSetting || 'FOLLOW_PHASE')} / ${formatBowlPlanShort(bp.bowlPlan)}`
+                    : 'Auto (Follows Type/Phase)';
+                return {
+                    label: `${b.bowlingCategory === 'SPIN' ? '🌀' : '⚡'} ${b.name} (${xiSet.has(b.id) ? 'XI' : 'Bench'} • BWL ${b.bowlingOvr})`.slice(0, 95),
+                    value: b.id,
+                    description: status.slice(0, 95),
+                    default: validTarget === b.id,
+                };
+            }),
+        ];
+        const rowPickTarget = new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
+            .setCustomId(`tacsel:bowler:${team.id}`)
+            .setPlaceholder('Select Pace, Spin, or Individual Bowler')
+            .addOptions(targetOptions.slice(0, 25)));
+        const rowTargetField = buildFieldSelectRow(`tacbowler:field:${team.id}:${validTarget}`, `Field for Target: ${formatFieldOptionShort(currentTargetField)}`, currentTargetField, Boolean(targetBowler));
+        const rowTargetLine = buildLineSelectRow(`tacbowler:line:${team.id}:${validTarget}`, `Line for Target: ${formatLineOptionShort(currentTargetLine)}`, currentTargetLine);
+        if (targetBowler) {
+            const rowTargetPlan = new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
+                .setCustomId(`tacbowler:plan:${team.id}:${validTarget}`)
+                .setPlaceholder(`Attack/Contain Plan for ${targetBowler.name}: ${formatBowlPlanShort(currentTargetPlan)}`.slice(0, 140))
+                .addOptions([
+                {
+                    label: '📋 Follow Phase Plan (Auto)',
+                    value: 'FOLLOW_PHASE',
+                    description: 'Use Powerplay / Middle / Death bowling plan automatically',
+                    default: currentTargetPlan === 'FOLLOW_PHASE',
+                },
+                ...BOWL_PLAN_OPTIONS.map((opt) => ({
+                    label: `${opt.emoji} ${opt.label}`.slice(0, 95),
+                    value: opt.value,
+                    description: opt.desc.slice(0, 95),
+                    default: currentTargetPlan === opt.value,
+                })),
+                {
+                    label: `🧹 Reset All Overrides for ${targetBowler.name}`.slice(0, 95),
+                    value: '__RESET__',
+                    description: 'Clear custom Field, Line, and Attack Plan back to Auto',
+                    default: false,
+                },
+            ]));
+            return { embeds: [embed], components: [rowPickTarget, rowTargetField, rowTargetLine, rowTargetPlan, navRow] };
+        }
+        const rowTargetBtns = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tacbtn:preview_bowler:${team.id}:${validTarget}`).setLabel('Preview Target 2D Map').setEmoji('🗺️').setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId(`tacbtn:clear_bowler:${team.id}:${validTarget}`).setLabel('Reset Target to Auto').setEmoji('🧹').setStyle(ButtonStyle.Secondary));
+        return { embeds: [embed], components: [rowPickTarget, rowTargetField, rowTargetLine, rowTargetBtns, navRow] };
+    }
+    if (tab === 'MATCHUPS') {
+        const ownIds = new Set(team.roster.map((r) => r.playerId));
+        const configuredIds = Object.keys(t.matchupPlans);
+        const nextFixture = await prisma.matchFixture.findFirst({
+            where: {
+                seasonId: team.seasonId,
+                status: 'SCHEDULED',
+                OR: [{ homeTeamId: team.id }, { awayTeamId: team.id }],
+            },
+            orderBy: { matchNumber: 'asc' },
+        });
+        const nextOppTeamId = nextFixture
+            ? nextFixture.homeTeamId === team.id
+                ? nextFixture.awayTeamId
+                : nextFixture.homeTeamId
+            : null;
+        const oppRoster = nextOppTeamId
+            ? await prisma.teamRosterPlayer.findMany({
+                where: { teamId: nextOppTeamId },
+                include: { player: true },
+            })
+            : [];
+        const oppBatters = oppRoster
+            .map((r) => r.player)
+            .filter((p) => !ownIds.has(p.id))
+            .sort((a, b) => b.battingOvr - a.battingOvr);
+        const configuredPlayers = configuredIds.length > 0
+            ? await prisma.cricketPlayer.findMany({
+                where: { id: { in: configuredIds } },
+            })
+            : [];
+        const starPlayers = await prisma.cricketPlayer.findMany({
+            where: { battingOvr: { gte: 78 }, id: { notIn: Array.from(ownIds) } },
+            orderBy: { battingOvr: 'desc' },
+            take: 25,
+        });
+        const candidateMap = new Map();
+        if (opts.matchupTarget && opts.matchupTarget !== '__SEARCH__') {
+            const explicitPlayer = await prisma.cricketPlayer.findUnique({ where: { id: opts.matchupTarget } });
+            if (explicitPlayer && !ownIds.has(explicitPlayer.id)) {
+                candidateMap.set(explicitPlayer.id, explicitPlayer);
+            }
+        }
+        for (const p of configuredPlayers) {
+            if (!ownIds.has(p.id) && !candidateMap.has(p.id))
+                candidateMap.set(p.id, p);
+        }
+        for (const p of oppBatters) {
+            if (!candidateMap.has(p.id))
+                candidateMap.set(p.id, p);
+        }
+        for (const p of starPlayers) {
+            if (!candidateMap.has(p.id))
+                candidateMap.set(p.id, p);
+        }
+        const matchupCandidates = Array.from(candidateMap.values()).slice(0, 24);
+        const activeTarget = (opts.matchupTarget ? candidateMap.get(opts.matchupTarget) : null) ||
+            matchupCandidates[0] ||
+            null;
+        if (!activeTarget) {
+            const emptyEmbed = new EmbedBuilder()
+                .setColor(team.colorHex)
+                .setTitle(`⚔️ Opposition Batsman Matchups — ${team.emoji} ${team.code}`)
+                .setDescription('*No opposition players found in database yet.*');
+            return { embeds: [emptyEmbed], components: [navRow] };
+        }
+        const curRule = t.matchupPlans[activeTarget.id];
+        const curField = curRule?.fieldSetting || 'FOLLOW_PHASE';
+        const curLine = curRule?.bowlingLine || 'FOLLOW_PHASE';
+        const curBowlerId = curRule?.preferredBowlerId;
+        const curBowlerObj = curBowlerId ? playerById.get(curBowlerId) : null;
+        const activeMatchupLines = Object.entries(t.matchupPlans).map(([targetId, rule]) => {
+            const label = rule.playerName || candidateMap.get(targetId)?.name || targetId;
+            const bwlName = rule.preferredBowlerId ? playerById.get(rule.preferredBowlerId)?.name || 'Bowler' : 'Auto';
+            return `⚔️ **vs ${label}:** Field \`${formatFieldOptionShort(rule.fieldSetting || 'FOLLOW_PHASE')}\` • Line \`${formatLineOptionShort(rule.bowlingLine || 'FOLLOW_PHASE')}\` • Bowler **${bwlName}**`;
+        });
+        const embed = new EmbedBuilder()
+            .setColor(team.colorHex)
+            .setTitle(`⚔️ Opposition Batsman Matchups — ${team.emoji} ${team.code}`)
+            .setDescription(`**Target Batsman:** **${activeTarget.name}** (BAT **${activeTarget.battingOvr}** | Pace ${activeTarget.batVsPace} | Spin ${activeTarget.batVsSpin} | PWR ${activeTarget.batPower})\n` +
+            `• **Trap Field vs ${activeTarget.name}:** \`${formatFieldOptionShort(curField)}\`\n` +
+            `• **Trap Line vs ${activeTarget.name}:** \`${formatLineOptionShort(curLine)}\`\n` +
+            `• **Bowl This Bowler To Him:** ${curBowlerObj ? `🎯 **${curBowlerObj.name}**` : '*Auto-Captain*'}\n` +
+            `*When this batsman comes on strike, your field & line switch automatically! At the start of an over while he is batting, Auto-Captain brings on your assigned matchup bowler (respecting 4-over caps & no consecutive overs).*\n\n` +
+            `**Active Matchup Traps (${activeMatchupLines.length}):**\n` +
+            (activeMatchupLines.length > 0
+                ? activeMatchupLines.slice(0, 12).join('\n')
+                : '*No custom matchup traps configured yet — select any batsman below or search by name!*'));
+        const oppIdSet = new Set(oppBatters.map((b) => b.id));
+        const rowPickOppBatter = new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
+            .setCustomId(`tacsel:matchup:${team.id}`)
+            .setPlaceholder(`Target Batsman: ${activeTarget.name}`.slice(0, 140))
+            .addOptions([
+            {
+                label: '🔍 Search Any Opposition Batsman by Name...',
+                value: '__SEARCH__',
+                description: 'Open popup to type any IPL player name',
+                default: false,
+            },
+            ...matchupCandidates.map((p) => {
+                const rule = t.matchupPlans[p.id];
+                const tag = rule
+                    ? '✅ Trap Active'
+                    : oppIdSet.has(p.id)
+                        ? 'Next Opponent'
+                        : 'Star Batter';
+                return {
+                    label: `${p.name} (BAT ${p.battingOvr} • ${tag})`.slice(0, 95),
+                    value: p.id,
+                    description: `Pace ${p.batVsPace} • Spin ${p.batVsSpin} • Power ${p.batPower}`.slice(0, 95),
+                    default: p.id === activeTarget.id,
+                };
+            }),
+        ]));
+        const rowMatchupField = buildFieldSelectRow(`tacmu:field:${team.id}:${activeTarget.id}`, `Field vs ${activeTarget.name}: ${formatFieldOptionShort(curField)}`, curField, true);
+        const rowMatchupLine = buildLineSelectRow(`tacmu:line:${team.id}:${activeTarget.id}`, `Line vs ${activeTarget.name}: ${formatLineOptionShort(curLine)}`, curLine);
+        const rowMatchupBowler = new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
+            .setCustomId(`tacmu:bowler:${team.id}:${activeTarget.id}`)
+            .setPlaceholder(`Bowl To ${activeTarget.name}: ${curBowlerObj ? curBowlerObj.name : 'Auto-Captain'}`.slice(0, 140))
+            .addOptions([
+            {
+                label: '🤖 Auto-Captain (Any Suitable Bowler)',
+                value: 'AUTO',
+                description: 'Do not force a specific bowler against this batsman',
+                default: !curBowlerId,
+            },
+            {
+                label: `🧹 Clear All Rules vs ${activeTarget.name}`.slice(0, 95),
+                value: '__CLEAR__',
+                description: 'Delete custom field, line & bowler matchup for this batsman',
+                default: false,
+            },
+            ...bowlerCandidates.slice(0, 23).map((b) => ({
+                label: `🎯 ${b.bowlingCategory === 'SPIN' ? '🌀' : '⚡'} ${b.name} (${xiSet.has(b.id) ? 'XI' : 'Bench'} • BWL ${b.bowlingOvr})`.slice(0, 95),
+                value: b.id,
+                description: `Swing ${b.paceSwing} • Death ${b.paceDeath} • Spin ${b.spinTurn}`.slice(0, 95),
+                default: curBowlerId === b.id,
+            })),
+        ]));
+        return { embeds: [embed], components: [rowPickOppBatter, rowMatchupField, rowMatchupLine, rowMatchupBowler, navRow] };
+    }
+    if (tab === 'OVERS') {
+        const activeOverBowler = opts.overBowlerId === 'AUTO' || (opts.overBowlerId && bowlerCandidates.some((b) => b.id === opts.overBowlerId))
+            ? opts.overBowlerId
+            : bowlerCandidates[0]?.id || 'AUTO';
+        const overCounts = new Map();
+        const consecutiveWarnings = [];
+        for (let ov = 1; ov <= 20; ov++) {
+            const pid = t.overBowlerPlan[String(ov)];
+            if (!pid)
+                continue;
+            overCounts.set(pid, (overCounts.get(pid) ?? 0) + 1);
+            if (ov > 1 && t.overBowlerPlan[String(ov - 1)] === pid) {
+                const nm = playerById.get(pid)?.name || 'Bowler';
+                consecutiveWarnings.push(`Ov ${ov - 1}-${ov} (${nm})`);
+            }
+        }
+        const overQuotaWarnings = Array.from(overCounts.entries())
+            .filter(([, cnt]) => cnt > 4)
+            .map(([pid, cnt]) => `${playerById.get(pid)?.name || 'Bowler'} (${cnt}/4 ov)`);
+        const formatPhaseBlock = (start, end) => {
+            const items = [];
+            for (let ov = start; ov <= end; ov++) {
+                const pid = t.overBowlerPlan[String(ov)];
+                const b = pid ? playerById.get(pid) : null;
+                items.push(`\`Ov${String(ov).padStart(2, '0')}\`: ${b ? `**${b.name.split(' ').slice(-1)[0]}**` : '*Auto*'}`);
+            }
+            return items.join(' • ');
+        };
+        const quotaSummary = bowlerCandidates
+            .slice(0, 7)
+            .map((b) => `• ${b.bowlingCategory === 'SPIN' ? '🌀' : '⚡'} **${b.name}**: **${overCounts.get(b.id) ?? 0}/4** ov`)
+            .join('\n');
+        const warningsText = [
+            overQuotaWarnings.length > 0 ? `⚠️ **Quota Exceeded (>4 ov):** ${overQuotaWarnings.join(', ')}` : null,
+            consecutiveWarnings.length > 0 ? `⚠️ **Back-to-Back Overs:** ${consecutiveWarnings.join(', ')}` : null,
+        ]
+            .filter(Boolean)
+            .join('\n');
+        const selectedBowlerObj = activeOverBowler === 'AUTO' ? null : playerById.get(activeOverBowler) || null;
+        const embed = new EmbedBuilder()
+            .setColor(team.colorHex)
+            .setTitle(`📅 Over 1–20 Bowler Planner — ${team.emoji} ${team.code}`)
+            .setDescription(`**Currently Assigning:** ${selectedBowlerObj ? `🎯 **${selectedBowlerObj.name}** *(pick up to 4 overs below)*` : '🤖 **Auto-Captain (Unassign Selected Overs)**'}\n` +
+            `*Any unassigned overs (or unavailable bowlers due to quota/back-to-back) are filled smartly by Auto-Captain.*\n\n` +
+            `🔥 **Powerplay (1–6):**\n${formatPhaseBlock(1, 6)}\n\n` +
+            `🧠 **Middle (7–15):**\n${formatPhaseBlock(7, 15)}\n\n` +
+            `💀 **Death (16–20):**\n${formatPhaseBlock(16, 20)}` +
+            (warningsText ? `\n\n${warningsText}` : ''))
+            .addFields({
+            name: '📊 Bowler Over Allocation',
+            value: quotaSummary || 'No bowlers in squad yet.',
+        });
+        const bowlerPickerOptions = [
+            {
+                label: '🤖 Auto-Captain (Clear / Unassign Overs)',
+                value: 'AUTO',
+                description: 'Return chosen overs back to dynamic AI rotation',
+                default: activeOverBowler === 'AUTO',
+            },
+            ...bowlerCandidates.map((b) => ({
+                label: `${b.bowlingCategory === 'SPIN' ? '🌀' : '⚡'} ${b.name} (BWL ${b.bowlingOvr}) — ${overCounts.get(b.id) ?? 0}/4 ov`.slice(0, 95),
+                value: b.id,
+                description: `${xiSet.has(b.id) ? 'Active XI' : 'Bench'} • ${b.bowlingCategory}`.slice(0, 95),
+                default: activeOverBowler === b.id,
+            })),
+        ];
+        const rowPickBowler = new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
+            .setCustomId(`tacsel:overbowler:${team.id}`)
+            .setPlaceholder(selectedBowlerObj ? `Assigning: ${selectedBowlerObj.name}` : 'Assigning: Auto-Captain Clear')
+            .addOptions(bowlerPickerOptions.slice(0, 25)));
+        const overOptions = Array.from({ length: 20 }, (_, i) => {
+            const ov = i + 1;
+            const phase = getOverPhaseKey(ov, 20);
+            const pid = t.overBowlerPlan[String(ov)];
+            const curName = pid ? playerById.get(pid)?.name || 'Assigned' : 'Auto-Captain';
+            return {
+                label: `Over ${ov} (${phase}) — ${curName}`.slice(0, 95),
+                value: String(ov),
+                description: pid ? `Currently assigned to ${curName}` : 'Unassigned (Auto-Captain selects dynamically)',
+            };
+        });
+        const rowAssignOvers = new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
+            .setCustomId(`tacovers:assign:${team.id}:${activeOverBowler}`)
+            .setPlaceholder(selectedBowlerObj
+            ? `Pick 1–4 Overs to give to ${selectedBowlerObj.name}`
+            : 'Pick Overs to reset back to Auto-Captain')
+            .setMinValues(1)
+            .setMaxValues(activeOverBowler === 'AUTO' ? 20 : 4)
+            .addOptions(overOptions));
+        const rowOverBtns = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tacbtn:autofill_overs:${team.id}`).setLabel('Auto-Fill Smart 20 Overs').setEmoji('⚡').setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId(`tacbtn:clear_overs:${team.id}`).setLabel('Clear All Over Plans').setEmoji('🧹').setStyle(ButtonStyle.Secondary));
+        return { embeds: [embed], components: [rowPickBowler, rowAssignOvers, rowOverBtns, navRow] };
+    }
+    if (tab === 'CONDITION') {
+        const liveCondSnapshot = getActiveLiveConditionSnapshotForTeam(team.id);
+        const formDisplay = formatTeamFormBadges(team.formJson);
+        const xiLines = xiPlayers.map((p, idx) => {
+            const isBowler = p.bowlingOvr >= 50 || p.primaryRole === 'BOWLER' || p.primaryRole === 'ALL_ROUNDER';
+            const liveCond = liveCondSnapshot?.conditionsByPlayerId.get(p.id);
+            const effOvr = p.overallRating + (liveCond?.ovrDelta ?? 0);
+            const condBadge = liveCond
+                ? `${liveCond.emoji} **${liveCond.label}** (${liveCond.ovrDelta >= 0 ? `+${liveCond.ovrDelta}` : liveCond.ovrDelta}) → Eff **${effOvr}**`
+                : `Temp **${p.temperament}** • Range \`${Math.max(40, p.overallRating - 6)}–${Math.min(99, p.overallRating + 5)}\``;
+            let planHint = '';
+            if (isBowler) {
+                const eff = resolvePlannedOverTactics({ tactics: t, overNumber: p.bowlingCategory === 'SPIN' ? 10 : 3, maxOversPerSide: 20, bowler: p });
+                const ovs = Object.entries(t.overBowlerPlan)
+                    .filter(([, pid]) => pid === p.id)
+                    .map(([k]) => `Ov${k}`)
+                    .join(',');
+                planHint = ` | ${p.bowlingCategory === 'SPIN' ? '🌀' : '⚡'} \`${FIELD_PRESET_MAP[eff.fieldSetting].shortTag}\`${ovs ? ` (${ovs})` : ''}`;
+            }
+            return `**${idx + 1}. ${p.name}** (${formatPlayerRoleTag(p)} • OVR ${p.overallRating})\n┗ ${condBadge}${planHint}`;
+        });
+        const avgXiOvr = xiPlayers.length > 0 ? (xiPlayers.reduce((s, p) => s + p.overallRating, 0) / xiPlayers.length).toFixed(1) : 'N/A';
+        const embed = new EmbedBuilder()
+            .setColor(team.colorHex)
+            .setTitle(`🩺 Team Form & Player Conditions — ${team.emoji} ${team.name}`)
+            .setDescription(`• **Recent Form (Last 5):** ${formDisplay}\n` +
+            `• **Season Record:** **${team.won}W - ${team.lost}L** (${team.points} pts) • **Home Pitch:** \`${team.homePitchType}\` • **XI Avg OVR:** \`${avgXiOvr}\`\n` +
+            `• **5-Tier Matchday Condition Scale:** \`🟢 Very Good (+5)\` • \`🟩 Good (+3)\` • \`🟡 Medium (0)\` • \`🟠 Bad (-3)\` • \`🔴 Very Bad (-6)\`\n` +
+            (liveCondSnapshot
+                ? `🔴 **LIVE MATCH ACTIVE** (\`${liveCondSnapshot.matchRunId}\`) — Showing real-time matchday condition rolls!\n\n`
+                : `📋 *Matchday conditions roll automatically before Ball 1 weighted by Temperament & Role.*\n\n`) +
+            (xiLines.length > 0 ? xiLines.join('\n') : '*No Playing XI configured yet — use `/lineup auto`.*').slice(0, 3200));
+        const benchLines = team.roster
+            .filter((r) => !xiSet.has(r.playerId) && r.playerId !== impactSub?.id)
+            .slice(0, 8)
+            .map((r) => {
+            const p = r.player;
+            const liveCond = liveCondSnapshot?.conditionsByPlayerId.get(p.id);
+            const effOvr = p.overallRating + (liveCond?.ovrDelta ?? 0);
+            const badge = liveCond ? `${liveCond.emoji} Eff ${effOvr}` : `Temp ${p.temperament}`;
+            return `• **${p.name}** (${formatPlayerRoleTag(p)} • OVR ${p.overallRating} • ${badge})`;
+        });
+        if (impactSub) {
+            embed.addFields({
+                name: '⚡ Impact Sub Standby',
+                value: `**${impactSub.name}** (${formatPlayerRoleTag(impactSub)} • OVR ${impactSub.overallRating} • BAT ${impactSub.battingOvr} / BWL ${impactSub.bowlingOvr})`,
+            });
+        }
+        if (benchLines.length > 0) {
+            embed.addFields({
+                name: '🪑 Bench & Reserves Condition Snapshot',
+                value: benchLines.join('\n').slice(0, 1020),
+            });
+        }
+        const rowCondImpact = new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
+            .setCustomId(`tac:impactSubMode:${team.id}:CONDITION`)
+            .setPlaceholder(`Impact Sub Rule: ${t.impactSubMode}`)
+            .addOptions([
+            { label: 'Impact Sub: Smart Auto', value: 'AUTO', description: 'Adapts dynamically to chase/collapse/defend', default: t.impactSubMode === 'AUTO' },
+            { label: 'Impact Sub: Bat Deep', value: 'BAT_DEEP', description: 'Always prioritize extra batter sub', default: t.impactSubMode === 'BAT_DEEP' },
+            { label: 'Impact Sub: Extra Bowler', value: 'EXTRA_BOWLER', description: 'Always prioritize specialist 6th bowler', default: t.impactSubMode === 'EXTRA_BOWLER' },
+        ]));
+        const rowCondBtns = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tacbtn:refresh_cond:${team.id}`).setLabel('Refresh Form & Live Conditions').setEmoji('🔄').setStyle(ButtonStyle.Primary), new ButtonBuilder().setCustomId(`tacnav:PHASE:${team.id}`).setLabel('Phase Fields & Bowl').setEmoji('🗺️').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId(`tacbtn:reset_defaults:${team.id}`).setLabel('Reset Tactics to Defaults').setEmoji('♻️').setStyle(ButtonStyle.Danger));
+        return { embeds: [embed], components: [rowCondImpact, rowCondBtns, navRow] };
+    }
+    // Default tab: MAIN (Overview & Batting/Impact)
+    const formDisplay = formatTeamFormBadges(team.formJson);
+    const batterPlanCount = Object.keys(t.batterPlans).length;
+    const bowlerPlanCount = Object.keys(t.bowlerPlans).length;
+    const matchupPlanCount = Object.keys(t.matchupPlans).length;
+    const scheduledOversCount = Object.keys(t.overBowlerPlan).length;
+    const impactShortLabel = t.impactSubMode === 'BAT_DEEP' ? 'Bat Deep' : t.impactSubMode === 'EXTRA_BOWLER' ? 'Extra Bowler' : 'Smart Auto';
+    const embed = new EmbedBuilder()
+        .setColor(team.colorHex)
+        .setTitle(`🧠 Tactical Control Room — ${team.emoji} ${team.name}`)
+        .setDescription(`Your pre-match tactics run **automatically even when you are offline** — and during live matches you can override **on-the-spot** or click **📋 Follow Pre-Plan** anytime!\n` +
+        `• **Team Form:** ${formDisplay} • **Record:** ${team.won}W-${team.lost}L (${team.points} pts)`)
+        .addFields({
+        name: '🏏 Phase Batting & Plans',
+        value: `• **PP (1–6):** Bat \`${t.powerplayBat}\` • Bowl \`${t.powerplayBowl}\`\n` +
+            `• **Mid (7–15):** Bat \`${t.middleBat}\` • Bowl \`${t.middleBowl}\`\n` +
+            `• **Death (16–20):** Bat \`${t.deathBat}\` • Bowl \`${t.deathBowl}\`\n` +
+            `• **Impact Sub:** \`${t.impactSubMode}\``,
+        inline: true,
+    }, {
+        name: '🗺️ Custom Player & Matchup Rules',
+        value: `• **PP Field:** \`${FIELD_PRESET_MAP[t.powerplayField].shortTag}\` + \`${BOWLING_LINE_MAP[t.powerplayLine].shortTag}\`\n` +
+            `• **Mid Field:** \`${FIELD_PRESET_MAP[t.middleField].shortTag}\` + \`${BOWLING_LINE_MAP[t.middleLine].shortTag}\`\n` +
+            `• **Death Field:** \`${FIELD_PRESET_MAP[t.deathField].shortTag}\` + \`${BOWLING_LINE_MAP[t.deathLine].shortTag}\`\n` +
+            `• **Custom:** \`${batterPlanCount} Batter(s)\` • \`${bowlerPlanCount} Bowler(s)\` • \`${matchupPlanCount} Matchup(s)\` • \`${scheduledOversCount}/20 Ov\``,
+        inline: true,
+    });
+    const rowMainActions = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tacnav:PHASE:${team.id}`).setLabel('Phase Fields & Bowl').setEmoji('🗺️').setStyle(ButtonStyle.Primary), new ButtonBuilder().setCustomId(`tacnav:CONDITION:${team.id}`).setLabel('Form & Fitness').setEmoji('🩺').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId(`tacbtn:cycle_impact:${team.id}`).setLabel(`Sub: ${impactShortLabel}`).setEmoji('⚡').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId(`tacbtn:reset_defaults:${team.id}`).setLabel('Smart Defaults').setEmoji('♻️').setStyle(ButtonStyle.Danger));
+    const rowBatPP = buildBattingTempoRow(team.id, 'powerplayBat', 'PP', t.powerplayBat);
+    const rowBatMid = buildBattingTempoRow(team.id, 'middleBat', 'Mid', t.middleBat);
+    const rowBatDeath = buildBattingTempoRow(team.id, 'deathBat', 'Death', t.deathBat);
+    return { embeds: [embed], components: [rowMainActions, rowBatPP, rowBatMid, rowBatDeath, navRow] };
+}
+export async function cmdTactics(src) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    const user = getSourceUser(src);
+    const { config, season } = await getOrCreateActiveSeason(guildId);
+    const { team, error } = await resolveAuthorizedTeam(season.id, user.id, isStaffOrAdmin(src, config.staffRoleId), undefined, getSourceRoleIds(src), 'TACTICS');
+    if (!team) {
+        await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
+        return;
+    }
+    const outsideWarRoom = Boolean(team.officeChannelId && src.channelId !== team.officeChannelId);
+    if (outsideWarRoom && !(src instanceof ChatInputCommandInteraction)) {
+        await replySource(src, `🔒 Tactics are private! Please open <#${team.officeChannelId}> or use slash \`/tactics\` to keep your plans hidden from rivals.`);
+        return;
+    }
+    const payload = await buildTacticsMessagePayload(team.id);
+    await replySource(src, { ...payload, ephemeral: outsideWarRoom });
+}
+export async function buildCoManagerPanelPayload(teamId, selectedUserId) {
+    const team = await prisma.franchiseTeam.findUniqueOrThrow({ where: { id: teamId } });
+    const coManagers = parseCoManagers(team);
+    const activeTarget = (selectedUserId ? coManagers.find((c) => c.userId === selectedUserId) : null) || coManagers[0] || null;
+    const activeBidderId = getEffectiveBidderId(team);
+    const staffLines = coManagers.length > 0
+        ? coManagers.map((cm, idx) => {
+            const isTarget = activeTarget?.userId === cm.userId;
+            const isBidder = activeBidderId === cm.userId;
+            const badges = [
+                cm.duties.includes('RETENTIONS') ? '🔒 Retain' : null,
+                cm.duties.includes('LINEUP') ? '📋 Lineup' : null,
+                cm.duties.includes('TACTICS') ? '🧠 Tactics & Live' : null,
+                isBidder ? '🔨 **Active Bidder**' : cm.duties.includes('AUCTION') ? '🔨 Auction Ready' : null,
+            ]
+                .filter(Boolean)
+                .join(' • ');
+            return `${isTarget ? '👉 ' : ''}**#${idx + 1}** <@${cm.userId}> — **${cm.roleTitle}**\n┗ ${badges || '*View Only*'}`;
+        })
+        : ['*No Co-Managers appointed yet — pick any server member below or run `/comanager assign @user`!*'];
+    const embed = new EmbedBuilder()
+        .setColor(team.colorHex)
+        .setTitle(`🤝 Franchise Co-Managers & Work Distribution — ${team.emoji} ${team.name}`)
+        .setDescription(`Distribute franchise work freely between your **Head Manager** and up to **${MAX_CO_MANAGERS_PER_TEAM} Co-Managers**. Every Co-Manager gets your private ${team.roleId ? `<@&${team.roleId}>` : 'Franchise Role'} & ${team.officeChannelId ? `<#${team.officeChannelId}>` : 'War Room'} access automatically!\n\n` +
+        `👑 **Head Manager:** ${team.managerId ? `<@${team.managerId}>` : '*Vacant*'} *(Full Authority)*\n` +
+        `🔨 **Active Auction Bidder (\`@🔨 Auction Bidder\`):** ${activeBidderId ? `<@${activeBidderId}>` : '*None*'} *(1 per team)*\n\n` +
+        `**📋 Assigned Co-Managers (${coManagers.length}/${MAX_CO_MANAGERS_PER_TEAM}):**\n` +
+        staffLines.join('\n'))
+        .addFields({
+        name: '🧩 Work Domains You Can Split',
+        value: '• 🔒 **Retentions & Releases** (`/retain`, `/release`)\n' +
+            '• 📋 **Lineup & Leadership** (`/lineup set/auto`, `C/VC/WK`)\n' +
+            '• 🧠 **Tactics & Live Match** (`/tactics`, 2D Fields, DRS, Timeouts)\n' +
+            '• 🔨 **Auction & RTM** (Transfers `@🔨 Auction Bidder` in 1 click)',
+    });
+    const rows = [];
+    if (coManagers.length > 0 && activeTarget) {
+        rows.push(new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
+            .setCustomId(`cmsel:target:${team.id}`)
+            .setPlaceholder(`Editing Co-Manager #${coManagers.findIndex((c) => c.userId === activeTarget.userId) + 1}`)
+            .addOptions(coManagers.map((cm, i) => ({
+            label: `Co-Manager #${i + 1} (${cm.roleTitle})`.slice(0, 95),
+            value: cm.userId,
+            description: `Duties: ${cm.duties.map((d) => DUTY_META[d].shortTag).join(', ') || 'View Only'}`.slice(0, 95),
+            default: cm.userId === activeTarget.userId,
+        })))));
+        rows.push(new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
+            .setCustomId(`cmset:preset:${team.id}:${activeTarget.userId}`)
+            .setPlaceholder(`Role Preset: ${activeTarget.roleTitle}`.slice(0, 140))
+            .addOptions(['FULL', 'AUCTION', 'TACTICS', 'LINEUP'].map((key) => {
+            const def = CO_MANAGER_PRESETS[key];
+            return {
+                label: `${def.emoji} ${def.label}`.slice(0, 95),
+                value: key,
+                description: def.description.slice(0, 95),
+                default: activeTarget.preset === key,
+            };
+        }))));
+        const hasRetain = activeTarget.duties.includes('RETENTIONS');
+        const hasLineup = activeTarget.duties.includes('LINEUP');
+        const hasTactics = activeTarget.duties.includes('TACTICS');
+        const isBidder = activeBidderId === activeTarget.userId;
+        rows.push(new ActionRowBuilder().addComponents(new ButtonBuilder()
+            .setCustomId(`cmtog:RETENTIONS:${team.id}:${activeTarget.userId}`)
+            .setLabel('Retentions')
+            .setEmoji('🔒')
+            .setStyle(hasRetain ? ButtonStyle.Success : ButtonStyle.Secondary), new ButtonBuilder()
+            .setCustomId(`cmtog:LINEUP:${team.id}:${activeTarget.userId}`)
+            .setLabel('Lineup & XI')
+            .setEmoji('📋')
+            .setStyle(hasLineup ? ButtonStyle.Success : ButtonStyle.Secondary), new ButtonBuilder()
+            .setCustomId(`cmtog:TACTICS:${team.id}:${activeTarget.userId}`)
+            .setLabel('Tactics & Live')
+            .setEmoji('🧠')
+            .setStyle(hasTactics ? ButtonStyle.Success : ButtonStyle.Secondary), new ButtonBuilder()
+            .setCustomId(`cmtog:AUCTION:${team.id}:${activeTarget.userId}`)
+            .setLabel(isBidder ? 'Bidder: ACTIVE' : 'Give Bidder')
+            .setEmoji('🔨')
+            .setStyle(isBidder ? ButtonStyle.Primary : ButtonStyle.Secondary), new ButtonBuilder()
+            .setCustomId(`cmbtn:remove:${team.id}:${activeTarget.userId}`)
+            .setLabel('Remove')
+            .setEmoji('🗑️')
+            .setStyle(ButtonStyle.Danger)));
+    }
+    if (coManagers.length < MAX_CO_MANAGERS_PER_TEAM) {
+        rows.push(new ActionRowBuilder().addComponents(new UserSelectMenuBuilder()
+            .setCustomId(`cmsel:adduser:${team.id}`)
+            .setPlaceholder(`➕ Appoint Co-Manager (${coManagers.length}/${MAX_CO_MANAGERS_PER_TEAM} slots used)`)
+            .setMinValues(1)
+            .setMaxValues(1)));
+    }
+    const utilBtns = [
+        new ButtonBuilder()
+            .setCustomId(`cmbtn:refresh:${team.id}`)
+            .setLabel('Refresh')
+            .setEmoji('🔄')
+            .setStyle(ButtonStyle.Secondary),
+    ];
+    if (team.managerId && activeBidderId !== team.managerId) {
+        utilBtns.push(new ButtonBuilder()
+            .setCustomId(`cmbtn:claimbidder:${team.id}`)
+            .setLabel('Reclaim Bidder (Manager)')
+            .setEmoji('🔨')
+            .setStyle(ButtonStyle.Primary));
+    }
+    if (coManagers.length > 0) {
+        utilBtns.push(new ButtonBuilder()
+            .setCustomId(`cmbtn:leave:${team.id}`)
+            .setLabel('Step Down (Co-Mgr)')
+            .setEmoji('🚪')
+            .setStyle(ButtonStyle.Secondary));
+    }
+    rows.push(new ActionRowBuilder().addComponents(utilBtns));
+    return { embeds: [embed], components: rows };
+}
+export async function cmdCoManagerPanel(src, teamArg) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    const user = getSourceUser(src);
+    const { config, season } = await getOrCreateActiveSeason(guildId);
+    const { team, error } = await resolveAuthorizedTeam(season.id, user.id, isStaffOrAdmin(src, config.staffRoleId), teamArg, getSourceRoleIds(src));
+    if (!team) {
+        await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
+        return;
+    }
+    const outsideWarRoom = Boolean(team.officeChannelId && src.channelId !== team.officeChannelId);
+    const payload = await buildCoManagerPanelPayload(team.id);
+    await replySource(src, { ...payload, ephemeral: outsideWarRoom });
+}
+export async function cmdCoManagerAssign(src, targetUserId, targetIsBot = false, roleArg, teamArg) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    const user = getSourceUser(src);
+    const { config, season } = await getOrCreateActiveSeason(guildId);
+    const preset = roleArg ? resolveCoManagerPresetKey(roleArg) || 'FULL' : 'FULL';
+    const res = await assignOrUpdateTeamCoManager({
+        seasonId: season.id,
+        guildId,
+        guild: src.guild || null,
+        actorId: user.id,
+        isAdmin: isStaffOrAdmin(src, config.staffRoleId),
+        targetUserId,
+        targetIsBot,
+        teamInput: teamArg,
+        preset,
+    });
+    const isPrivate = Boolean(res.team?.officeChannelId && src.channelId !== res.team.officeChannelId);
+    await replySource(src, { content: res.message, ephemeral: !res.success || isPrivate });
+}
+export async function cmdCoManagerWork(src, targetUserId, roleArg, teamArg) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    const user = getSourceUser(src);
+    const { config, season } = await getOrCreateActiveSeason(guildId);
+    const preset = resolveCoManagerPresetKey(roleArg);
+    if (!preset) {
+        await replySource(src, {
+            content: '❌ Unknown work role! Use `FULL`, `AUCTION`, `TACTICS`, or `LINEUP` (or toggle individual tasks in `/comanager panel`).',
+            ephemeral: true,
+        });
+        return;
+    }
+    const res = await updateCoManagerDuties({
+        seasonId: season.id,
+        guildId,
+        guild: src.guild || null,
+        actorId: user.id,
+        isAdmin: isStaffOrAdmin(src, config.staffRoleId),
+        targetUserId,
+        teamInput: teamArg,
+        preset,
+    });
+    await replySource(src, { content: res.message, ephemeral: !res.success });
+}
+export async function cmdCoManagerRemove(src, targetUserId, teamArg) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    const user = getSourceUser(src);
+    const { config, season } = await getOrCreateActiveSeason(guildId);
+    const res = await removeTeamCoManager({
+        seasonId: season.id,
+        guildId,
+        guild: src.guild || null,
+        actorId: user.id,
+        isAdmin: isStaffOrAdmin(src, config.staffRoleId),
+        targetUserId,
+        teamInput: teamArg,
+    });
+    await replySource(src, { content: res.message, ephemeral: !res.success });
+}
+export async function cmdCoManagerLeave(src) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    const user = getSourceUser(src);
+    const { season } = await getOrCreateActiveSeason(guildId);
+    const res = await removeTeamCoManager({
+        seasonId: season.id,
+        guildId,
+        guild: src.guild || null,
+        actorId: user.id,
+        isAdmin: false,
+        targetUserId: user.id,
+        selfResign: true,
+    });
+    await replySource(src, { content: res.message, ephemeral: !res.success });
+}
+export async function cmdIconList(src, teamInput) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    const { season } = await getOrCreateActiveSeason(guildId);
+    const embed = await buildIconListEmbed(season.id, teamInput);
+    await replySource(src, { embeds: [embed] });
+}
+export async function cmdIconPick(src, playerQuery, teamOverride) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    if (!playerQuery?.trim()) {
+        await cmdIconList(src, teamOverride);
+        return;
+    }
+    const user = getSourceUser(src);
+    const { config, season } = await getOrCreateActiveSeason(guildId);
+    const res = await pickFranchiseIcon({
+        seasonId: season.id,
+        actorUserId: user.id,
+        isAdmin: isStaffOrAdmin(src, config.staffRoleId),
+        memberRoleIds: getSourceRoleIds(src),
+        playerQuery: playerQuery.trim(),
+        teamOverride,
+    });
+    await replySource(src, { content: res.message, ephemeral: !res.success });
+    if (res.success && res.trackerPayload) {
+        await logIconPickTrackerEvent({
+            client: src.client,
+            guildId,
+            ...res.trackerPayload,
+        });
+    }
+}
+export async function cmdIconRelease(src, teamOverride) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    const user = getSourceUser(src);
+    const { config, season } = await getOrCreateActiveSeason(guildId);
+    const res = await releaseFranchiseIcon({
+        seasonId: season.id,
+        actorUserId: user.id,
+        isAdmin: isStaffOrAdmin(src, config.staffRoleId),
+        memberRoleIds: getSourceRoleIds(src),
+        teamOverride,
+    });
+    await replySource(src, { content: res.message, ephemeral: !res.success });
+    if (res.success && res.teamCode && res.playerName) {
+        await logIconReleaseTrackerEvent({
+            client: src.client,
+            guildId,
+            playerName: res.playerName,
+            teamCode: res.teamCode,
+        });
+    }
+}
+export async function cmdIconBoard(src) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    const { season } = await getOrCreateActiveSeason(guildId);
+    const embed = await buildIconBoardEmbed(season.id);
+    await replySource(src, { embeds: [embed] });
+}
+export async function cmdIconToggle(src, enabled) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    const { config, season } = await getOrCreateActiveSeason(guildId);
+    if (!isStaffOrAdmin(src, config.staffRoleId)) {
+        await replySource(src, { content: '❌ Only Admins / Commissioners can enable or pause Icon Picks.', ephemeral: true });
+        return;
+    }
+    const nextVal = enabled ?? !season.iconPicksEnabled;
+    await prisma.leagueSeason.update({
+        where: { id: season.id },
+        data: { iconPicksEnabled: nextVal },
+    });
+    await replySource(src, nextVal
+        ? '👑 **Franchise Icon Picks Enabled!** Every team can now draft 1 Icon Legend (91–92 OVR) using `/icon pick`.'
+        : '🔒 **Franchise Icon Picks Paused!** Existing Icon picks are preserved.');
+}
+export async function cmdTradePropose(src, opts) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    const user = getSourceUser(src);
+    const { config, season } = await getOrCreateActiveSeason(guildId);
+    await deferIfSlash(src, true);
+    const res = await proposePlayerTrade({
+        client: src.client,
+        guildId,
+        seasonId: season.id,
+        actorUserId: user.id,
+        isAdmin: isStaffOrAdmin(src, config.staffRoleId),
+        memberRoleIds: getSourceRoleIds(src),
+        targetTeamCode: opts.targetTeam,
+        giveRaw: opts.give,
+        getRaw: opts.get,
+        cashRaw: opts.cash,
+        note: opts.note,
+        fallbackChannelId: src.channelId,
+    });
+    await replySource(src, { content: res.message, ephemeral: true });
+}
+export async function cmdTradeList(src, teamArg) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    const { season } = await getOrCreateActiveSeason(guildId);
+    const embed = await buildTradeListEmbed(season.id, teamArg);
+    await replySource(src, { embeds: [embed] });
+}
+export async function cmdTradeRespond(src, tradeId, action) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    const user = getSourceUser(src);
+    const { config, season } = await getOrCreateActiveSeason(guildId);
+    await deferIfSlash(src, action !== 'ACCEPT');
+    const res = await respondToPlayerTrade({
+        client: src.client,
+        guildId,
+        seasonId: season.id,
+        tradeId: tradeId.trim(),
+        action,
+        actorUserId: user.id,
+        isAdmin: isStaffOrAdmin(src, config.staffRoleId),
+        memberRoleIds: getSourceRoleIds(src),
+    });
+    await replySource(src, { content: res.message, ephemeral: !res.success || action !== 'ACCEPT' });
+}

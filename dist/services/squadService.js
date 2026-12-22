@@ -1,0 +1,601 @@
+import { prisma } from '../database/prisma.js';
+import { MAX_XI_OVERSEAS } from '../config/constants.js';
+import { resolveTeamCode } from '../config/teams.js';
+import { findPlayerByQuery } from './playerService.js';
+import { hasTeamDuty, resolveUserTeam } from './registrationService.js';
+import { BOWLING_LINE_MAP, FIELD_PRESET_MAP, } from '../config/fieldPresets.js';
+export const DEFAULT_TACTICS = {
+    powerplayBat: 'AGGRESSIVE',
+    middleBat: 'BALANCED',
+    deathBat: 'ULTRA_AGGRESSIVE',
+    powerplayBowl: 'WICKET_HUNT',
+    middleBowl: 'BALANCED',
+    deathBowl: 'YORKER_DEATH',
+    fieldSetting: 'STANDARD',
+    bowlingLine: 'MIXED_CHANNEL',
+    powerplayField: 'ATTACKING_SLIPS',
+    middleField: 'STANDARD',
+    deathField: 'DEATH_SPREAD',
+    powerplayLine: 'FOURTH_STUMP_OFFSIDE',
+    middleLine: 'MIXED_CHANNEL',
+    deathLine: 'WIDE_YORKERS',
+    paceField: 'FOLLOW_PHASE',
+    paceLine: 'FOLLOW_PHASE',
+    spinField: 'SPIN_IN_OUT',
+    spinLine: 'STUMP_TO_STUMP',
+    bowlerPlans: {},
+    batterPlans: {},
+    matchupPlans: {},
+    overBowlerPlan: {},
+    impactSubMode: 'AUTO',
+};
+function isValidFieldPreset(v) {
+    return typeof v === 'string' && v in FIELD_PRESET_MAP;
+}
+function isValidBowlingLine(v) {
+    return typeof v === 'string' && v in BOWLING_LINE_MAP;
+}
+function sanitizeFieldOption(v, fallback) {
+    if (v === 'FOLLOW_PHASE')
+        return 'FOLLOW_PHASE';
+    return isValidFieldPreset(v) ? v : fallback;
+}
+function sanitizeLineOption(v, fallback) {
+    if (v === 'FOLLOW_PHASE')
+        return 'FOLLOW_PHASE';
+    return isValidBowlingLine(v) ? v : fallback;
+}
+const VALID_BOWL_PLANS = new Set(['CONTAIN', 'BALANCED', 'WICKET_HUNT', 'SPIN_CHOKE', 'YORKER_DEATH']);
+const VALID_BATTER_TEMPOS = new Set(['FOLLOW_PHASE', 'PLAY_SLOW', 'ANCHOR', 'BALANCED', 'AGGRESSIVE', 'FINISHER_ALL_OUT']);
+const VALID_BATTER_INTENTS = new Set(['NATURAL', 'ROTATE_STRIKE', 'TARGET_PACE', 'TARGET_SPIN', 'FINISH_DEATH']);
+function sanitizeBowlPlanOption(v, fallback = 'FOLLOW_PHASE') {
+    if (v === 'FOLLOW_PHASE')
+        return 'FOLLOW_PHASE';
+    return typeof v === 'string' && VALID_BOWL_PLANS.has(v) ? v : fallback;
+}
+function sanitizeBowlerPlans(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+        return {};
+    const out = {};
+    for (const [playerId, val] of Object.entries(raw)) {
+        if (!playerId || !val || typeof val !== 'object')
+            continue;
+        const rec = val;
+        const f = sanitizeFieldOption(rec.fieldSetting, 'FOLLOW_PHASE');
+        const l = sanitizeLineOption(rec.bowlingLine, 'FOLLOW_PHASE');
+        const p = sanitizeBowlPlanOption(rec.bowlPlan, 'FOLLOW_PHASE');
+        if (f === 'FOLLOW_PHASE' && l === 'FOLLOW_PHASE' && p === 'FOLLOW_PHASE')
+            continue;
+        out[playerId] = { fieldSetting: f, bowlingLine: l, bowlPlan: p };
+    }
+    return out;
+}
+function sanitizeBatterPlans(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+        return {};
+    const out = {};
+    for (const [playerId, val] of Object.entries(raw)) {
+        if (!playerId || !val || typeof val !== 'object')
+            continue;
+        const rec = val;
+        const tempo = typeof rec.tempo === 'string' && VALID_BATTER_TEMPOS.has(rec.tempo)
+            ? rec.tempo
+            : 'FOLLOW_PHASE';
+        const intent = typeof rec.intent === 'string' && VALID_BATTER_INTENTS.has(rec.intent)
+            ? rec.intent
+            : 'NATURAL';
+        if (tempo === 'FOLLOW_PHASE' && intent === 'NATURAL')
+            continue;
+        out[playerId] = { tempo, intent };
+    }
+    return out;
+}
+function sanitizeMatchupPlans(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+        return {};
+    const out = {};
+    for (const [batterId, val] of Object.entries(raw)) {
+        if (!batterId || !val || typeof val !== 'object')
+            continue;
+        const rec = val;
+        const f = sanitizeFieldOption(rec.fieldSetting, 'FOLLOW_PHASE');
+        const l = sanitizeLineOption(rec.bowlingLine, 'FOLLOW_PHASE');
+        const pref = typeof rec.preferredBowlerId === 'string' && rec.preferredBowlerId.trim() ? rec.preferredBowlerId.trim() : undefined;
+        const pname = typeof rec.playerName === 'string' && rec.playerName.trim() ? rec.playerName.trim() : undefined;
+        if (f === 'FOLLOW_PHASE' && l === 'FOLLOW_PHASE' && !pref)
+            continue;
+        out[batterId] = {
+            ...(pname ? { playerName: pname } : {}),
+            fieldSetting: f,
+            bowlingLine: l,
+            ...(pref ? { preferredBowlerId: pref } : {}),
+        };
+    }
+    return out;
+}
+function sanitizeOverBowlerPlan(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+        return {};
+    const out = {};
+    for (const [ovKey, playerId] of Object.entries(raw)) {
+        const ov = Number(ovKey);
+        if (!Number.isInteger(ov) || ov < 1 || ov > 20)
+            continue;
+        if (typeof playerId === 'string' && playerId.trim().length > 0) {
+            out[String(ov)] = playerId.trim();
+        }
+    }
+    return out;
+}
+export function getOverPhaseKey(overNumber, maxOversPerSide = 20) {
+    const ppEnd = Math.max(1, Math.round(maxOversPerSide * 0.3));
+    const midEnd = Math.max(ppEnd + 1, Math.round(maxOversPerSide * 0.75));
+    if (overNumber <= ppEnd)
+        return 'PP';
+    if (overNumber <= midEnd)
+        return 'MID';
+    return 'DEATH';
+}
+/**
+ * Resolves pre-match field & bowling-line plans for a given over and bowler:
+ * Priority: Individual Bowler Plan > Pace/Spin Default (Overs 1-15) > Phase Plan (PP/Mid/Death).
+ */
+export function resolvePlannedOverTactics(opts) {
+    const { tactics, overNumber, maxOversPerSide, bowler } = opts;
+    const phase = getOverPhaseKey(overNumber, maxOversPerSide);
+    const phaseField = phase === 'PP' ? tactics.powerplayField : phase === 'MID' ? tactics.middleField : tactics.deathField;
+    const phaseLine = phase === 'PP' ? tactics.powerplayLine : phase === 'MID' ? tactics.middleLine : tactics.deathLine;
+    const bowlerPlan = bowler?.id ? tactics.bowlerPlans?.[bowler.id] : undefined;
+    const isSpin = bowler?.bowlingCategory === 'SPIN';
+    const typeFieldOpt = isSpin ? tactics.spinField : tactics.paceField;
+    const typeLineOpt = isSpin ? tactics.spinLine : tactics.paceLine;
+    let fieldSetting = phaseField;
+    let fieldSource = 'PHASE';
+    if (bowlerPlan?.fieldSetting && bowlerPlan.fieldSetting !== 'FOLLOW_PHASE') {
+        fieldSetting = bowlerPlan.fieldSetting;
+        fieldSource = 'PER_BOWLER';
+    }
+    else if (phase !== 'DEATH' && typeFieldOpt && typeFieldOpt !== 'FOLLOW_PHASE') {
+        fieldSetting = typeFieldOpt;
+        fieldSource = 'BOWLER_TYPE';
+    }
+    let bowlingLine = phaseLine;
+    let lineSource = 'PHASE';
+    if (bowlerPlan?.bowlingLine && bowlerPlan.bowlingLine !== 'FOLLOW_PHASE') {
+        bowlingLine = bowlerPlan.bowlingLine;
+        lineSource = 'PER_BOWLER';
+    }
+    else if (phase !== 'DEATH' && typeLineOpt && typeLineOpt !== 'FOLLOW_PHASE') {
+        bowlingLine = typeLineOpt;
+        lineSource = 'BOWLER_TYPE';
+    }
+    return { phase, fieldSetting, bowlingLine, fieldSource, lineSource };
+}
+export function parseTeamTactics(rawJson) {
+    try {
+        const parsed = rawJson ? JSON.parse(rawJson) : {};
+        const legacyField = isValidFieldPreset(parsed.fieldSetting) ? parsed.fieldSetting : DEFAULT_TACTICS.fieldSetting;
+        const legacyLine = isValidBowlingLine(parsed.bowlingLine) ? parsed.bowlingLine : DEFAULT_TACTICS.bowlingLine;
+        return {
+            powerplayBat: parsed.powerplayBat || DEFAULT_TACTICS.powerplayBat,
+            middleBat: parsed.middleBat || DEFAULT_TACTICS.middleBat,
+            deathBat: parsed.deathBat || DEFAULT_TACTICS.deathBat,
+            powerplayBowl: parsed.powerplayBowl || DEFAULT_TACTICS.powerplayBowl,
+            middleBowl: parsed.middleBowl || DEFAULT_TACTICS.middleBowl,
+            deathBowl: parsed.deathBowl || DEFAULT_TACTICS.deathBowl,
+            fieldSetting: legacyField,
+            bowlingLine: legacyLine,
+            powerplayField: isValidFieldPreset(parsed.powerplayField) ? parsed.powerplayField : DEFAULT_TACTICS.powerplayField,
+            middleField: isValidFieldPreset(parsed.middleField) ? parsed.middleField : legacyField,
+            deathField: isValidFieldPreset(parsed.deathField) ? parsed.deathField : DEFAULT_TACTICS.deathField,
+            powerplayLine: isValidBowlingLine(parsed.powerplayLine) ? parsed.powerplayLine : DEFAULT_TACTICS.powerplayLine,
+            middleLine: isValidBowlingLine(parsed.middleLine) ? parsed.middleLine : legacyLine,
+            deathLine: isValidBowlingLine(parsed.deathLine) ? parsed.deathLine : DEFAULT_TACTICS.deathLine,
+            paceField: sanitizeFieldOption(parsed.paceField, DEFAULT_TACTICS.paceField),
+            paceLine: sanitizeLineOption(parsed.paceLine, DEFAULT_TACTICS.paceLine),
+            spinField: sanitizeFieldOption(parsed.spinField, DEFAULT_TACTICS.spinField),
+            spinLine: sanitizeLineOption(parsed.spinLine, DEFAULT_TACTICS.spinLine),
+            bowlerPlans: sanitizeBowlerPlans(parsed.bowlerPlans),
+            batterPlans: sanitizeBatterPlans(parsed.batterPlans),
+            matchupPlans: sanitizeMatchupPlans(parsed.matchupPlans),
+            overBowlerPlan: sanitizeOverBowlerPlan(parsed.overBowlerPlan),
+            impactSubMode: parsed.impactSubMode || DEFAULT_TACTICS.impactSubMode,
+        };
+    }
+    catch {
+        return {
+            ...DEFAULT_TACTICS,
+            bowlerPlans: {},
+            batterPlans: {},
+            matchupPlans: {},
+            overBowlerPlan: {},
+        };
+    }
+}
+export function parseJsonIdList(raw) {
+    try {
+        const arr = raw ? JSON.parse(raw) : [];
+        return Array.isArray(arr) ? arr.filter((x) => typeof x === 'string') : [];
+    }
+    catch {
+        return [];
+    }
+}
+function battingOrderScore(p) {
+    const orderBase = {
+        OPENER: 100,
+        TOP_ORDER: 85,
+        MIDDLE_ORDER: 65,
+        FINISHER: 45,
+        LOWER_ORDER: 15,
+    };
+    return (orderBase[p.battingOrderHint] ?? 50) * 10 + p.battingOvr;
+}
+export function buildAutoPlayingXi(roster) {
+    const players = roster.map((r) => r.player);
+    const picked = new Set();
+    const xi = [];
+    let overseasCount = 0;
+    const canPick = (p) => {
+        if (picked.has(p.id))
+            return false;
+        if (p.isOverseas && overseasCount >= MAX_XI_OVERSEAS)
+            return false;
+        return true;
+    };
+    const addPick = (p) => {
+        picked.add(p.id);
+        if (p.isOverseas)
+            overseasCount++;
+        xi.push(p);
+    };
+    // 1. Pick best Wicketkeeper
+    const wks = players
+        .filter((p) => p.primaryRole === 'WICKETKEEPER' || p.keepingOvr >= 72)
+        .sort((a, b) => b.overallRating + b.keepingOvr * 0.25 - (a.overallRating + a.keepingOvr * 0.25));
+    for (const wk of wks) {
+        if (canPick(wk)) {
+            addPick(wk);
+            break;
+        }
+    }
+    // 2. Ensure at least 2 openers / top-order batters
+    const topBatters = players
+        .filter((p) => p.battingOrderHint === 'OPENER' || p.battingOrderHint === 'TOP_ORDER')
+        .sort((a, b) => b.battingOvr - a.battingOvr);
+    for (const bat of topBatters) {
+        if (xi.filter((x) => x.battingOrderHint === 'OPENER' || x.battingOrderHint === 'TOP_ORDER').length >= 3)
+            break;
+        if (canPick(bat))
+            addPick(bat);
+    }
+    // 3. Ensure at least 2 fast bowlers and 1 spinner (or all-rounders who bowl)
+    const fastBowlers = players
+        .filter((p) => p.bowlingCategory === 'FAST')
+        .sort((a, b) => b.bowlingOvr + (b.primaryRole === 'BOWLER' ? 8 : 0) - (a.bowlingOvr + (a.primaryRole === 'BOWLER' ? 8 : 0)));
+    for (const fb of fastBowlers) {
+        if (xi.filter((x) => x.bowlingCategory === 'FAST').length >= 3)
+            break;
+        if (canPick(fb))
+            addPick(fb);
+    }
+    const spinners = players
+        .filter((p) => p.bowlingCategory === 'SPIN')
+        .sort((a, b) => b.bowlingOvr + (b.primaryRole === 'BOWLER' ? 8 : 0) - (a.bowlingOvr + (a.primaryRole === 'BOWLER' ? 8 : 0)));
+    for (const sp of spinners) {
+        if (xi.filter((x) => x.bowlingCategory === 'SPIN').length >= 2)
+            break;
+        if (canPick(sp))
+            addPick(sp);
+    }
+    // 4. Fill remaining spots up to 11 by highest OVR while respecting max 4 overseas
+    const remainingByOvr = [...players].sort((a, b) => b.overallRating - a.overallRating);
+    for (const p of remainingByOvr) {
+        if (xi.length >= 11)
+            break;
+        if (canPick(p))
+            addPick(p);
+    }
+    // Fallback if squad has too many overseas players to fit 11 with <= 4 overseas
+    if (xi.length < Math.min(11, players.length)) {
+        for (const p of remainingByOvr) {
+            if (xi.length >= Math.min(11, players.length))
+                break;
+            if (!picked.has(p.id)) {
+                picked.add(p.id);
+                xi.push(p);
+            }
+        }
+    }
+    // Sort batting order cleanly from openers -> finishers -> lower order
+    xi.sort((a, b) => battingOrderScore(b) - battingOrderScore(a));
+    const impactSubs = players
+        .filter((p) => !picked.has(p.id))
+        .sort((a, b) => b.overallRating - a.overallRating)
+        .slice(0, 5);
+    const byLeadership = [...xi].sort((a, b) => b.temperament + b.overallRating * 0.6 - (a.temperament + a.overallRating * 0.6));
+    const wkPicked = xi.find((p) => p.primaryRole === 'WICKETKEEPER') ||
+        [...xi].sort((a, b) => b.keepingOvr - a.keepingOvr)[0] ||
+        null;
+    return {
+        xi,
+        impactSubs,
+        captainId: byLeadership[0]?.id ?? null,
+        viceCaptainId: byLeadership[1]?.id ?? null,
+        wicketkeeperId: wkPicked?.id ?? null,
+    };
+}
+export async function getTeamWithSquad(seasonId, teamCode) {
+    return await prisma.franchiseTeam.findUnique({
+        where: { seasonId_code: { seasonId, code: teamCode } },
+        include: {
+            roster: {
+                include: { player: true },
+                orderBy: [{ priceLakhs: 'desc' }, { createdAt: 'asc' }],
+            },
+        },
+    });
+}
+export async function resolveAuthorizedTeam(seasonId, userId, isAdmin, teamOverride, memberRoleIds = [], requiredDuty) {
+    if (teamOverride) {
+        const code = resolveTeamCode(teamOverride);
+        if (!code)
+            return { team: null, error: `❌ Unknown IPL team \`${teamOverride}\`.` };
+        const t = await getTeamWithSquad(seasonId, code);
+        if (!t)
+            return { team: null, error: `❌ Team **${code}** not found.` };
+        const auth = hasTeamDuty(t, userId, requiredDuty, { isAdmin, memberRoleIds });
+        if (!auth.allowed) {
+            return { team: null, error: auth.error };
+        }
+        return { team: t };
+    }
+    const managed = await resolveUserTeam(seasonId, userId, memberRoleIds);
+    if (!managed) {
+        return {
+            team: null,
+            error: '❌ You do not manage an IPL team in this season. Claim a franchise via `/register` or ask a Manager to appoint you via `/comanager`.',
+        };
+    }
+    const auth = hasTeamDuty(managed, userId, requiredDuty, { isAdmin, memberRoleIds });
+    if (!auth.allowed) {
+        return { team: null, error: auth.error };
+    }
+    const full = await getTeamWithSquad(seasonId, managed.code);
+    return { team: full };
+}
+export async function autoConfigurePlayingXi(teamId) {
+    const team = await prisma.franchiseTeam.findUnique({
+        where: { id: teamId },
+        include: { roster: { include: { player: true } } },
+    });
+    if (!team)
+        return { success: false, message: '❌ Team not found.' };
+    if (team.roster.length === 0) {
+        return { success: false, message: `❌ ${team.emoji} **${team.name}** has no players in its squad yet.` };
+    }
+    const auto = buildAutoPlayingXi(team.roster);
+    await prisma.franchiseTeam.update({
+        where: { id: team.id },
+        data: {
+            playingXiJson: JSON.stringify(auto.xi.map((p) => p.id)),
+            impactSubsJson: JSON.stringify(auto.impactSubs.map((p) => p.id)),
+            captainPlayerId: team.captainPlayerId && auto.xi.some((p) => p.id === team.captainPlayerId)
+                ? team.captainPlayerId
+                : auto.captainId,
+            viceCaptainPlayerId: team.viceCaptainPlayerId && auto.xi.some((p) => p.id === team.viceCaptainPlayerId)
+                ? team.viceCaptainPlayerId
+                : auto.viceCaptainId,
+            wicketkeeperPlayerId: team.wicketkeeperPlayerId && auto.xi.some((p) => p.id === team.wicketkeeperPlayerId)
+                ? team.wicketkeeperPlayerId
+                : auto.wicketkeeperId,
+        },
+    });
+    return {
+        success: true,
+        xiNames: auto.xi.map((p) => p.name),
+        message: `✅ Auto-picked best **Playing ${auto.xi.length}** (+${auto.impactSubs.length} Impact Subs — max 4 Overseas in XI, 5th allowed as Impact Sub) for ${team.emoji} **${team.name}**!`,
+    };
+}
+export async function setPlayingXiFromNames(teamId, playerQueries) {
+    const team = await prisma.franchiseTeam.findUnique({
+        where: { id: teamId },
+        include: { roster: { include: { player: true } } },
+    });
+    if (!team)
+        return { success: false, message: '❌ Team not found.' };
+    const squadById = new Map(team.roster.map((r) => [r.playerId, r.player]));
+    const pickedIds = [];
+    const pickedPlayers = [];
+    for (const rawName of playerQueries) {
+        const clean = rawName.trim();
+        if (!clean)
+            continue;
+        const matchInSquad = team.roster.find((r) => r.player.name.toLowerCase() === clean.toLowerCase() ||
+            r.player.name.toLowerCase().includes(clean.toLowerCase()));
+        let player = matchInSquad?.player || null;
+        if (!player) {
+            const globalP = await findPlayerByQuery(clean);
+            if (globalP && squadById.has(globalP.id)) {
+                player = globalP;
+            }
+        }
+        if (!player) {
+            return {
+                success: false,
+                message: `❌ \`${clean}\` is not in ${team.emoji} **${team.name}**'s squad.`,
+            };
+        }
+        if (pickedIds.includes(player.id)) {
+            return { success: false, message: `❌ **${player.name}** was listed twice.` };
+        }
+        pickedIds.push(player.id);
+        pickedPlayers.push(player);
+    }
+    if (pickedPlayers.length !== Math.min(11, team.roster.length)) {
+        return {
+            success: false,
+            message: `❌ Please specify **${Math.min(11, team.roster.length)}** unique players for your Playing XI (received ${pickedPlayers.length}).`,
+        };
+    }
+    const overseasCount = pickedPlayers.filter((p) => p.isOverseas).length;
+    if (overseasCount > MAX_XI_OVERSEAS) {
+        return {
+            success: false,
+            message: `❌ Starting Playing XI can have at most **${MAX_XI_OVERSEAS} overseas players** (you picked ${overseasCount}). *(Put a 5th overseas player on the Impact Bench to enter as Impact Player!)*`,
+        };
+    }
+    const pickedSet = new Set(pickedIds);
+    const subs = team.roster
+        .map((r) => r.player)
+        .filter((p) => !pickedSet.has(p.id))
+        .sort((a, b) => b.overallRating - a.overallRating)
+        .slice(0, 5)
+        .map((p) => p.id);
+    const wk = pickedPlayers.find((p) => p.primaryRole === 'WICKETKEEPER') || pickedPlayers[0];
+    await prisma.franchiseTeam.update({
+        where: { id: team.id },
+        data: {
+            playingXiJson: JSON.stringify(pickedIds),
+            impactSubsJson: JSON.stringify(subs),
+            wicketkeeperPlayerId: pickedSet.has(team.wicketkeeperPlayerId || '') ? team.wicketkeeperPlayerId : wk.id,
+            captainPlayerId: pickedSet.has(team.captainPlayerId || '') ? team.captainPlayerId : pickedIds[0],
+            viceCaptainPlayerId: pickedSet.has(team.viceCaptainPlayerId || '') ? team.viceCaptainPlayerId : pickedIds[1] ?? null,
+        },
+    });
+    return {
+        success: true,
+        message: `✅ Saved Playing XI batting order (${overseasCount}/${MAX_XI_OVERSEAS} Overseas in Starting XI; 5th Overseas allowed as Impact Player) for ${team.emoji} **${team.name}**!`,
+    };
+}
+export async function assignTeamLeadershipRole(teamId, role, playerQuery) {
+    const team = await prisma.franchiseTeam.findUnique({
+        where: { id: teamId },
+        include: { roster: { include: { player: true } } },
+    });
+    if (!team)
+        return { success: false, message: '❌ Team not found.' };
+    const match = team.roster.find((r) => r.player.name.toLowerCase() === playerQuery.trim().toLowerCase() ||
+        r.player.name.toLowerCase().includes(playerQuery.trim().toLowerCase()));
+    if (!match) {
+        return {
+            success: false,
+            message: `❌ Could not find \`${playerQuery}\` in ${team.emoji} **${team.name}**'s squad.`,
+        };
+    }
+    const data = role === 'CAPTAIN'
+        ? { captainPlayerId: match.playerId }
+        : role === 'VICE_CAPTAIN'
+            ? { viceCaptainPlayerId: match.playerId }
+            : { wicketkeeperPlayerId: match.playerId };
+    await prisma.franchiseTeam.update({
+        where: { id: team.id },
+        data,
+    });
+    const label = role === 'CAPTAIN' ? 'Captain (C)' : role === 'VICE_CAPTAIN' ? 'Vice-Captain (VC)' : 'Wicketkeeper (WK)';
+    return {
+        success: true,
+        message: `✅ **${match.player.name}** appointed as **${label}** of ${team.emoji} **${team.name}**!`,
+    };
+}
+export async function updateTeamTactics(teamId, patch) {
+    const team = await prisma.franchiseTeam.findUniqueOrThrow({ where: { id: teamId } });
+    const current = parseTeamTactics(team.tacticsJson);
+    const next = parseTeamTactics(JSON.stringify({ ...current, ...patch }));
+    await prisma.franchiseTeam.update({
+        where: { id: team.id },
+        data: { tacticsJson: JSON.stringify(next) },
+    });
+    return next;
+}
+export async function setBowlerTacticalPlan(teamId, playerId, patch) {
+    const team = await prisma.franchiseTeam.findUniqueOrThrow({ where: { id: teamId } });
+    const current = parseTeamTactics(team.tacticsJson);
+    const prev = current.bowlerPlans[playerId] || {};
+    const merged = {
+        fieldSetting: patch.fieldSetting ?? prev.fieldSetting ?? 'FOLLOW_PHASE',
+        bowlingLine: patch.bowlingLine ?? prev.bowlingLine ?? 'FOLLOW_PHASE',
+        bowlPlan: patch.bowlPlan ?? prev.bowlPlan ?? 'FOLLOW_PHASE',
+    };
+    const nextPlans = { ...current.bowlerPlans };
+    if (merged.fieldSetting === 'FOLLOW_PHASE' &&
+        merged.bowlingLine === 'FOLLOW_PHASE' &&
+        merged.bowlPlan === 'FOLLOW_PHASE') {
+        delete nextPlans[playerId];
+    }
+    else {
+        nextPlans[playerId] = merged;
+    }
+    return updateTeamTactics(teamId, { bowlerPlans: nextPlans });
+}
+export async function setBatterTacticalPlan(teamId, playerId, patch) {
+    const team = await prisma.franchiseTeam.findUniqueOrThrow({ where: { id: teamId } });
+    const current = parseTeamTactics(team.tacticsJson);
+    const prev = current.batterPlans[playerId] || {};
+    const merged = {
+        tempo: patch.tempo ?? prev.tempo ?? 'FOLLOW_PHASE',
+        intent: patch.intent ?? prev.intent ?? 'NATURAL',
+    };
+    const nextPlans = { ...current.batterPlans };
+    if (merged.tempo === 'FOLLOW_PHASE' && merged.intent === 'NATURAL') {
+        delete nextPlans[playerId];
+    }
+    else {
+        nextPlans[playerId] = merged;
+    }
+    return updateTeamTactics(teamId, { batterPlans: nextPlans });
+}
+export async function setOppositionMatchupPlan(teamId, targetBatterId, patch) {
+    const team = await prisma.franchiseTeam.findUniqueOrThrow({ where: { id: teamId } });
+    const current = parseTeamTactics(team.tacticsJson);
+    const prev = current.matchupPlans[targetBatterId] || {};
+    const preferredBowlerId = patch.clearPreferredBowler
+        ? undefined
+        : patch.preferredBowlerId !== undefined
+            ? patch.preferredBowlerId || undefined
+            : prev.preferredBowlerId;
+    const merged = {
+        ...(patch.playerName || prev.playerName ? { playerName: patch.playerName || prev.playerName } : {}),
+        fieldSetting: patch.fieldSetting ?? prev.fieldSetting ?? 'FOLLOW_PHASE',
+        bowlingLine: patch.bowlingLine ?? prev.bowlingLine ?? 'FOLLOW_PHASE',
+        ...(preferredBowlerId ? { preferredBowlerId } : {}),
+    };
+    const nextPlans = { ...current.matchupPlans };
+    if (merged.fieldSetting === 'FOLLOW_PHASE' && merged.bowlingLine === 'FOLLOW_PHASE' && !merged.preferredBowlerId) {
+        delete nextPlans[targetBatterId];
+    }
+    else {
+        nextPlans[targetBatterId] = merged;
+    }
+    return updateTeamTactics(teamId, { matchupPlans: nextPlans });
+}
+export async function assignBowlerToOvers(teamId, playerIdOrAuto, overs) {
+    const team = await prisma.franchiseTeam.findUniqueOrThrow({ where: { id: teamId } });
+    const current = parseTeamTactics(team.tacticsJson);
+    const nextMap = { ...current.overBowlerPlan };
+    for (const ov of overs) {
+        if (!Number.isInteger(ov) || ov < 1 || ov > 20)
+            continue;
+        if (playerIdOrAuto === 'AUTO' || playerIdOrAuto === 'CLEAR') {
+            delete nextMap[String(ov)];
+        }
+        else {
+            nextMap[String(ov)] = playerIdOrAuto;
+        }
+    }
+    return updateTeamTactics(teamId, { overBowlerPlan: nextMap });
+}
+export async function resetTeamTacticsToDefault(teamId) {
+    const fresh = {
+        ...DEFAULT_TACTICS,
+        bowlerPlans: {},
+        batterPlans: {},
+        matchupPlans: {},
+        overBowlerPlan: {},
+    };
+    await prisma.franchiseTeam.update({
+        where: { id: teamId },
+        data: { tacticsJson: JSON.stringify(fresh) },
+    });
+    return fresh;
+}

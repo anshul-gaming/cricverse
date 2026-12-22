@@ -1,0 +1,1264 @@
+import { ChannelType, PermissionFlagsBits } from 'discord.js';
+import { prisma } from '../database/prisma.js';
+import { resolveTeamCode } from '../config/teams.js';
+import { getOrCreateActiveSeason } from './seasonService.js';
+export const ALL_CO_MANAGER_DUTIES = ['RETENTIONS', 'LINEUP', 'TACTICS', 'AUCTION'];
+export const MAX_CO_MANAGERS_PER_TEAM = 3;
+export const DUTY_META = {
+    RETENTIONS: { label: 'Retentions & Releases', shortTag: 'Retain', emoji: '🔒' },
+    LINEUP: { label: 'Playing XI & Captaincy', shortTag: 'Lineup', emoji: '📋' },
+    TACTICS: { label: 'Tactics & Live Match', shortTag: 'Tactics', emoji: '🧠' },
+    AUCTION: { label: 'Auction & RTM Bidding', shortTag: 'Auction', emoji: '🔨' },
+};
+export const CO_MANAGER_PRESETS = {
+    FULL: {
+        label: 'Full Co-Manager',
+        shortTag: 'Full Ops',
+        emoji: '🤝',
+        description: 'Retentions, Lineup/XI & Tactics (+ optional Auction Bidder handoff)',
+        duties: ['RETENTIONS', 'LINEUP', 'TACTICS', 'AUCTION'],
+    },
+    AUCTION: {
+        label: 'Auction & Retentions Lead',
+        shortTag: 'Auction Lead',
+        emoji: '🔨',
+        description: 'Transfers @Auction Bidder + manages Retentions & RTM',
+        duties: ['AUCTION', 'RETENTIONS'],
+        grantBidder: true,
+    },
+    TACTICS: {
+        label: 'Tactics & Matchday Coach',
+        shortTag: 'Tactics',
+        emoji: '🧠',
+        description: 'Controls /tactics plans, 2D fields, matchups & live match controls',
+        duties: ['TACTICS'],
+    },
+    LINEUP: {
+        label: 'Lineup & Squad Director',
+        shortTag: 'Lineup',
+        emoji: '📋',
+        description: 'Controls Playing XI, batting order, C/VC/WK & Retentions',
+        duties: ['LINEUP', 'RETENTIONS'],
+    },
+};
+const VALID_DUTIES = new Set(ALL_CO_MANAGER_DUTIES);
+export function resolveCoManagerPresetKey(input) {
+    if (!input)
+        return null;
+    const k = input.trim().toUpperCase().replace(/[\s-]+/g, '_');
+    if (['FULL', 'ALL', 'COMANAGER', 'CO_MANAGER', 'ASSISTANT'].includes(k))
+        return 'FULL';
+    if (['AUCTION', 'BID', 'BIDDER', 'RETENTION', 'RETENTIONS'].includes(k))
+        return 'AUCTION';
+    if (['TACTICS', 'TAC', 'COACH', 'MATCH', 'STRATEGY'].includes(k))
+        return 'TACTICS';
+    if (['LINEUP', 'XI', 'SQUAD', 'SELECTOR', 'LINEUP_SELECTOR'].includes(k))
+        return 'LINEUP';
+    return null;
+}
+function inferRoleTitleAndPreset(duties) {
+    const set = new Set(duties);
+    for (const key of ['FULL', 'AUCTION', 'TACTICS', 'LINEUP']) {
+        const presetDuties = CO_MANAGER_PRESETS[key].duties;
+        if (presetDuties.length === set.size && presetDuties.every((d) => set.has(d))) {
+            return { preset: key, roleTitle: CO_MANAGER_PRESETS[key].label };
+        }
+    }
+    if (duties.length === 0)
+        return { preset: 'CUSTOM', roleTitle: 'War Room Advisor (View Only)' };
+    return {
+        preset: 'CUSTOM',
+        roleTitle: duties.map((d) => DUTY_META[d].shortTag).join(' + '),
+    };
+}
+export function parseCoManagers(team) {
+    const out = [];
+    const seen = new Set();
+    try {
+        const parsed = team.coManagersJson ? JSON.parse(team.coManagersJson) : [];
+        if (Array.isArray(parsed)) {
+            for (const raw of parsed) {
+                if (!raw || typeof raw !== 'object')
+                    continue;
+                const rec = raw;
+                const userId = typeof rec.userId === 'string' ? rec.userId.trim() : '';
+                if (!userId || userId === team.managerId || seen.has(userId))
+                    continue;
+                const duties = Array.isArray(rec.duties)
+                    ? Array.from(new Set(rec.duties.filter((d) => typeof d === 'string' && VALID_DUTIES.has(d))))
+                    : [...ALL_CO_MANAGER_DUTIES];
+                const inferred = inferRoleTitleAndPreset(duties);
+                const roleTitle = typeof rec.roleTitle === 'string' && rec.roleTitle.trim().length > 0
+                    ? rec.roleTitle.trim()
+                    : inferred.roleTitle;
+                const preset = typeof rec.preset === 'string' && (rec.preset in CO_MANAGER_PRESETS || rec.preset === 'CUSTOM')
+                    ? rec.preset
+                    : inferred.preset;
+                seen.add(userId);
+                out.push({
+                    userId,
+                    preset,
+                    roleTitle,
+                    duties,
+                    assignedAt: typeof rec.assignedAt === 'string' ? rec.assignedAt : new Date().toISOString(),
+                });
+            }
+        }
+    }
+    catch {
+        // ignore malformed coManagersJson and fall back to assistantId
+    }
+    if (team.assistantId && team.assistantId !== team.managerId && !seen.has(team.assistantId)) {
+        out.unshift({
+            userId: team.assistantId,
+            preset: 'FULL',
+            roleTitle: CO_MANAGER_PRESETS.FULL.label,
+            duties: [...CO_MANAGER_PRESETS.FULL.duties],
+            assignedAt: new Date().toISOString(),
+        });
+    }
+    return out;
+}
+export function isUserTeamStaff(team, userId, memberRoleIds = []) {
+    if (team.managerId === userId)
+        return true;
+    if (team.assistantId === userId)
+        return true;
+    if (parseCoManagers(team).some((c) => c.userId === userId))
+        return true;
+    if (team.roleId && memberRoleIds.includes(team.roleId))
+        return true;
+    return false;
+}
+export function hasTeamDuty(team, userId, duty, opts) {
+    if (opts?.isAdmin) {
+        return { allowed: true, roleLabel: 'Commissioner / Admin', coManager: null };
+    }
+    if (team.managerId === userId) {
+        return { allowed: true, roleLabel: 'Head Manager', coManager: null };
+    }
+    const coManagers = parseCoManagers(team);
+    const cm = coManagers.find((c) => c.userId === userId) || null;
+    if (cm) {
+        if (!duty || cm.duties.includes(duty)) {
+            return { allowed: true, roleLabel: cm.roleTitle, coManager: cm };
+        }
+        const assignedText = cm.duties.length > 0 ? cm.duties.map((d) => DUTY_META[d].label).join(', ') : 'View Only';
+        return {
+            allowed: false,
+            roleLabel: cm.roleTitle,
+            coManager: cm,
+            error: `🔒 **Work Distribution Limit (${team.code}):** You are **${cm.roleTitle}** (assigned: \`${assignedText}\`).\n` +
+                `Only the Head Manager${team.managerId ? ` (<@${team.managerId}>)` : ''} or a Co-Manager assigned **${DUTY_META[duty].emoji} ${DUTY_META[duty].label}** can use this action *(grant via \`/comanager panel\`)*!`,
+        };
+    }
+    const hasTeamRole = Boolean(team.roleId && opts?.memberRoleIds?.includes(team.roleId));
+    if (hasTeamRole) {
+        // Allow legacy manually-roled team access only when no explicit Head Manager restriction overrides it
+        if (!duty || !team.managerId) {
+            return { allowed: true, roleLabel: 'Franchise Staff', coManager: null };
+        }
+    }
+    return {
+        allowed: false,
+        roleLabel: 'None',
+        coManager: null,
+        error: `🔒 **Top Secret!** Only **${team.name}**'s Head Manager or authorized Co-Managers can perform this action.`,
+    };
+}
+export function formatTeamStaffInline(team) {
+    const cms = parseCoManagers(team);
+    if (cms.length === 0)
+        return '';
+    return cms
+        .map((c) => {
+        const short = c.duties.length === ALL_CO_MANAGER_DUTIES.length
+            ? 'Full'
+            : c.duties.length === 0
+                ? 'View'
+                : c.duties.map((d) => DUTY_META[d].shortTag).join('/');
+        return `<@${c.userId}> [${short}]`;
+    })
+        .join(', ');
+}
+export function getEffectiveBidderId(team) {
+    return team.activeBidderId || team.managerId || parseCoManagers(team)[0]?.userId || team.assistantId || null;
+}
+/**
+ * LeagueMaster-style strict 1-bidder-per-team authority lookup for auction bidding & RTM.
+ */
+export async function resolveAuthorizedAuctionBidder(seasonId, userId, guild) {
+    const seasonTeams = await prisma.franchiseTeam.findMany({ where: { seasonId } });
+    const associated = seasonTeams.find((t) => t.activeBidderId === userId ||
+        t.managerId === userId ||
+        t.assistantId === userId ||
+        parseCoManagers(t).some((c) => c.userId === userId));
+    if (!associated) {
+        return {
+            authorized: false,
+            error: '❌ Only designated **Franchise Bidders** (`@🔨 Auction Bidder`) can bid in the auction!',
+        };
+    }
+    if (guild && (await isUserAdvisorInGuild(guild, associated.guildId, userId))) {
+        return {
+            authorized: false,
+            relatedTeam: associated,
+            error: '❌ Users with the **🎓 Advisor** role cannot bid or hold a team!',
+        };
+    }
+    const activeBidderId = getEffectiveBidderId(associated);
+    if (activeBidderId !== userId) {
+        const err = userId === associated.managerId
+            ? `❌ You delegated **${associated.code}**'s bidding authority to <@${activeBidderId}>. Run \`/comanager\` or \`/auction bidder manager\` to take it back.`
+            : `❌ Only **${associated.code}**'s active bidder (<@${activeBidderId}>) holds bidding authority! Ask your Manager (<@${associated.managerId}>) to grant **Auction Bidder** in \`/comanager\`.`;
+        return { authorized: false, relatedTeam: associated, activeBidderId, error: err };
+    }
+    return { authorized: true, team: associated, activeBidderId };
+}
+export async function ensureAuctionBidderRole(guild, guildId) {
+    const cfg = await prisma.guildConfig.findUnique({ where: { guildId } });
+    await guild.roles.fetch().catch(() => null);
+    let role = cfg?.bidderRoleId ? guild.roles.cache.get(cfg.bidderRoleId) : undefined;
+    if (!role) {
+        role = guild.roles.cache.find((r) => {
+            const low = r.name.toLowerCase();
+            return low === '🔨 auction bidder' || low.includes('auction bidder');
+        });
+    }
+    if (!role) {
+        role =
+            (await guild.roles
+                .create({
+                name: '🔨 Auction Bidder',
+                color: '#F59E0B',
+                hoist: false,
+                mentionable: true,
+                reason: 'CricVerse Live Auction Bidder-Only Access Role',
+            })
+                .catch(() => null)) ?? undefined;
+    }
+    if (role && cfg?.bidderRoleId !== role.id) {
+        await prisma.guildConfig.update({
+            where: { guildId },
+            data: { bidderRoleId: role.id },
+        }).catch(() => { });
+    }
+    return role?.id || null;
+}
+export async function ensureAdvisorRole(guild, guildId) {
+    const cfg = await prisma.guildConfig.findUnique({ where: { guildId } });
+    await guild.roles.fetch().catch(() => null);
+    let role = cfg?.advisorRoleId ? guild.roles.cache.get(cfg.advisorRoleId) : undefined;
+    if (!role) {
+        role = guild.roles.cache.find((r) => {
+            const low = r.name.toLowerCase();
+            return low === '🎓 advisor' || low === 'advisor' || low.includes('advisor');
+        });
+    }
+    if (!role) {
+        role =
+            (await guild.roles
+                .create({
+                name: '🎓 Advisor',
+                color: '#14B8A6',
+                hoist: true,
+                mentionable: true,
+                reason: 'CricVerse League Advisor Role (War Room visibility to help managers, cannot claim teams)',
+            })
+                .catch(() => null)) ?? undefined;
+    }
+    if (role && cfg?.advisorRoleId !== role.id) {
+        await prisma.guildConfig
+            .update({
+            where: { guildId },
+            data: { advisorRoleId: role.id },
+        })
+            .catch(() => { });
+    }
+    return role?.id || null;
+}
+export function isMemberAdvisor(member, advisorRoleId) {
+    if (!member || !('roles' in member) || !member.roles)
+        return false;
+    const cache = 'cache' in member.roles ? member.roles.cache : null;
+    if (cache) {
+        if (advisorRoleId && cache.has(advisorRoleId))
+            return true;
+        for (const r of cache.values()) {
+            if (typeof r?.name === 'string' && r.name.toLowerCase().includes('advisor'))
+                return true;
+        }
+        return false;
+    }
+    if (Array.isArray(member.roles) && advisorRoleId) {
+        return member.roles.includes(advisorRoleId);
+    }
+    return false;
+}
+export async function isUserAdvisorInGuild(guild, guildId, userId) {
+    if (!guild)
+        return false;
+    const cfg = await prisma.guildConfig.findUnique({
+        where: { guildId },
+        select: { advisorRoleId: true },
+    }).catch(() => null);
+    const member = await guild.members.fetch(userId).catch(() => null);
+    return isMemberAdvisor(member, cfg?.advisorRoleId);
+}
+export async function syncAdvisorChannelPermissions(guild, guildId, seasonId) {
+    const advisorRoleId = await ensureAdvisorRole(guild, guildId);
+    if (!advisorRoleId)
+        return { advisorRoleId: null, updatedChannels: 0 };
+    const cfg = await prisma.guildConfig.findUnique({ where: { guildId } });
+    const teams = seasonId
+        ? await prisma.franchiseTeam.findMany({ where: { seasonId } })
+        : [];
+    const teamOfficeIds = new Set(teams.map((t) => t.officeChannelId).filter((id) => Boolean(id)));
+    await guild.channels.fetch().catch(() => null);
+    let updatedChannels = 0;
+    for (const ch of guild.channels.cache.values()) {
+        if (ch.type !== ChannelType.GuildText || !('permissionOverwrites' in ch))
+            continue;
+        const norm = ch.name.toLowerCase().replace(/[^a-z0-9-]+/g, '');
+        const isWarRoom = teamOfficeIds.has(ch.id) || norm.endsWith('war-room');
+        const isCoachesLounge = norm.includes('coaches-lounge');
+        const isAuctionHall = (cfg?.auctionChannelId && ch.id === cfg.auctionChannelId) || norm.includes('auction-hall');
+        if (isWarRoom || isCoachesLounge) {
+            await ch.permissionOverwrites
+                .edit(advisorRoleId, {
+                ViewChannel: true,
+                SendMessages: true,
+                ReadMessageHistory: true,
+                EmbedLinks: true,
+                AttachFiles: true,
+                UseApplicationCommands: true,
+            })
+                .then(() => {
+                updatedChannels++;
+            })
+                .catch(() => { });
+        }
+        else if (isAuctionHall) {
+            await ch.permissionOverwrites
+                .edit(advisorRoleId, {
+                ViewChannel: true,
+                ReadMessageHistory: true,
+                SendMessages: false,
+                UseApplicationCommands: false,
+            })
+                .then(() => {
+                updatedChannels++;
+            })
+                .catch(() => { });
+        }
+    }
+    return { advisorRoleId, updatedChannels };
+}
+export async function toggleGuildAdvisorRole(opts) {
+    if (opts.targetIsBot) {
+        return { success: false, message: '❌ Bots cannot be assigned the **🎓 Advisor** role.' };
+    }
+    const advisorRoleId = await ensureAdvisorRole(opts.guild, opts.guildId);
+    if (!advisorRoleId) {
+        return { success: false, message: '❌ Failed to create/find the **🎓 Advisor** role (check Manage Roles permission).' };
+    }
+    const member = await opts.guild.members.fetch(opts.targetUserId).catch(() => null);
+    if (!member) {
+        return { success: false, message: `❌ Could not find user <@${opts.targetUserId}> in this server.` };
+    }
+    const currentlyAdvisor = isMemberAdvisor(member, advisorRoleId);
+    const mode = opts.mode || 'toggle';
+    const shouldRemove = mode === 'remove' || (mode === 'toggle' && currentlyAdvisor);
+    if (shouldRemove) {
+        if (!currentlyAdvisor) {
+            return { success: false, message: `ℹ️ <@${opts.targetUserId}> does not have the **🎓 Advisor** role.` };
+        }
+        for (const r of member.roles.cache.values()) {
+            if (r.id === advisorRoleId || r.name.toLowerCase().includes('advisor')) {
+                await member.roles.remove(r.id).catch(() => { });
+            }
+        }
+        return {
+            success: true,
+            message: `✅ Removed **🎓 Advisor** from <@${opts.targetUserId}>. They may now apply for or join a franchise.`,
+        };
+    }
+    const existingTeam = await resolveUserTeam(opts.seasonId, opts.targetUserId);
+    if (existingTeam) {
+        return {
+            success: false,
+            message: `❌ <@${opts.targetUserId}> currently holds a team role on ${existingTeam.emoji} **${existingTeam.name}**!\n` +
+                `Remove them first (\`/admin sack ${existingTeam.code}\` or \`/comanager remove\`) because **🎓 Advisors** can see all War Rooms and cannot hold a team.`,
+        };
+    }
+    await member.roles.add(advisorRoleId);
+    const syncRes = await syncAdvisorChannelPermissions(opts.guild, opts.guildId, opts.seasonId);
+    return {
+        success: true,
+        message: `🎓 <@${opts.targetUserId}> is now a league **<@&${advisorRoleId}>**!\n` +
+            `• **Permissions Synced:** Can view & advise in **${syncRes.updatedChannels} rooms** (all War Rooms, Coaches Lounge & Auction Hall)\n` +
+            `• **Team Restriction:** Blocked from taking, managing, or bidding for any franchise.`,
+    };
+}
+export async function syncMemberBidderRole(guild, guildId, userId, add) {
+    if (!guild || !userId)
+        return false;
+    const bidderRoleId = await ensureAuctionBidderRole(guild, guildId);
+    if (!bidderRoleId)
+        return false;
+    const member = await guild.members.fetch(userId).catch(() => null);
+    if (!member)
+        return false;
+    if (add)
+        await member.roles.add(bidderRoleId).catch(() => { });
+    else
+        await member.roles.remove(bidderRoleId).catch(() => { });
+    return true;
+}
+export async function applyAuctionRoomPermissions(guild, guildId, mode = 'spectate') {
+    const cfg = await prisma.guildConfig.findUnique({ where: { guildId } });
+    const chId = cfg?.auctionChannelId;
+    if (!chId)
+        return { ok: false };
+    const chan = await guild.channels.fetch(chId).catch(() => null);
+    if (!chan || !('permissionOverwrites' in chan) || chan.type === ChannelType.GuildCategory) {
+        return { ok: false, channelId: chId };
+    }
+    const bidderRoleId = await ensureAuctionBidderRole(guild, guildId);
+    const advisorRoleId = await ensureAdvisorRole(guild, guildId);
+    const botId = guild.members.me?.id;
+    await guild.roles.fetch().catch(() => null);
+    const unverifiedRole = guild.roles.cache.find((r) => r.name.toLowerCase() === 'unverified') || null;
+    const staffRoles = guild.roles.cache.filter((r) => r.id === cfg?.staffRoleId ||
+        ['head admin', 'admin', 'moderator', 'tournament mod'].some((k) => r.name.toLowerCase().includes(k)));
+    try {
+        if (mode === 'unlock') {
+            const overwrites = [
+                { id: guild.roles.everyone.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] },
+                ...(unverifiedRole
+                    ? [{ id: unverifiedRole.id, deny: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] }]
+                    : []),
+            ];
+            await chan.permissionOverwrites.set(overwrites);
+            return { ok: true, channelId: chId, bidderRoleId };
+        }
+        const overwrites = [
+            mode === 'private'
+                ? {
+                    id: guild.roles.everyone.id,
+                    deny: [
+                        PermissionFlagsBits.ViewChannel,
+                        PermissionFlagsBits.SendMessages,
+                        PermissionFlagsBits.UseApplicationCommands,
+                    ],
+                }
+                : {
+                    id: guild.roles.everyone.id,
+                    allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory],
+                    deny: [PermissionFlagsBits.SendMessages, PermissionFlagsBits.UseApplicationCommands],
+                },
+            ...(unverifiedRole
+                ? [
+                    {
+                        id: unverifiedRole.id,
+                        deny: [
+                            PermissionFlagsBits.ViewChannel,
+                            PermissionFlagsBits.SendMessages,
+                            PermissionFlagsBits.UseApplicationCommands,
+                        ],
+                    },
+                ]
+                : []),
+            ...(botId
+                ? [
+                    {
+                        id: botId,
+                        allow: [
+                            PermissionFlagsBits.ViewChannel,
+                            PermissionFlagsBits.SendMessages,
+                            PermissionFlagsBits.ManageMessages,
+                            PermissionFlagsBits.ManageChannels,
+                            PermissionFlagsBits.EmbedLinks,
+                            PermissionFlagsBits.AttachFiles,
+                            PermissionFlagsBits.AddReactions,
+                        ],
+                    },
+                ]
+                : []),
+            ...(bidderRoleId
+                ? [
+                    {
+                        id: bidderRoleId,
+                        allow: [
+                            PermissionFlagsBits.ViewChannel,
+                            PermissionFlagsBits.SendMessages,
+                            PermissionFlagsBits.ReadMessageHistory,
+                        ],
+                        deny: [PermissionFlagsBits.UseApplicationCommands],
+                    },
+                ]
+                : []),
+            ...(advisorRoleId
+                ? [
+                    {
+                        id: advisorRoleId,
+                        allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory],
+                        deny: [PermissionFlagsBits.SendMessages, PermissionFlagsBits.UseApplicationCommands],
+                    },
+                ]
+                : []),
+            ...staffRoles.map((r) => ({
+                id: r.id,
+                allow: [
+                    PermissionFlagsBits.ViewChannel,
+                    PermissionFlagsBits.ReadMessageHistory,
+                ],
+                deny: [PermissionFlagsBits.SendMessages, PermissionFlagsBits.UseApplicationCommands],
+            })),
+        ];
+        await chan.permissionOverwrites.set(overwrites);
+        return { ok: true, channelId: chId, bidderRoleId };
+    }
+    catch {
+        return { ok: false, channelId: chId, bidderRoleId };
+    }
+}
+export async function syncAllSeasonBidders(guild, seasonId, guildId) {
+    if (!guild)
+        return 0;
+    const bidderRoleId = await ensureAuctionBidderRole(guild, guildId);
+    if (!bidderRoleId)
+        return 0;
+    const teams = await prisma.franchiseTeam.findMany({ where: { seasonId } });
+    const activeIds = new Set();
+    const inactiveIds = new Set();
+    for (const t of teams) {
+        const active = getEffectiveBidderId(t);
+        if (active) {
+            activeIds.add(active);
+            if (t.activeBidderId !== active) {
+                await prisma.franchiseTeam.update({ where: { id: t.id }, data: { activeBidderId: active } }).catch(() => { });
+            }
+        }
+        if (t.managerId && t.managerId !== active)
+            inactiveIds.add(t.managerId);
+        if (t.assistantId && t.assistantId !== active)
+            inactiveIds.add(t.assistantId);
+        for (const cm of parseCoManagers(t)) {
+            if (cm.userId !== active)
+                inactiveIds.add(cm.userId);
+        }
+    }
+    for (const uid of inactiveIds) {
+        if (activeIds.has(uid))
+            continue;
+        const m = await guild.members.fetch(uid).catch(() => null);
+        if (m && m.roles.cache.has(bidderRoleId)) {
+            await m.roles.remove(bidderRoleId).catch(() => { });
+        }
+    }
+    let count = 0;
+    for (const uid of activeIds) {
+        const m = await guild.members.fetch(uid).catch(() => null);
+        if (m) {
+            if (!m.roles.cache.has(bidderRoleId)) {
+                await m.roles.add(bidderRoleId).catch(() => { });
+            }
+            count++;
+        }
+    }
+    return count;
+}
+export async function switchTeamActiveBidder(opts) {
+    let team = null;
+    if (opts.teamArg && opts.isAdmin) {
+        const code = resolveTeamCode(opts.teamArg);
+        if (!code)
+            return { success: false, message: `❌ Unknown IPL franchise \`${opts.teamArg}\`.` };
+        team = await prisma.franchiseTeam.findUnique({
+            where: { seasonId_code: { seasonId: opts.seasonId, code } },
+        });
+    }
+    else {
+        team = await resolveUserTeam(opts.seasonId, opts.requesterId);
+    }
+    if (!team) {
+        return { success: false, message: '❌ Only a Franchise Manager or Admin can manage Auction Bidder authority.' };
+    }
+    const coManagers = parseCoManagers(team);
+    const currentBidder = getEffectiveBidderId(team);
+    if (!opts.targetArg) {
+        const coList = coManagers.length > 0 ? coManagers.map((c) => `<@${c.userId}> (${c.roleTitle})`).join(', ') : '`Unassigned`';
+        return {
+            success: true,
+            message: `🔨 **Auction Bidder Authority — ${team.emoji} ${team.name}**\n` +
+                `• **Head Manager:** ${team.managerId ? `<@${team.managerId}>` : '`Unassigned`'}\n` +
+                `• **Co-Managers:** ${coList}\n` +
+                `• **Active Bidder (\`@🔨 Auction Bidder\`):** ${currentBidder ? `<@${currentBidder}>` : '`None`'}\n` +
+                `*Switch anytime: \`/auction bidder manager\`, \`/auction bidder assistant\`, \`/auction bidder @user\`, or \`/comanager panel\`*`,
+        };
+    }
+    if (!opts.isAdmin && team.managerId !== opts.requesterId) {
+        return {
+            success: false,
+            message: `❌ Only the Franchise Manager (${team.managerId ? `<@${team.managerId}>` : 'TBD'}) can transfer bidder authority!`,
+        };
+    }
+    const arg = opts.targetArg.toLowerCase();
+    let nextBidderId = null;
+    let nextRoleLabel = '';
+    if (['manager', 'mgr', 'self', 'me', 'captain', 'cap'].includes(arg)) {
+        if (!team.managerId)
+            return { success: false, message: `❌ ${team.code} has no Manager assigned.` };
+        nextBidderId = team.managerId;
+        nextRoleLabel = 'Franchise Manager';
+    }
+    else if (['assistant', 'asst', 'vc', 'vicecaptain', 'comanager', 'co-manager'].includes(arg)) {
+        const auctionCo = coManagers.find((c) => c.duties.includes('AUCTION')) || coManagers[0];
+        if (!auctionCo) {
+            return {
+                success: false,
+                message: `❌ ${team.code} has no Co-Manager assigned yet! Appoint one anytime via \`/comanager assign @user\` (or \`/comanager panel\`).`,
+            };
+        }
+        nextBidderId = auctionCo.userId;
+        nextRoleLabel = auctionCo.roleTitle;
+    }
+    else {
+        const cleanId = arg.replace(/[<@!>]/g, '');
+        const matchedCo = coManagers.find((c) => c.userId === cleanId);
+        if (cleanId && (cleanId === team.managerId || matchedCo || opts.isAdmin)) {
+            nextBidderId = cleanId;
+            nextRoleLabel = matchedCo ? matchedCo.roleTitle : cleanId === team.managerId ? 'Franchise Manager' : 'Designated Bidder';
+        }
+        else {
+            return {
+                success: false,
+                message: '❌ Specify `manager`, `assistant`, or `@user` (must be one of your Co-Managers).',
+            };
+        }
+    }
+    // Ensure the targeted Co-Manager has AUCTION duty enabled in coManagersJson
+    const updatedCoManagers = coManagers.map((c) => {
+        if (c.userId !== nextBidderId || c.duties.includes('AUCTION'))
+            return c;
+        const nextDuties = [...c.duties, 'AUCTION'];
+        const inferred = inferRoleTitleAndPreset(nextDuties);
+        return { ...c, duties: nextDuties, preset: inferred.preset, roleTitle: inferred.roleTitle };
+    });
+    if (currentBidder && currentBidder !== nextBidderId) {
+        await syncMemberBidderRole(opts.guild, opts.guildId, currentBidder, false);
+    }
+    await prisma.franchiseTeam.update({
+        where: { id: team.id },
+        data: {
+            activeBidderId: nextBidderId,
+            coManagersJson: JSON.stringify(updatedCoManagers),
+        },
+    });
+    await syncMemberBidderRole(opts.guild, opts.guildId, nextBidderId, true);
+    return {
+        success: true,
+        message: `✅ **Auction Bidder Updated for ${team.emoji} ${team.name}!**\n` +
+            `• **Active Bidder:** <@${nextBidderId}> (**${nextRoleLabel}**)\n` +
+            `• Only <@${nextBidderId}> now holds the \`@🔨 Auction Bidder\` role & live auction bidding access!`,
+    };
+}
+export async function resolveUserTeam(seasonId, userId, memberRoleIds = []) {
+    const allTeams = await prisma.franchiseTeam.findMany({
+        where: { seasonId },
+        orderBy: { code: 'asc' },
+    });
+    const byDirect = allTeams.find((t) => t.managerId === userId ||
+        t.assistantId === userId ||
+        parseCoManagers(t).some((c) => c.userId === userId)) || null;
+    if (byDirect)
+        return byDirect;
+    if (memberRoleIds.length > 0) {
+        return allTeams.find((t) => Boolean(t.roleId && memberRoleIds.includes(t.roleId))) || null;
+    }
+    return null;
+}
+async function doesUserStaffOtherTeam(seasonId, userId, excludeTeamId) {
+    const allTeams = await prisma.franchiseTeam.findMany({ where: { seasonId } });
+    return allTeams.some((t) => t.id !== excludeTeamId &&
+        (t.managerId === userId || t.assistantId === userId || parseCoManagers(t).some((c) => c.userId === userId)));
+}
+export async function syncMemberTeamRole(guild, userId, roleId, coachRoleId, add) {
+    if (!guild)
+        return;
+    const member = await guild.members.fetch(userId).catch(() => null);
+    if (!member)
+        return;
+    if (roleId) {
+        if (add)
+            await member.roles.add(roleId).catch(() => { });
+        else
+            await member.roles.remove(roleId).catch(() => { });
+    }
+    if (coachRoleId) {
+        if (add)
+            await member.roles.add(coachRoleId).catch(() => { });
+        else
+            await member.roles.remove(coachRoleId).catch(() => { });
+    }
+}
+export async function submitManagerApplication(opts) {
+    const teamCode = resolveTeamCode(opts.teamInput);
+    if (!teamCode) {
+        return {
+            success: false,
+            message: `❌ Unknown IPL franchise \`${opts.teamInput}\`. Choose from: **MI, CSK, RCB, KKR, SRH, DC, RR, PBKS, LSG, GT, KTK, RPS**.`,
+        };
+    }
+    const { config, season, teams } = await getOrCreateActiveSeason(opts.guildId);
+    if (!config.registrationOpen) {
+        return { success: false, message: '🔒 Manager registrations are currently closed.' };
+    }
+    if (await isUserAdvisorInGuild(opts.guild, opts.guildId, opts.userId)) {
+        return {
+            success: false,
+            message: '🎓 You hold the **Advisor** role and can see every team’s private War Room to help managers — Advisors cannot apply for or take a team!',
+        };
+    }
+    const alreadyManages = teams.find((t) => t.managerId === opts.userId);
+    if (alreadyManages) {
+        return {
+            success: false,
+            message: `❌ You already manage ${alreadyManages.emoji} **${alreadyManages.name}**!`,
+        };
+    }
+    const alreadyCoManages = teams.find((t) => t.assistantId === opts.userId || parseCoManagers(t).some((c) => c.userId === opts.userId));
+    if (alreadyCoManages) {
+        return {
+            success: false,
+            message: `❌ You are already a Co-Manager for ${alreadyCoManages.emoji} **${alreadyCoManages.name}**! Run \`/comanager leave\` first before applying to manage another franchise.`,
+        };
+    }
+    const targetTeam = teams.find((t) => t.code === teamCode);
+    if (!targetTeam) {
+        return { success: false, message: '❌ Team not initialized in this season.' };
+    }
+    if (targetTeam.managerId) {
+        return {
+            success: false,
+            message: `❌ ${targetTeam.emoji} **${targetTeam.name}** already has a manager (<@${targetTeam.managerId}>). Pick another available franchise!`,
+        };
+    }
+    const existingPending = await prisma.managerApplication.findFirst({
+        where: {
+            seasonId: season.id,
+            userId: opts.userId,
+            status: 'PENDING',
+        },
+    });
+    if (existingPending) {
+        return {
+            success: false,
+            message: `⏳ You already have a pending application for **${existingPending.teamCode}**. Wait for admin review.`,
+        };
+    }
+    if (config.autoApproveApps) {
+        const [app, updatedTeam] = await prisma.$transaction([
+            prisma.managerApplication.create({
+                data: {
+                    seasonId: season.id,
+                    guildId: opts.guildId,
+                    userId: opts.userId,
+                    username: opts.username,
+                    teamCode,
+                    pitchNote: opts.pitchNote || null,
+                    status: 'APPROVED',
+                },
+            }),
+            prisma.franchiseTeam.update({
+                where: { id: targetTeam.id },
+                data: { managerId: opts.userId, activeBidderId: opts.userId },
+            }),
+        ]);
+        await syncMemberTeamRole(opts.guild || null, opts.userId, updatedTeam.roleId, config.coachRoleId, true);
+        await syncMemberBidderRole(opts.guild || null, opts.guildId, opts.userId, true);
+        return {
+            success: true,
+            autoApproved: true,
+            application: app,
+            team: updatedTeam,
+            message: `🎉 **Welcome to CricVerse!** You are now the official Manager of ${updatedTeam.emoji} **${updatedTeam.name}**!` +
+                (updatedTeam.officeChannelId ? ` Your private war room <#${updatedTeam.officeChannelId}> is now unlocked!` : ''),
+        };
+    }
+    const application = await prisma.managerApplication.create({
+        data: {
+            seasonId: season.id,
+            guildId: opts.guildId,
+            userId: opts.userId,
+            username: opts.username,
+            teamCode,
+            pitchNote: opts.pitchNote || null,
+            status: 'PENDING',
+        },
+    });
+    return {
+        success: true,
+        autoApproved: false,
+        application,
+        team: targetTeam,
+        message: `📝 Application submitted for ${targetTeam.emoji} **${targetTeam.name}**! Staff will review your registration shortly.`,
+    };
+}
+export async function approveApplication(applicationId, reviewerId, guild) {
+    const app = await prisma.managerApplication.findUnique({ where: { id: applicationId } });
+    if (!app || app.status !== 'PENDING') {
+        return { success: false, message: '❌ Application not found or already reviewed.' };
+    }
+    const existingOwnership = await prisma.franchiseTeam.findFirst({
+        where: { seasonId: app.seasonId, managerId: app.userId },
+    });
+    if (existingOwnership) {
+        return {
+            success: false,
+            message: `❌ <@${app.userId}> already manages ${existingOwnership.emoji} **${existingOwnership.name}**.`,
+        };
+    }
+    if (await isUserAdvisorInGuild(guild, app.guildId, app.userId)) {
+        return {
+            success: false,
+            message: `❌ <@${app.userId}> holds the **🎓 Advisor** role (full War Room access) and cannot take a franchise! Remove their Advisor role first.`,
+        };
+    }
+    const team = await prisma.franchiseTeam.findUnique({
+        where: { seasonId_code: { seasonId: app.seasonId, code: app.teamCode } },
+    });
+    if (!team)
+        return { success: false, message: '❌ Franchise not found.' };
+    if (team.managerId) {
+        return { success: false, message: `❌ **${team.name}** was already claimed by <@${team.managerId}>.` };
+    }
+    const updatedTeam = await prisma.$transaction(async (tx) => {
+        await tx.managerApplication.update({
+            where: { id: applicationId },
+            data: { status: 'APPROVED', reviewedById: reviewerId },
+        });
+        return await tx.franchiseTeam.update({
+            where: { id: team.id },
+            data: { managerId: app.userId, activeBidderId: app.userId },
+        });
+    });
+    const cfg = await prisma.guildConfig.findUnique({ where: { guildId: app.guildId } });
+    await syncMemberTeamRole(guild || null, app.userId, updatedTeam.roleId, cfg?.coachRoleId, true);
+    await syncMemberBidderRole(guild || null, app.guildId, app.userId, true);
+    return {
+        success: true,
+        team: updatedTeam,
+        applicantId: app.userId,
+        message: `✅ Approved! <@${app.userId}> is now the Manager of ${updatedTeam.emoji} **${updatedTeam.name}**.`,
+    };
+}
+export async function rejectApplication(applicationId, reviewerId) {
+    const app = await prisma.managerApplication.findUnique({ where: { id: applicationId } });
+    if (!app || app.status !== 'PENDING') {
+        return { success: false, message: '❌ Application not found or already reviewed.' };
+    }
+    await prisma.managerApplication.update({
+        where: { id: applicationId },
+        data: { status: 'REJECTED', reviewedById: reviewerId },
+    });
+    return {
+        success: true,
+        message: `❌ Application by <@${app.userId}> for **${app.teamCode}** was rejected.`,
+    };
+}
+export async function assignTeamManager(opts) {
+    const code = resolveTeamCode(opts.teamInput);
+    if (!code)
+        return { success: false, message: `❌ Unknown IPL team \`${opts.teamInput}\`.` };
+    const team = await prisma.franchiseTeam.findUnique({
+        where: { seasonId_code: { seasonId: opts.seasonId, code } },
+    });
+    if (!team)
+        return { success: false, message: '❌ Team not found.' };
+    if (await isUserAdvisorInGuild(opts.guild, opts.guildId, opts.userId)) {
+        return {
+            success: false,
+            message: `❌ <@${opts.userId}> holds the **🎓 Advisor** role (full War Room access) and cannot take a team! Remove their Advisor role first via \`/admin advisor\`.`,
+        };
+    }
+    const previousTeam = await prisma.franchiseTeam.findFirst({
+        where: { seasonId: opts.seasonId, managerId: opts.userId },
+    });
+    if (previousTeam && previousTeam.id !== team.id) {
+        await prisma.franchiseTeam.update({
+            where: { id: previousTeam.id },
+            data: { managerId: null },
+        });
+    }
+    // If this user was listed in coManagers/assistantId on this or another team, clean it cleanly
+    const allSeasonTeams = await prisma.franchiseTeam.findMany({ where: { seasonId: opts.seasonId } });
+    const cfg = await prisma.guildConfig.findUnique({ where: { guildId: opts.guildId } });
+    for (const st of allSeasonTeams) {
+        const existingCms = parseCoManagers(st);
+        if (st.assistantId === opts.userId || existingCms.some((c) => c.userId === opts.userId)) {
+            const pruned = existingCms.filter((c) => c.userId !== opts.userId);
+            await prisma.franchiseTeam.update({
+                where: { id: st.id },
+                data: {
+                    coManagersJson: JSON.stringify(pruned),
+                    assistantId: pruned[0]?.userId ?? null,
+                },
+            });
+            if (st.id !== team.id) {
+                await syncMemberTeamRole(opts.guild || null, opts.userId, st.roleId, null, false);
+            }
+        }
+    }
+    if (team.managerId && team.managerId !== opts.userId) {
+        await syncMemberTeamRole(opts.guild || null, team.managerId, team.roleId, cfg?.coachRoleId, false);
+        if (!team.activeBidderId || team.activeBidderId === team.managerId) {
+            await syncMemberBidderRole(opts.guild || null, opts.guildId, team.managerId, false);
+        }
+    }
+    const nextActive = !team.activeBidderId || team.activeBidderId === team.managerId ? opts.userId : team.activeBidderId;
+    const updated = await prisma.franchiseTeam.update({
+        where: { id: team.id },
+        data: { managerId: opts.userId, activeBidderId: nextActive },
+    });
+    await syncMemberTeamRole(opts.guild || null, opts.userId, updated.roleId, cfg?.coachRoleId, true);
+    if (nextActive === opts.userId) {
+        await syncMemberBidderRole(opts.guild || null, opts.guildId, opts.userId, true);
+    }
+    return {
+        success: true,
+        team: updated,
+        message: `✅ <@${opts.userId}> assigned as Manager of ${updated.emoji} **${updated.name}**!`,
+    };
+}
+export async function sackTeamManager(opts) {
+    const code = resolveTeamCode(opts.teamInput);
+    if (!code)
+        return { success: false, message: `❌ Unknown IPL team \`${opts.teamInput}\`.` };
+    const team = await prisma.franchiseTeam.findUnique({
+        where: { seasonId_code: { seasonId: opts.seasonId, code } },
+    });
+    if (!team)
+        return { success: false, message: '❌ Team not found.' };
+    if (!team.managerId) {
+        return { success: false, message: `⚠️ ${team.emoji} **${team.name}** currently has no manager.` };
+    }
+    const sackedId = team.managerId;
+    const cfg = await prisma.guildConfig.findUnique({ where: { guildId: opts.guildId } });
+    await syncMemberTeamRole(opts.guild || null, sackedId, team.roleId, cfg?.coachRoleId, false);
+    if (team.activeBidderId === sackedId || !team.activeBidderId) {
+        await syncMemberBidderRole(opts.guild || null, opts.guildId, sackedId, false);
+    }
+    await prisma.franchiseTeam.update({
+        where: { id: team.id },
+        data: {
+            managerId: null,
+            ...(team.activeBidderId === sackedId ? { activeBidderId: team.assistantId || null } : {}),
+        },
+    });
+    return {
+        success: true,
+        message: `🚨 <@${sackedId}> has been relieved from managing ${team.emoji} **${team.name}**. The franchise slot is now open!`,
+    };
+}
+async function resolveTeamForCoManagerMutation(opts) {
+    if (opts.teamInput && opts.isAdmin) {
+        const code = resolveTeamCode(opts.teamInput);
+        if (!code)
+            return { team: null, error: `❌ Unknown IPL team \`${opts.teamInput}\`.` };
+        const t = await prisma.franchiseTeam.findUnique({
+            where: { seasonId_code: { seasonId: opts.seasonId, code } },
+        });
+        return { team: t, error: t ? undefined : '❌ Team not found.' };
+    }
+    const managed = await prisma.franchiseTeam.findFirst({
+        where: { seasonId: opts.seasonId, managerId: opts.actorId },
+    });
+    if (managed)
+        return { team: managed };
+    const associated = await resolveUserTeam(opts.seasonId, opts.actorId);
+    if (associated) {
+        return {
+            team: null,
+            error: `❌ Only ${associated.emoji} **${associated.name}**'s Head Manager${associated.managerId ? ` (<@${associated.managerId}>)` : ''} can appoint, edit, or remove Co-Managers!`,
+        };
+    }
+    return {
+        team: null,
+        error: '❌ You must be the Head Manager of an IPL franchise to manage Co-Managers.',
+    };
+}
+export async function assignOrUpdateTeamCoManager(opts) {
+    const { team, error } = await resolveTeamForCoManagerMutation({
+        seasonId: opts.seasonId,
+        actorId: opts.actorId,
+        isAdmin: opts.isAdmin,
+        teamInput: opts.teamInput,
+    });
+    if (!team)
+        return { success: false, message: error || '❌ Franchise not found.' };
+    if (opts.targetIsBot) {
+        return { success: false, message: '❌ Bots cannot be appointed as Co-Managers!' };
+    }
+    if (opts.targetUserId === team.managerId) {
+        return {
+            success: false,
+            message: `❌ <@${opts.targetUserId}> is already the **Head Manager** of ${team.emoji} **${team.name}**! Pick a teammate or friend to share duties with.`,
+        };
+    }
+    if (await isUserAdvisorInGuild(opts.guild, opts.guildId, opts.targetUserId)) {
+        return {
+            success: false,
+            message: `❌ <@${opts.targetUserId}> holds the **🎓 Advisor** role and can see all War Rooms, so they cannot take or co-manage a team! Remove their Advisor role first.`,
+        };
+    }
+    if (!opts.isAdmin) {
+        const rival = await prisma.franchiseTeam.findMany({ where: { seasonId: opts.seasonId } });
+        const other = rival.find((t) => t.id !== team.id &&
+            (t.managerId === opts.targetUserId ||
+                t.assistantId === opts.targetUserId ||
+                parseCoManagers(t).some((c) => c.userId === opts.targetUserId)));
+        if (other) {
+            return {
+                success: false,
+                message: `❌ <@${opts.targetUserId}> already serves on ${other.emoji} **${other.name}**! One person cannot access two franchises' private War Rooms.`,
+            };
+        }
+    }
+    const currentList = parseCoManagers(team);
+    const existingIdx = currentList.findIndex((c) => c.userId === opts.targetUserId);
+    if (existingIdx < 0 && currentList.length >= MAX_CO_MANAGERS_PER_TEAM) {
+        return {
+            success: false,
+            message: `❌ ${team.emoji} **${team.name}** already has the max **${MAX_CO_MANAGERS_PER_TEAM} Co-Managers**! Remove one in \`/comanager panel\` or \`/comanager remove @user\` first.`,
+        };
+    }
+    const presetKey = opts.preset || 'FULL';
+    const presetDef = CO_MANAGER_PRESETS[presetKey];
+    const newEntry = {
+        userId: opts.targetUserId,
+        preset: presetKey,
+        roleTitle: presetDef.label,
+        duties: [...presetDef.duties],
+        assignedAt: existingIdx >= 0 ? currentList[existingIdx].assignedAt : new Date().toISOString(),
+    };
+    const nextList = [...currentList];
+    if (existingIdx >= 0)
+        nextList[existingIdx] = newEntry;
+    else
+        nextList.push(newEntry);
+    const prevBidder = getEffectiveBidderId(team);
+    const shouldTransferBidder = Boolean(opts.grantBidder ?? presetDef.grantBidder) || (!team.managerId && !team.activeBidderId);
+    const nextActiveBidder = shouldTransferBidder ? opts.targetUserId : team.activeBidderId || team.managerId || nextList[0]?.userId || null;
+    const updated = await prisma.franchiseTeam.update({
+        where: { id: team.id },
+        data: {
+            coManagersJson: JSON.stringify(nextList),
+            assistantId: nextList[0]?.userId ?? null,
+            activeBidderId: nextActiveBidder,
+        },
+    });
+    const cfg = await prisma.guildConfig.findUnique({ where: { guildId: opts.guildId } });
+    await syncMemberTeamRole(opts.guild || null, opts.targetUserId, updated.roleId, cfg?.coachRoleId, true);
+    if (shouldTransferBidder && nextActiveBidder) {
+        if (prevBidder && prevBidder !== nextActiveBidder) {
+            await syncMemberBidderRole(opts.guild || null, opts.guildId, prevBidder, false);
+        }
+        await syncMemberBidderRole(opts.guild || null, opts.guildId, nextActiveBidder, true);
+    }
+    const dutyTags = newEntry.duties.map((d) => `${DUTY_META[d].emoji} ${DUTY_META[d].label}`).join(' • ');
+    return {
+        success: true,
+        team: updated,
+        message: `${presetDef.emoji} **Co-Manager ${existingIdx >= 0 ? 'Updated' : 'Appointed'} — ${updated.emoji} ${updated.name}!**\n` +
+            `• **Co-Manager:** <@${opts.targetUserId}> (**${presetDef.label}**)\n` +
+            `• **Assigned Work:** ${dutyTags}\n` +
+            `• **Access Granted:** ${updated.roleId ? `<@&${updated.roleId}>` : 'Franchise Role'}` +
+            `${updated.officeChannelId ? ` & <#${updated.officeChannelId}>` : ''}` +
+            `${nextActiveBidder === opts.targetUserId ? ` + **\`@🔨 Auction Bidder\`**` : ''}\n` +
+            `*Customize duties or hand over Auction Bidding anytime in \`/comanager panel\`!*`,
+    };
+}
+export async function updateCoManagerDuties(opts) {
+    const { team, error } = await resolveTeamForCoManagerMutation({
+        seasonId: opts.seasonId,
+        actorId: opts.actorId,
+        isAdmin: opts.isAdmin,
+        teamInput: opts.teamInput,
+    });
+    if (!team)
+        return { success: false, message: error || '❌ Franchise not found.' };
+    const currentList = parseCoManagers(team);
+    const idx = currentList.findIndex((c) => c.userId === opts.targetUserId);
+    if (idx < 0) {
+        return {
+            success: false,
+            message: `❌ <@${opts.targetUserId}> is not a Co-Manager for ${team.emoji} **${team.name}**. Assign them first via \`/comanager assign\`.`,
+        };
+    }
+    let nextDuties = [...currentList[idx].duties];
+    let preset = currentList[idx].preset;
+    let roleTitle = currentList[idx].roleTitle;
+    let bidderTarget = undefined;
+    const prevBidder = getEffectiveBidderId(team);
+    if (opts.preset) {
+        const pDef = CO_MANAGER_PRESETS[opts.preset];
+        nextDuties = [...pDef.duties];
+        preset = opts.preset;
+        roleTitle = pDef.label;
+        if (pDef.grantBidder) {
+            bidderTarget = opts.targetUserId;
+        }
+        else if (prevBidder === opts.targetUserId && team.managerId) {
+            // Switching to non-auction specialty cleanly returns bidder to Head Manager unless full
+            if (opts.preset !== 'FULL')
+                bidderTarget = team.managerId;
+        }
+    }
+    else if (opts.toggleDuty) {
+        if (opts.toggleDuty === 'AUCTION') {
+            if (prevBidder === opts.targetUserId) {
+                nextDuties = nextDuties.filter((d) => d !== 'AUCTION');
+                bidderTarget = team.managerId || null;
+            }
+            else {
+                if (!nextDuties.includes('AUCTION'))
+                    nextDuties.push('AUCTION');
+                bidderTarget = opts.targetUserId;
+            }
+        }
+        else if (nextDuties.includes(opts.toggleDuty)) {
+            nextDuties = nextDuties.filter((d) => d !== opts.toggleDuty);
+        }
+        else {
+            nextDuties.push(opts.toggleDuty);
+        }
+        const inferred = inferRoleTitleAndPreset(nextDuties);
+        preset = inferred.preset;
+        roleTitle = inferred.roleTitle;
+    }
+    const nextList = [...currentList];
+    nextList[idx] = { ...nextList[idx], duties: nextDuties, preset, roleTitle };
+    const updated = await prisma.franchiseTeam.update({
+        where: { id: team.id },
+        data: {
+            coManagersJson: JSON.stringify(nextList),
+            assistantId: nextList[0]?.userId ?? null,
+            ...(bidderTarget !== undefined ? { activeBidderId: bidderTarget } : {}),
+        },
+    });
+    if (bidderTarget !== undefined) {
+        if (prevBidder && prevBidder !== bidderTarget) {
+            await syncMemberBidderRole(opts.guild || null, opts.guildId, prevBidder, false);
+        }
+        if (bidderTarget) {
+            await syncMemberBidderRole(opts.guild || null, opts.guildId, bidderTarget, true);
+        }
+    }
+    return {
+        success: true,
+        team: updated,
+        message: `✅ Updated <@${opts.targetUserId}> → **${roleTitle}**!`,
+    };
+}
+export async function removeTeamCoManager(opts) {
+    let team = null;
+    if (opts.selfResign) {
+        team = await resolveUserTeam(opts.seasonId, opts.actorId);
+        if (!team || !parseCoManagers(team).some((c) => c.userId === opts.actorId)) {
+            return { success: false, message: '❌ You are not currently serving as a Co-Manager for any team.' };
+        }
+    }
+    else {
+        const resolved = await resolveTeamForCoManagerMutation({
+            seasonId: opts.seasonId,
+            actorId: opts.actorId,
+            isAdmin: opts.isAdmin,
+            teamInput: opts.teamInput,
+        });
+        if (!resolved.team)
+            return { success: false, message: resolved.error || '❌ Franchise not found.' };
+        team = resolved.team;
+    }
+    const currentList = parseCoManagers(team);
+    if (!currentList.some((c) => c.userId === opts.targetUserId)) {
+        return {
+            success: false,
+            message: `❌ <@${opts.targetUserId}> is not a Co-Manager for ${team.emoji} **${team.name}**.`,
+        };
+    }
+    const nextList = currentList.filter((c) => c.userId !== opts.targetUserId);
+    const wasBidder = team.activeBidderId === opts.targetUserId;
+    const nextActiveBidder = wasBidder ? team.managerId || nextList[0]?.userId || null : team.activeBidderId;
+    const updated = await prisma.franchiseTeam.update({
+        where: { id: team.id },
+        data: {
+            coManagersJson: JSON.stringify(nextList),
+            assistantId: nextList[0]?.userId ?? null,
+            activeBidderId: nextActiveBidder,
+        },
+    });
+    const cfg = await prisma.guildConfig.findUnique({ where: { guildId: opts.guildId } });
+    const stillStaffElsewhere = await doesUserStaffOtherTeam(opts.seasonId, opts.targetUserId, team.id);
+    await syncMemberTeamRole(opts.guild || null, opts.targetUserId, updated.roleId, stillStaffElsewhere ? null : cfg?.coachRoleId, false);
+    if (wasBidder) {
+        await syncMemberBidderRole(opts.guild || null, opts.guildId, opts.targetUserId, false);
+        if (nextActiveBidder) {
+            await syncMemberBidderRole(opts.guild || null, opts.guildId, nextActiveBidder, true);
+        }
+    }
+    return {
+        success: true,
+        team: updated,
+        message: opts.selfResign
+            ? `👋 You stepped down from Co-Manager of ${updated.emoji} **${updated.name}**.`
+            : `✅ Removed <@${opts.targetUserId}> as Co-Manager from ${updated.emoji} **${updated.name}** (War Room access revoked${wasBidder && nextActiveBidder ? ` & Bidder authority returned to <@${nextActiveBidder}>` : ''}).`,
+    };
+}
+export async function assignAssistantCoach(opts) {
+    const code = resolveTeamCode(opts.teamInput);
+    if (!code)
+        return { success: false, message: `❌ Unknown IPL team \`${opts.teamInput}\`.` };
+    const team = await prisma.franchiseTeam.findUnique({
+        where: { seasonId_code: { seasonId: opts.seasonId, code } },
+    });
+    if (!team)
+        return { success: false, message: '❌ Team not found.' };
+    if (!opts.userId) {
+        const firstCo = parseCoManagers(team)[0];
+        if (!firstCo)
+            return { success: true, message: `ℹ️ ${team.emoji} **${team.name}** has no Co-Manager assigned.` };
+        return await removeTeamCoManager({
+            seasonId: opts.seasonId,
+            guildId: opts.guildId,
+            guild: opts.guild,
+            actorId: team.managerId || firstCo.userId,
+            isAdmin: true,
+            targetUserId: firstCo.userId,
+            teamInput: code,
+        });
+    }
+    return await assignOrUpdateTeamCoManager({
+        seasonId: opts.seasonId,
+        guildId: opts.guildId,
+        guild: opts.guild,
+        actorId: team.managerId || opts.userId,
+        isAdmin: true,
+        targetUserId: opts.userId,
+        teamInput: code,
+        preset: 'FULL',
+    });
+}
+/**
+ * Resolves the server's onboarding verification roles (`Unverified` gate and `✅ Member` unlocked role).
+ */
+export async function findServerOnboardingRoles(guild) {
+    await guild.roles.fetch().catch(() => null);
+    const unverifiedRole = guild.roles.cache.find((r) => r.name.trim().toLowerCase() === 'unverified') || null;
+    const memberRole = guild.roles.cache.find((r) => {
+        const n = r.name.trim().toLowerCase();
+        return n === '✅ member' || n === 'member';
+    }) || null;
+    return { unverifiedRole, memberRole };
+}

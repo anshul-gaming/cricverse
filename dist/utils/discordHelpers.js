@@ -1,0 +1,95 @@
+import { ChatInputCommandInteraction, Message, PermissionFlagsBits, } from 'discord.js';
+import { BOT_OWNER_ID } from '../config/constants.js';
+import { prisma } from '../database/prisma.js';
+import { setBoundedMapEntry } from './boundedCache.js';
+const MAX_AUCTION_HALL_CACHE = 50;
+const auctionHallIdCache = new Map();
+export function invalidateAuctionHallCache(guildId, channelId) {
+    if (channelId !== undefined) {
+        setBoundedMapEntry(auctionHallIdCache, guildId, { channelId: channelId ?? null, expiresAt: Date.now() + 60_000 }, MAX_AUCTION_HALL_CACHE);
+    }
+    else {
+        auctionHallIdCache.delete(guildId);
+    }
+}
+export function isOwnerUser(guild, userId) {
+    if (guild && userId === guild.ownerId)
+        return true;
+    if (userId === BOT_OWNER_ID)
+        return true;
+    if (process.env.OWNER_ID?.split(',').map((s) => s.trim()).includes(userId))
+        return true;
+    return false;
+}
+export async function isAuctionHallChannel(guildId, channel) {
+    if (!guildId || !channel)
+        return false;
+    if (channel.name) {
+        const norm = channel.name.toLowerCase().replace(/[^a-z0-9-]+/g, '');
+        if (norm.includes('auction-hall'))
+            return true;
+    }
+    const now = Date.now();
+    const cached = auctionHallIdCache.get(guildId);
+    if (cached && cached.expiresAt > now) {
+        return Boolean(cached.channelId && cached.channelId === channel.id);
+    }
+    const cfg = await prisma.guildConfig
+        .findUnique({ where: { guildId }, select: { auctionChannelId: true } })
+        .catch(() => null);
+    const resolvedId = cfg?.auctionChannelId ?? null;
+    setBoundedMapEntry(auctionHallIdCache, guildId, { channelId: resolvedId, expiresAt: now + 60_000 }, MAX_AUCTION_HALL_CACHE);
+    return Boolean(resolvedId && resolvedId === channel.id);
+}
+export function getSourceGuildId(src) {
+    return src.guildId ?? null;
+}
+export function getSourceUser(src) {
+    return src instanceof Message ? src.author : src.user;
+}
+export function isStaffOrAdmin(src, staffRoleId) {
+    if (!src.guild)
+        return false;
+    const user = getSourceUser(src);
+    if (isOwnerUser(src.guild, user.id))
+        return true;
+    const member = src.member;
+    if (!member)
+        return false;
+    if (member.permissions.has(PermissionFlagsBits.Administrator))
+        return true;
+    if (member.permissions.has(PermissionFlagsBits.ManageGuild))
+        return true;
+    if (staffRoleId && member.roles.cache.has(staffRoleId))
+        return true;
+    return false;
+}
+export async function replySource(src, payload) {
+    if (src instanceof Message) {
+        if (typeof payload === 'string') {
+            await src.reply(payload);
+        }
+        else {
+            const { ephemeral: _e, flags: _f, ...rest } = payload;
+            await src.reply(rest);
+        }
+        return;
+    }
+    if (src.deferred || src.replied) {
+        if (typeof payload === 'string') {
+            await src.editReply({ content: payload });
+        }
+        else {
+            const { ephemeral: _e, flags: _f, ...rest } = payload;
+            await src.editReply(rest);
+        }
+    }
+    else {
+        await src.reply(payload);
+    }
+}
+export async function deferIfSlash(src, ephemeral = false) {
+    if (src instanceof ChatInputCommandInteraction && !src.deferred && !src.replied) {
+        await src.deferReply({ ephemeral }).catch(() => { });
+    }
+}

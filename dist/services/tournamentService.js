@@ -1,0 +1,1159 @@
+import { AttachmentBuilder, EmbedBuilder } from 'discord.js';
+import { prisma } from '../database/prisma.js';
+import { FIELD_PRESET_MAP, BOWLING_LINE_MAP } from '../config/fieldPresets.js';
+import { PITCH_DESCRIPTIONS } from '../config/constants.js';
+import { resolveTeamCode } from '../config/teams.js';
+import { computeNetRunRate, formatNrr, formatOversFromBalls } from '../utils/formatters.js';
+import { renderIplFixturesOrResultsCard } from '../renderers/tableAndFixturesRenderer.js';
+import { renderIplPlayerStatsCard } from '../renderers/statsAndPlayerRenderer.js';
+import { mapPlayersToLineupCard, renderTeamLineupShowcaseCard } from '../renderers/lineupRenderer.js';
+import { renderCricketEventGif, renderOverHighlightReelGif, } from '../renderers/cricketGifRenderer.js';
+import { computeDlsRevisedTarget, getPowerplayOversCount } from './matchVariance.js';
+import { buildOverQuickActionRow, buildPlayerConditionsEmbed, postLiveManagerConsole, registerActiveLiveMatch, runInteractiveDrsWindow, runStrategicTimeoutPause, unregisterActiveLiveMatch, } from './liveMatchConsole.js';
+import { applyDrsVerdictToDelivery, buildInningsResultFromRuntime, completeOverRuntime, createInningsRuntime, createMatchSessionRuntime, executeNextDelivery, finalizeMatchResult, prepareOverRuntime, resolveLineup, simulateT20Match, } from './matchEngine.js';
+import { scoreFantasyAfterMatch } from './fantasyService.js';
+import { settlePredictionsForMatch } from './predictionService.js';
+function buildCircleRoundRobinPairs(teamIds) {
+    const arr = [...teamIds];
+    if (arr.length % 2 === 1)
+        arr.push('BYE');
+    const n = arr.length;
+    const rounds = [];
+    for (let r = 0; r < n - 1; r++) {
+        const pairs = [];
+        for (let i = 0; i < n / 2; i++) {
+            const a = arr[i];
+            const b = arr[n - 1 - i];
+            if (a !== 'BYE' && b !== 'BYE') {
+                pairs.push(r % 2 === 0 ? [a, b] : [b, a]);
+            }
+        }
+        rounds.push(pairs);
+        const fixed = arr[0];
+        const rotated = [fixed, arr[n - 1], ...arr.slice(1, n - 1)];
+        arr.splice(0, n, ...rotated);
+    }
+    return rounds;
+}
+export async function generateSeasonSchedule(seasonId, guildId, mode = 'SINGLE') {
+    const existingPlayed = await prisma.matchFixture.count({
+        where: { seasonId, status: 'COMPLETED' },
+    });
+    if (existingPlayed > 0) {
+        return {
+            success: false,
+            matchCount: 0,
+            message: '⚠️ Matches have already been played this season. Use `/admin newseason` before generating a fresh schedule.',
+        };
+    }
+    await prisma.matchFixture.deleteMany({ where: { seasonId } });
+    const teams = await prisma.franchiseTeam.findMany({
+        where: { seasonId },
+        orderBy: { code: 'asc' },
+    });
+    const byId = new Map(teams.map((t) => [t.id, t]));
+    const rounds = buildCircleRoundRobinPairs(teams.map((t) => t.id));
+    const allPairs = [];
+    for (const r of rounds)
+        allPairs.push(...r);
+    if (mode === 'DOUBLE') {
+        for (const r of rounds) {
+            for (const [h, a] of r)
+                allPairs.push([a, h]);
+        }
+    }
+    await prisma.matchFixture.createMany({
+        data: allPairs.map(([homeId, awayId], idx) => {
+            const home = byId.get(homeId);
+            return {
+                seasonId,
+                guildId,
+                matchNumber: idx + 1,
+                stage: 'LEAGUE',
+                homeTeamId: homeId,
+                awayTeamId: awayId,
+                venue: home.homeVenue,
+                pitchType: home.homePitchType,
+                dewActive: Math.random() < 0.45,
+                status: 'SCHEDULED',
+            };
+        }),
+    });
+    await prisma.leagueSeason.update({
+        where: { id: seasonId },
+        data: { status: 'SEASON' },
+    });
+    return {
+        success: true,
+        matchCount: allPairs.length,
+        message: `📅 Generated **${allPairs.length} league matches** (${mode === 'DOUBLE' ? 'Double Round-Robin' : 'Single Round-Robin'}) for all ${teams.length} IPL franchises!`,
+    };
+}
+export async function generatePlayoffsForSeason(seasonId, guildId) {
+    const standings = await getSeasonStandings(seasonId);
+    if (standings.length < 4) {
+        return { success: false, message: '❌ Need at least 4 teams to generate IPL Playoffs.' };
+    }
+    const existingPlayoff = await prisma.matchFixture.findFirst({
+        where: { seasonId, stage: { in: ['QUALIFIER_1', 'ELIMINATOR', 'QUALIFIER_2', 'FINAL'] } },
+    });
+    if (existingPlayoff) {
+        return { success: false, message: '⚠️ Playoff fixtures are already generated for this season.' };
+    }
+    const maxMatch = await prisma.matchFixture.aggregate({
+        where: { seasonId },
+        _max: { matchNumber: true },
+    });
+    const baseNo = maxMatch._max.matchNumber ?? 0;
+    const [t1, t2, t3, t4] = standings;
+    await prisma.matchFixture.createMany({
+        data: [
+            {
+                seasonId,
+                guildId,
+                matchNumber: baseNo + 1,
+                stage: 'QUALIFIER_1',
+                homeTeamId: t1.teamId,
+                awayTeamId: t2.teamId,
+                venue: 'Narendra Modi Stadium, Ahmedabad',
+                pitchType: 'BALANCED',
+                dewActive: true,
+                status: 'SCHEDULED',
+            },
+            {
+                seasonId,
+                guildId,
+                matchNumber: baseNo + 2,
+                stage: 'ELIMINATOR',
+                homeTeamId: t3.teamId,
+                awayTeamId: t4.teamId,
+                venue: 'MA Chidambaram Stadium, Chepauk',
+                pitchType: 'SPIN_TURNER',
+                dewActive: false,
+                status: 'SCHEDULED',
+            },
+        ],
+    });
+    return {
+        success: true,
+        message: `🏆 **IPL PLAYOFFS LOCKED IN!**\n` +
+            `• **Qualifier 1:** ${t1.emoji} **${t1.code}** vs ${t2.emoji} **${t2.code}**\n` +
+            `• **Eliminator:** ${t3.emoji} **${t3.code}** vs ${t4.emoji} **${t4.code}**`,
+    };
+}
+export function buildMatchResultEmbed(opts) {
+    const { sim, homeTeam, awayTeam } = opts;
+    const pitchInfo = PITCH_DESCRIPTIONS[sim.pitchType] || PITCH_DESCRIPTIONS.BALANCED;
+    const winnerEmoji = sim.winnerTeamCode === homeTeam.code ? homeTeam.emoji : awayTeam.emoji;
+    const winnerColor = sim.winnerTeamCode === homeTeam.code
+        ? homeTeam.colorHex
+        : awayTeam.colorHex;
+    const topBatters = (inn) => [...inn.battingCard]
+        .sort((a, b) => b.runs - a.runs)
+        .slice(0, 3)
+        .map((b) => `**${b.name}** ${b.runs}${b.out ? '' : '*'} (${b.balls}) • ${b.fours}×4 ${b.sixes}×6`)
+        .join('\n') || 'N/A';
+    const topBowlers = (inn) => [...inn.bowlingCard]
+        .sort((a, b) => b.wickets - a.wickets || a.runsConceded - b.runsConceded)
+        .slice(0, 3)
+        .map((bw) => `**${bw.name}** ${bw.wickets}/${bw.runsConceded} (${formatOversFromBalls(bw.balls)})`)
+        .join('\n') || 'N/A';
+    const tossTeamCode = sim.tossWinnerId === homeTeam.id ? homeTeam.code : awayTeam.code;
+    const f = sim.factors;
+    const descLines = [
+        `🏟️ **${opts.venue}** • ${pitchInfo.emoji} ${pitchInfo.label}`,
+        `${f.weatherLabel}${sim.dewActive ? ' • 💧 Dew Active' : ''} • 🧑‍⚖️ Umpire: **${f.umpire}**`,
+        `📊 **80% Stats / 20% Factors:** ${homeTeam.code} XI **${f.homeAvgOvr}** (${f.homeFormTag}) vs ${awayTeam.code} XI **${f.awayAvgOvr}** (${f.awayFormTag})`,
+        `🪙 **Toss:** ${tossTeamCode} won & chose to **${sim.tossDecision.toLowerCase()}**`,
+        '',
+        `🏆 **${winnerEmoji} ${sim.winnerTeamName} ${sim.winMargin}!**`,
+    ];
+    if (sim.superOverNote)
+        descLines.push(sim.superOverNote);
+    return new EmbedBuilder()
+        .setColor(winnerColor)
+        .setTitle(`🏏 ${opts.matchLabel} | ${homeTeam.emoji} ${homeTeam.code} vs ${awayTeam.emoji} ${awayTeam.code}`)
+        .setDescription(descLines.join('\n'))
+        .addFields({
+        name: `1st Innings: ${sim.innings1.battingTeamCode} — ${sim.innings1.runs}/${sim.innings1.wickets} (${sim.innings1.oversDisplay} ov)`,
+        value: `**Top Batters:**\n${topBatters(sim.innings1)}\n\n**Top Bowlers:**\n${topBowlers(sim.innings1)}`,
+        inline: true,
+    }, {
+        name: `2nd Innings: ${sim.innings2.battingTeamCode} — ${sim.innings2.runs}/${sim.innings2.wickets} (${sim.innings2.oversDisplay} ov)`,
+        value: `**Top Batters:**\n${topBatters(sim.innings2)}\n\n**Top Bowlers:**\n${topBowlers(sim.innings2)}`,
+        inline: true,
+    }, {
+        name: '🌟 Player of the Match',
+        value: `**${sim.potmPlayerName}** (${sim.potmSummary})`,
+    })
+        .setFooter({ text: 'CricVerse • Ball-by-Ball Match Engine' })
+        .setTimestamp();
+}
+async function persistMatchOutcome(opts) {
+    const { sim, homeTeam, awayTeam } = opts;
+    const isOfficialLeagueOrPlayoff = opts.stage !== 'FRIENDLY';
+    await prisma.$transaction(async (tx) => {
+        if (opts.fixtureId) {
+            const homeInn = sim.innings1.battingTeamId === homeTeam.id ? sim.innings1 : sim.innings2;
+            const awayInn = sim.innings1.battingTeamId === awayTeam.id ? sim.innings1 : sim.innings2;
+            await tx.matchFixture.update({
+                where: { id: opts.fixtureId },
+                data: {
+                    status: 'COMPLETED',
+                    pitchType: sim.pitchType,
+                    weather: sim.weather,
+                    dewActive: sim.dewActive,
+                    tossWinnerId: sim.tossWinnerId,
+                    tossDecision: sim.tossDecision,
+                    winnerTeamId: sim.winnerTeamId,
+                    winMargin: sim.winMargin,
+                    potmPlayerId: sim.potmPlayerId,
+                    homeRuns: homeInn.runs,
+                    homeWickets: homeInn.wickets,
+                    homeOvers: homeInn.oversDisplay,
+                    awayRuns: awayInn.runs,
+                    awayWickets: awayInn.wickets,
+                    awayOvers: awayInn.oversDisplay,
+                    scorecardJson: JSON.stringify({
+                        innings1: sim.innings1,
+                        innings2: sim.innings2,
+                        superOverNote: sim.superOverNote || null,
+                    }),
+                    playedAt: new Date(),
+                },
+            });
+        }
+        if (!isOfficialLeagueOrPlayoff)
+            return;
+        // Update Standings & NRR for LEAGUE matches (standard IPL: NRR based on league phase)
+        if (opts.stage === 'LEAGUE') {
+            const updateTeamRecord = async (team, batInn, bowlInn, won) => {
+                const formArr = (() => {
+                    try {
+                        return JSON.parse(team.formJson);
+                    }
+                    catch {
+                        return [];
+                    }
+                })();
+                formArr.push(won ? 'W' : 'L');
+                // IPL NRR rule: all-out teams count as full 20 overs (120 balls)
+                const nrrBallsFaced = batInn.wickets >= 10 ? 120 : batInn.balls;
+                const nrrBallsBowled = bowlInn.wickets >= 10 ? 120 : bowlInn.balls;
+                await tx.franchiseTeam.update({
+                    where: { id: team.id },
+                    data: {
+                        played: { increment: 1 },
+                        won: { increment: won ? 1 : 0 },
+                        lost: { increment: won ? 0 : 1 },
+                        points: { increment: won ? 2 : 0 },
+                        runsScored: { increment: batInn.runs },
+                        ballsFaced: { increment: nrrBallsFaced },
+                        runsConceded: { increment: bowlInn.runs },
+                        ballsBowled: { increment: nrrBallsBowled },
+                        formJson: JSON.stringify(formArr.slice(-5)),
+                    },
+                });
+            };
+            const homeBat = sim.innings1.battingTeamId === homeTeam.id ? sim.innings1 : sim.innings2;
+            const awayBat = sim.innings1.battingTeamId === awayTeam.id ? sim.innings1 : sim.innings2;
+            await updateTeamRecord(homeTeam, homeBat, awayBat, sim.winnerTeamId === homeTeam.id);
+            await updateTeamRecord(awayTeam, awayBat, homeBat, sim.winnerTeamId === awayTeam.id);
+        }
+        // Update SeasonPlayerStat for all participating players
+        const upsertStat = async (playerId, teamId, updateFn, createData) => {
+            const existing = await tx.seasonPlayerStat.findUnique({
+                where: { seasonId_playerId: { seasonId: opts.seasonId, playerId } },
+            });
+            if (existing) {
+                await tx.seasonPlayerStat.update({
+                    where: { id: existing.id },
+                    data: updateFn(existing),
+                });
+            }
+            else {
+                await tx.seasonPlayerStat.create({
+                    data: {
+                        seasonId: opts.seasonId,
+                        teamId,
+                        playerId,
+                        ...createData,
+                    },
+                });
+            }
+        };
+        const touchedMatches = new Set();
+        const processInningsStats = async (inn) => {
+            for (const b of inn.battingCard) {
+                const isFirstTouch = !touchedMatches.has(b.playerId);
+                touchedMatches.add(b.playerId);
+                const mvp = sim.mvpByPlayerId.get(b.playerId) ?? 0;
+                const isFifty = b.runs >= 50 && b.runs < 100 ? 1 : 0;
+                const isHundred = b.runs >= 100 ? 1 : 0;
+                const isPotm = b.playerId === sim.potmPlayerId ? 1 : 0;
+                await upsertStat(b.playerId, inn.battingTeamId, (curr) => ({
+                    matches: { increment: isFirstTouch ? 1 : 0 },
+                    inningsBatted: { increment: 1 },
+                    runs: { increment: b.runs },
+                    ballsFaced: { increment: b.balls },
+                    fours: { increment: b.fours },
+                    sixes: { increment: b.sixes },
+                    notOuts: { increment: b.out ? 0 : 1 },
+                    highestScore: Math.max(curr.highestScore, b.runs),
+                    fifties: { increment: isFifty },
+                    hundreds: { increment: isHundred },
+                    potmAwards: { increment: isPotm },
+                    mvpPoints: { increment: mvp },
+                }), {
+                    matches: 1,
+                    inningsBatted: 1,
+                    runs: b.runs,
+                    ballsFaced: b.balls,
+                    fours: b.fours,
+                    sixes: b.sixes,
+                    notOuts: b.out ? 0 : 1,
+                    highestScore: b.runs,
+                    fifties: isFifty,
+                    hundreds: isHundred,
+                    potmAwards: isPotm,
+                    mvpPoints: mvp,
+                });
+            }
+            for (const bw of inn.bowlingCard) {
+                const isFirstTouch = !touchedMatches.has(bw.playerId);
+                touchedMatches.add(bw.playerId);
+                const mvp = isFirstTouch ? sim.mvpByPlayerId.get(bw.playerId) ?? 0 : 0;
+                const isThree = bw.wickets >= 3 && bw.wickets < 5 ? 1 : 0;
+                const isFive = bw.wickets >= 5 ? 1 : 0;
+                const isPotm = isFirstTouch && bw.playerId === sim.potmPlayerId ? 1 : 0;
+                await upsertStat(bw.playerId, inn.bowlingTeamId, (curr) => {
+                    const betterBest = bw.wickets > curr.bestWickets ||
+                        (bw.wickets === curr.bestWickets && bw.runsConceded < curr.bestRuns);
+                    return {
+                        matches: { increment: isFirstTouch ? 1 : 0 },
+                        inningsBowled: { increment: 1 },
+                        ballsBowled: { increment: bw.balls },
+                        runsConceded: { increment: bw.runsConceded },
+                        wickets: { increment: bw.wickets },
+                        maidens: { increment: bw.maidens },
+                        threeWickets: { increment: isThree },
+                        fiveWickets: { increment: isFive },
+                        bestWickets: betterBest ? bw.wickets : curr.bestWickets,
+                        bestRuns: betterBest ? bw.runsConceded : curr.bestRuns,
+                        potmAwards: { increment: isPotm },
+                        mvpPoints: { increment: mvp },
+                    };
+                }, {
+                    matches: 1,
+                    inningsBowled: 1,
+                    ballsBowled: bw.balls,
+                    runsConceded: bw.runsConceded,
+                    wickets: bw.wickets,
+                    maidens: bw.maidens,
+                    threeWickets: isThree,
+                    fiveWickets: isFive,
+                    bestWickets: bw.wickets,
+                    bestRuns: bw.runsConceded,
+                    potmAwards: isPotm,
+                    mvpPoints: mvp,
+                });
+            }
+        };
+        await processInningsStats(sim.innings1);
+        await processInningsStats(sim.innings2);
+        for (const fc of sim.fieldingCredits) {
+            await upsertStat(fc.playerId, fc.teamId, () => ({
+                catches: { increment: fc.catches },
+                stumpings: { increment: fc.stumpings },
+                runOuts: { increment: fc.runOuts },
+            }), {
+                matches: 1,
+                catches: fc.catches,
+                stumpings: fc.stumpings,
+                runOuts: fc.runOuts,
+            });
+        }
+    });
+    // Auto-score Fantasy 5 & settle Match Predictions on official matches
+    if (isOfficialLeagueOrPlayoff) {
+        if (opts.matchNumber) {
+            await scoreFantasyAfterMatch(opts.seasonId, opts.matchNumber, sim.mvpByPlayerId).catch(() => { });
+        }
+        if (opts.fixtureId) {
+            await settlePredictionsForMatch(opts.fixtureId, sim.winnerTeamCode, sim.potmPlayerId).catch(() => { });
+        }
+    }
+    // Auto-create Qualifier 2 or Final if Q1 & Eliminator just finished!
+    if (opts.stage === 'QUALIFIER_1' || opts.stage === 'ELIMINATOR') {
+        await advancePlayoffBracketIfReady(opts.seasonId);
+    }
+}
+async function advancePlayoffBracketIfReady(seasonId) {
+    const playoffs = await prisma.matchFixture.findMany({
+        where: { seasonId, stage: { in: ['QUALIFIER_1', 'ELIMINATOR', 'QUALIFIER_2', 'FINAL'] } },
+        orderBy: { matchNumber: 'asc' },
+    });
+    const q1 = playoffs.find((f) => f.stage === 'QUALIFIER_1');
+    const elim = playoffs.find((f) => f.stage === 'ELIMINATOR');
+    const q2 = playoffs.find((f) => f.stage === 'QUALIFIER_2');
+    const fin = playoffs.find((f) => f.stage === 'FINAL');
+    if (q1?.status === 'COMPLETED' && elim?.status === 'COMPLETED' && !q2 && q1.winnerTeamId && elim.winnerTeamId) {
+        const q1Loser = q1.winnerTeamId === q1.homeTeamId ? q1.awayTeamId : q1.homeTeamId;
+        const maxNo = Math.max(...playoffs.map((p) => p.matchNumber));
+        await prisma.matchFixture.create({
+            data: {
+                seasonId,
+                guildId: q1.guildId,
+                matchNumber: maxNo + 1,
+                stage: 'QUALIFIER_2',
+                homeTeamId: q1Loser,
+                awayTeamId: elim.winnerTeamId,
+                venue: 'MA Chidambaram Stadium, Chepauk',
+                pitchType: 'BALANCED',
+                dewActive: true,
+                status: 'SCHEDULED',
+            },
+        });
+    }
+    if (q1?.status === 'COMPLETED' && q2?.status === 'COMPLETED' && !fin && q1.winnerTeamId && q2.winnerTeamId) {
+        const maxNo = Math.max(...playoffs.map((p) => p.matchNumber));
+        await prisma.matchFixture.create({
+            data: {
+                seasonId,
+                guildId: q1.guildId,
+                matchNumber: maxNo + 1,
+                stage: 'FINAL',
+                homeTeamId: q1.winnerTeamId,
+                awayTeamId: q2.winnerTeamId,
+                venue: 'Narendra Modi Stadium, Ahmedabad',
+                pitchType: 'BALANCED',
+                dewActive: true,
+                status: 'SCHEDULED',
+            },
+        });
+    }
+}
+function formatLiveBallLine(b) {
+    const badge = b.isWicket
+        ? '☝️'
+        : b.token === '6'
+            ? '🚀'
+            : b.token === '4'
+                ? '⚡'
+                : b.isCloseAppeal
+                    ? '🙏'
+                    : b.isExtra
+                        ? '🟡'
+                        : b.token === '•'
+                            ? '▫️'
+                            : '🟢';
+    const alert = b.milestoneAlert ? `\n   ${b.milestoneAlert}` : '';
+    return `${badge} \`${b.ballLabel.padEnd(4)}\` **${b.token}** — ${b.commentary}${alert}`;
+}
+function buildOverLiveEmbed(opts) {
+    const { snap, ballsToShow } = opts;
+    const lastBall = ballsToShow[ballsToShow.length - 1];
+    const scoreNow = lastBall ? lastBall.scoreAfter : snap.scoreAfterOver;
+    const wktsNow = lastBall ? lastBall.wicketsAfter : snap.wicketsAfterOver;
+    const legalBallsBeforeOver = (snap.over - 1) * 6;
+    const legalInSlice = ballsToShow.filter((b) => !b.isExtra || b.token === '1b').length;
+    const totalBallsNow = opts.inProgress
+        ? legalBallsBeforeOver + legalInSlice
+        : Math.min(snap.over * 6, opts.totalInningsLegalBalls);
+    const oversText = formatOversFromBalls(totalBallsNow);
+    const crr = totalBallsNow > 0 ? ((scoreNow / totalBallsNow) * 6).toFixed(2) : '0.00';
+    const hasWicket = ballsToShow.some((b) => b.isWicket);
+    const hasMilestoneOrBig = ballsToShow.some((b) => Boolean(b.milestoneAlert)) || (!opts.inProgress && snap.runsInOver >= 14);
+    const color = hasWicket ? '#EF4444' : hasMilestoneOrBig ? '#F59E0B' : opts.battingTeamColor;
+    let chaseLine = '';
+    const maxBallsMatch = (opts.maxOversPerSide ?? 20) * 6;
+    if (opts.inningsNum === 2 && opts.targetRuns !== null) {
+        const need = Math.max(0, opts.targetRuns - scoreNow);
+        const left = Math.max(0, maxBallsMatch - totalBallsNow);
+        const rrr = left > 0 ? ((need / left) * 6).toFixed(2) : '0.00';
+        chaseLine =
+            need === 0
+                ? ` • 🎉 **TARGET CHASED!**`
+                : ` • 🎯 Need **${need}** off **${left}b** (RRR ${rrr})`;
+    }
+    const stripNow = ballsToShow.map((b) => `[${b.token}]`).join(' ');
+    const runsInSlice = ballsToShow.reduce((s, b) => s + b.runsOnBall, 0);
+    const wktsInSlice = ballsToShow.filter((b) => b.isWicket).length;
+    const strikerTxt = lastBall
+        ? `${lastBall.strikerName}* **${lastBall.strikerRunsAfter}**(${lastBall.strikerBallsAfter})`
+        : snap.strikerLine;
+    const nonStrikerTxt = lastBall
+        ? `${lastBall.nonStrikerName} **${lastBall.nonStrikerRunsAfter}**(${lastBall.nonStrikerBallsAfter})`
+        : snap.nonStrikerLine;
+    const bowlerTxt = lastBall ? `${lastBall.bowlerName} **${lastBall.bowlerFiguresAfter}**` : `${snap.bowlerName} **${snap.bowlerFigures}**`;
+    const fieldTag = FIELD_PRESET_MAP[snap.fieldPresetUsed]?.shortTag || snap.fieldPresetUsed;
+    const lineTag = BOWLING_LINE_MAP[snap.bowlingLineUsed]?.shortTag || 'MIXED';
+    const ppLabel = snap.isPowerplay ? 'PP (Max 2 Out)' : 'Post-PP (Max 5 Out)';
+    const lines = [
+        `🎱 **Ball Strip:** \`${stripNow || '[•]'}\` *(${runsInSlice} run${runsInSlice === 1 ? '' : 's'}, ${wktsInSlice} wkt${wktsInSlice === 1 ? '' : 's'})*`,
+        `🗺️ \`${fieldTag}\` • 🪵 \`${lineTag}\` • \`${ppLabel}\` • ${snap.ballAgeBadge}${snap.tacticsSource ? ` • ${snap.tacticsSource}` : ''}`,
+        snap.tacticalSynergyNote ? snap.tacticalSynergyNote : null,
+        '',
+        ...ballsToShow.map(formatLiveBallLine),
+        '',
+        `🏏 **Crease:** ${strikerTxt}${nonStrikerTxt ? ` • ${nonStrikerTxt}` : ''} • P'ship **${snap.partnershipText}**`,
+        `🎯 **Bowler:** ${bowlerTxt} • CRR **${crr}**${chaseLine}`,
+    ].filter((x) => x !== null);
+    return new EmbedBuilder()
+        .setColor(color)
+        .setTitle(`${opts.battingTeamEmoji} INNINGS ${opts.inningsNum} • OVER ${snap.over}${opts.inProgress ? ' (LIVE)' : ''} | ${opts.battingTeamCode} ${scoreNow}/${wktsNow} (${oversText} ov)`)
+        .setDescription(lines.join('\n').slice(0, 4050))
+        .setFooter({ text: `${opts.matchLabel} • CricVerse Ball-by-Ball Sim` });
+}
+async function renderOverHighlightGif(opts) {
+    const { snap, batTeam, bowlTeam, oversText } = opts;
+    let selected = snap.balls.filter((b) => b.isWicket || b.token === '6' || b.token === '4' || b.isCloseAppeal);
+    if (selected.length === 0)
+        return null;
+    // Preserve chronological order while capping to 6 clips per over (wickets > 6s > 4s > close appeals)
+    if (selected.length > 6) {
+        const scorePriority = (ev) => ev.isWicket ? 4 : ev.token === '6' ? 3 : ev.token === '4' ? 2 : 1;
+        const keepSet = new Set([...selected].sort((a, b) => scorePriority(b) - scorePriority(a)).slice(0, 6));
+        selected = selected.filter((b) => keepSet.has(b));
+    }
+    const clips = selected.map((ev) => {
+        const kind = ev.isWicket
+            ? 'WICKET'
+            : ev.token === '6'
+                ? 'SIX'
+                : ev.token === '4'
+                    ? 'FOUR'
+                    : 'LBW_APPEAL';
+        const actorBatter = ev.actorBatterName || ev.strikerName;
+        return {
+            kind,
+            subKind: ev.isWicket ? ev.wicketKind : ev.appealKind,
+            battingCode: batTeam.code,
+            battingColor: batTeam.colorHex,
+            bowlingCode: bowlTeam.code,
+            bowlingColor: bowlTeam.colorHex,
+            scoreText: `${snap.scoreAfterOver}/${snap.wicketsAfterOver}`,
+            oversText,
+            ballLabel: ev.ballLabel,
+            batterName: actorBatter,
+            battingHand: ev.actorBattingHand,
+            bowlerName: ev.bowlerName,
+            fieldPreset: snap.fieldPresetUsed,
+            isPowerplay: snap.isPowerplay,
+            shotZone: ev.shotZone,
+            catchSpotIdx: ev.catchSpotIdx,
+            tickerText: `${ev.ballLabel} ${ev.bowlerName.split(' ').slice(-1)[0]} to ${actorBatter.split(' ').slice(-1)[0]}: ${ev.commentary}`,
+        };
+    });
+    const buffer = await renderOverHighlightReelGif(clips).catch(() => null);
+    if (!buffer)
+        return null;
+    const labels = selected.map((ev) => ev.isWicket
+        ? `${ev.ballLabel} W`
+        : ev.token === '6'
+            ? `${ev.ballLabel} SIX`
+            : ev.token === '4'
+                ? `${ev.ballLabel} FOUR`
+                : `${ev.ballLabel} APPEAL`);
+    return { buffer, labels };
+}
+async function dispatchFullTimeCards(opts) {
+    const { channel, homeTeam, awayTeam, venue, sim } = opts;
+    const finalEmbed = buildMatchResultEmbed({ matchLabel: opts.matchLabel, homeTeam, awayTeam, venue, sim });
+    const formatInn = (inn) => {
+        const batLines = inn.battingCard
+            .map((b) => `${b.name.padEnd(18).slice(0, 18)} ${String(b.runs).padStart(3)}(${String(b.balls).padStart(2)}) ${b.out ? '' : '*'}`)
+            .join('\n');
+        const bowlLines = inn.bowlingCard
+            .map((bw) => `${bw.name.padEnd(18).slice(0, 18)} ${formatOversFromBalls(bw.balls).padStart(4)}-${bw.maidens}-${String(bw.runsConceded).padStart(3)}-${bw.wickets}`)
+            .join('\n');
+        return `\`\`\`\n${batLines}\n---\n${bowlLines}\n\`\`\``;
+    };
+    const scorecardEmbed = new EmbedBuilder()
+        .setColor('#22C55E')
+        .setTitle(`📊 Full Scorecard | ${homeTeam.code} vs ${awayTeam.code}`)
+        .addFields({
+        name: `${sim.innings1.battingTeamCode}: ${sim.innings1.runs}/${sim.innings1.wickets} (${sim.innings1.oversDisplay})`,
+        value: formatInn(sim.innings1).slice(0, 1020),
+    }, {
+        name: `${sim.innings2.battingTeamCode}: ${sim.innings2.runs}/${sim.innings2.wickets} (${sim.innings2.oversDisplay})`,
+        value: formatInn(sim.innings2).slice(0, 1020),
+    });
+    const homeInn = sim.innings1.battingTeamId === homeTeam.id ? sim.innings1 : sim.innings2;
+    const awayInn = sim.innings1.battingTeamId === awayTeam.id ? sim.innings1 : sim.innings2;
+    const resultPng = await renderIplFixturesOrResultsCard(opts.seasonName || 'CRICVERSE', opts.matchLabel.toUpperCase(), 'RESULTS', [
+        {
+            matchNumber: opts.matchNumber ?? 1,
+            stage: opts.matchLabel.toUpperCase(),
+            status: 'COMPLETED',
+            homeCode: homeTeam.code,
+            homeName: homeTeam.name,
+            homeLogoUrl: homeTeam.logoUrl,
+            homeRuns: homeInn.runs,
+            homeWickets: homeInn.wickets,
+            awayCode: awayTeam.code,
+            awayName: awayTeam.name,
+            awayLogoUrl: awayTeam.logoUrl,
+            awayRuns: awayInn.runs,
+            awayWickets: awayInn.wickets,
+            venue,
+            winMargin: `${sim.winnerTeamCode} ${sim.winMargin}`,
+        },
+    ]).catch(() => null);
+    const potmRoster = homeTeam.roster.find((r) => r.player.id === sim.potmPlayerId) ||
+        awayTeam.roster.find((r) => r.player.id === sim.potmPlayerId) ||
+        null;
+    const potmTeam = potmRoster
+        ? homeTeam.roster.some((r) => r.player.id === sim.potmPlayerId)
+            ? homeTeam
+            : awayTeam
+        : null;
+    const potmPng = potmRoster && potmTeam
+        ? await renderIplPlayerStatsCard({
+            player: potmRoster.player,
+            teamCode: potmTeam.code,
+            teamName: potmTeam.name,
+            teamLogoUrl: potmTeam.logoUrl,
+            priceLakhs: potmRoster.priceLakhs,
+        }).catch(() => null)
+        : null;
+    const ftEmbeds = [finalEmbed, scorecardEmbed];
+    const ftFiles = [];
+    if (resultPng) {
+        ftFiles.push(new AttachmentBuilder(resultPng, { name: 'match_result.png' }));
+        scorecardEmbed.setImage('attachment://match_result.png');
+    }
+    if (potmPng && potmRoster && potmTeam) {
+        ftFiles.push(new AttachmentBuilder(potmPng, { name: 'potm_card.png' }));
+        ftEmbeds.push(new EmbedBuilder()
+            .setColor('#F59E0B')
+            .setTitle(`🌟 Player of the Match — ${potmRoster.player.name} (${potmTeam.code})`)
+            .setDescription(`**Match Impact:** ${sim.potmSummary}`)
+            .setImage('attachment://potm_card.png'));
+    }
+    await channel.send({ embeds: ftEmbeds, ...(ftFiles.length > 0 ? { files: ftFiles } : {}) });
+    return finalEmbed;
+}
+export async function runLiveInteractiveMatch(opts) {
+    const { channel, homeTeam, awayTeam, venue } = opts;
+    const overDelay = opts.overDelayMs ?? 1150;
+    const deathBallDelay = opts.deathBallDelayMs ?? 1050;
+    const timeoutWaitMs = opts.timeoutWaitMs ?? 10000;
+    const drsWaitMs = opts.drsWaitMs ?? 15000;
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const session = createMatchSessionRuntime({
+        homeTeam,
+        awayTeam,
+        pitchType: opts.pitchType,
+        dewActive: opts.dewActive,
+        isNeutralVenue: opts.isNeutralVenue,
+    });
+    const entry = registerActiveLiveMatch(session, channel.id);
+    try {
+        // Step 1: Broadcast IRL-style Playing XI & Impact Bench showcase cards (with full player portraits) FIRST
+        const homeResolved = resolveLineup(homeTeam);
+        const awayResolved = resolveLineup(awayTeam);
+        const [homeXiPng, awayXiPng] = await Promise.all([
+            renderTeamLineupShowcaseCard({
+                code: homeTeam.code,
+                name: homeTeam.name,
+                colorHex: homeTeam.colorHex,
+                logoUrl: homeTeam.logoUrl,
+                subtitle: `VS ${awayTeam.code} • ${venue} • AVG OVR ${session.homeAvgOvr}`,
+                badgeText: `${homeTeam.code} PLAYING XI`,
+                xi: mapPlayersToLineupCard(homeResolved.xi, {
+                    captainId: homeResolved.captain?.id ?? homeTeam.captainPlayerId,
+                    viceCaptainId: homeTeam.viceCaptainPlayerId,
+                    keeperId: homeResolved.keeper?.id ?? homeTeam.wicketkeeperPlayerId,
+                }),
+                subs: mapPlayersToLineupCard(homeResolved.subs, {}),
+            }).catch(() => null),
+            renderTeamLineupShowcaseCard({
+                code: awayTeam.code,
+                name: awayTeam.name,
+                colorHex: awayTeam.colorHex,
+                logoUrl: awayTeam.logoUrl,
+                subtitle: `AT ${venue} • VS ${homeTeam.code} • AVG OVR ${session.awayAvgOvr}`,
+                badgeText: `${awayTeam.code} PLAYING XI`,
+                xi: mapPlayersToLineupCard(awayResolved.xi, {
+                    captainId: awayResolved.captain?.id ?? awayTeam.captainPlayerId,
+                    viceCaptainId: awayTeam.viceCaptainPlayerId,
+                    keeperId: awayResolved.keeper?.id ?? awayTeam.wicketkeeperPlayerId,
+                }),
+                subs: mapPlayersToLineupCard(awayResolved.subs, {}),
+            }).catch(() => null),
+        ]);
+        const xiEmbeds = [];
+        const xiFiles = [];
+        if (homeXiPng) {
+            const att = new AttachmentBuilder(homeXiPng, { name: `${homeTeam.code.toLowerCase()}_playing_xi.png` });
+            xiFiles.push(att);
+            xiEmbeds.push(new EmbedBuilder()
+                .setColor(homeTeam.colorHex)
+                .setTitle(`${homeTeam.emoji} ${homeTeam.name} — Official Matchday Playing XI`)
+                .setImage(`attachment://${homeTeam.code.toLowerCase()}_playing_xi.png`));
+        }
+        if (awayXiPng) {
+            const att = new AttachmentBuilder(awayXiPng, { name: `${awayTeam.code.toLowerCase()}_playing_xi.png` });
+            xiFiles.push(att);
+            xiEmbeds.push(new EmbedBuilder()
+                .setColor(awayTeam.colorHex)
+                .setTitle(`${awayTeam.emoji} ${awayTeam.name} — Official Matchday Playing XI`)
+                .setImage(`attachment://${awayTeam.code.toLowerCase()}_playing_xi.png`));
+        }
+        if (xiEmbeds.length > 0) {
+            await channel.send({ embeds: xiEmbeds, files: xiFiles }).catch(() => { });
+            await sleep(Math.min(1800, overDelay + 500));
+        }
+        // Step 2: Broadcast Pitch Report, Weather, 5-Tier Matchday Conditions & COIN TOSS
+        const ctrl = session.controlState;
+        const pitchInfo = PITCH_DESCRIPTIONS[ctrl.pitchType] || PITCH_DESCRIPTIONS.BALANCED;
+        const tossCode = session.tossWinner.id === homeTeam.id ? homeTeam.code : awayTeam.code;
+        const tossEmoji = session.tossWinner.id === homeTeam.id ? homeTeam.emoji : awayTeam.emoji;
+        const ppInit = getPowerplayOversCount(ctrl.maxOversPerSide);
+        const kickoffEmbed = new EmbedBuilder()
+            .setColor('#38BDF8')
+            .setTitle(`🪙 COIN TOSS & BROADCAST | ${opts.matchLabel}: ${homeTeam.emoji} ${homeTeam.code} vs ${awayTeam.emoji} ${awayTeam.code}`)
+            .setDescription([
+            `🏟️ **${venue}** • ${pitchInfo.emoji} **${pitchInfo.label}**`,
+            `${ctrl.weatherLabel}${ctrl.dewActive ? ' • 💧 Dew Active' : ''} • 🧑‍⚖️ Umpire: **${ctrl.umpireLabel}**`,
+            `📊 **Effective XI OVR:** ${homeTeam.code} **${session.homeAvgOvr}** (${session.homeFormTag}) vs ${awayTeam.code} **${session.awayAvgOvr}** (${session.awayFormTag})`,
+            `🪙 **TOSS RESULT:** ${tossEmoji} **${tossCode}** won the toss & elected to **${session.tossDecision}** first! • Powerplay: **Overs 1–${ppInit}** (Max 2 outside ring)`,
+            `🔊 *Enabled: **2D Replay & Field-Shift GIFs**, **5-Tier Conditions**, **Ball Aging**, **Pre-Set/On-Spot Tactics**, **Timeouts**, **DRS**, & **DLS**!*`,
+        ].join('\n'));
+        await channel.send({ embeds: [kickoffEmbed, buildPlayerConditionsEmbed(session)] });
+        await sleep(Math.min(1600, overDelay + 400));
+        await postLiveManagerConsole(channel, session);
+        await sleep(overDelay);
+        const runInteractiveInnings = async (inningsNum, targetRuns, inn1PlayedOvers = 20) => {
+            const rt = createInningsRuntime(session, inningsNum, targetRuns);
+            entry.liveBallsByBowlerId = rt.ballsByBowler;
+            entry.lastBowlerId = rt.lastBowlerId;
+            let lastOverMsg = null;
+            for (let over = 1; over <= ctrl.maxOversPerSide; over++) {
+                if (rt.totalWickets >= 10)
+                    break;
+                if (rt.targetRuns !== null && rt.totalRuns >= rt.targetRuns)
+                    break;
+                const overCtx = prepareOverRuntime(rt, session, over);
+                entry.lastBowlerId = overCtx.bowler.id;
+                const runsNeededAtStart = rt.targetRuns !== null ? rt.targetRuns - rt.totalRuns : 999;
+                const isDeathThriller = inningsNum === 2 && over >= ctrl.maxOversPerSide - 1 && runsNeededAtStart > 0 && runsNeededAtStart <= 26;
+                let thrillerMsg = null;
+                while (overCtx.ballsInOver < 6) {
+                    if (rt.totalWickets >= 10)
+                        break;
+                    if (rt.targetRuns !== null && rt.totalRuns >= rt.targetRuns)
+                        break;
+                    const step = executeNextDelivery(rt, overCtx, session);
+                    if (!step.extraContinue && step.drsCandidate) {
+                        const ovLeft = ctrl.overridesByTeamId.get(step.drsCandidate.challengingTeamId)?.drsReviewsLeft ?? 0;
+                        if (ovLeft > 0) {
+                            const drsRes = await runInteractiveDrsWindow({
+                                channel,
+                                entry,
+                                candidate: step.drsCandidate,
+                                scoreText: `${rt.totalRuns}/${rt.totalWickets}`,
+                                oversText: formatOversFromBalls(rt.legalBalls),
+                                fieldPreset: overCtx.fieldPresetUsed,
+                                autoDecideMs: drsWaitMs,
+                            });
+                            if (drsRes.challenged && drsRes.roll) {
+                                applyDrsVerdictToDelivery(rt, overCtx, step, step.drsCandidate, drsRes.roll, session);
+                            }
+                        }
+                    }
+                    if (isDeathThriller && overCtx.overBalls.length > 0) {
+                        const previewSnap = {
+                            over,
+                            runsInOver: overCtx.overRuns,
+                            wicketsInOver: overCtx.overWickets,
+                            scoreAfterOver: rt.totalRuns,
+                            wicketsAfterOver: rt.totalWickets,
+                            bowlerName: overCtx.bowler.name,
+                            bowlerFigures: `${formatOversFromBalls(overCtx.bRow.balls)}-${overCtx.bRow.maidens}-${overCtx.bRow.runsConceded}-${overCtx.bRow.wickets}`,
+                            strikerLine: `${step.ballEvent.strikerName}* ${step.ballEvent.strikerRunsAfter}(${step.ballEvent.strikerBallsAfter})`,
+                            nonStrikerLine: `${step.ballEvent.nonStrikerName} ${step.ballEvent.nonStrikerRunsAfter}(${step.ballEvent.nonStrikerBallsAfter})`,
+                            partnershipText: `${rt.partnershipRuns}(${rt.partnershipBalls})`,
+                            ballStrip: overCtx.ballTokens.map((t) => `[${t}]`).join(' '),
+                            fieldPresetUsed: overCtx.fieldPresetUsed,
+                            bowlingLineUsed: overCtx.bowlingLineUsed,
+                            tacticsSource: overCtx.tacticsSource,
+                            isPowerplay: overCtx.isPowerplay,
+                            ballAgeBadge: overCtx.ballAgeBadge,
+                            tacticalSynergyNote: overCtx.tacticalSynergyNote,
+                            balls: overCtx.overBalls,
+                            highlights: overCtx.overHighlights,
+                        };
+                        const liveCard = buildOverLiveEmbed({
+                            inningsNum,
+                            battingTeamCode: rt.battingTeam.code,
+                            snap: previewSnap,
+                            ballsToShow: overCtx.overBalls,
+                            battingTeamColor: rt.battingTeam.colorHex,
+                            battingTeamEmoji: rt.battingTeam.emoji,
+                            totalInningsLegalBalls: rt.legalBalls,
+                            targetRuns: rt.targetRuns,
+                            maxOversPerSide: ctrl.maxOversPerSide,
+                            matchLabel: opts.matchLabel,
+                            inProgress: overCtx.ballsInOver < 6 && rt.totalWickets < 10 && (rt.targetRuns === null || rt.totalRuns < rt.targetRuns),
+                        });
+                        if (!thrillerMsg)
+                            thrillerMsg = await channel.send({ embeds: [liveCard] }).catch(() => null);
+                        else
+                            await thrillerMsg.edit({ embeds: [liveCard] }).catch(() => { });
+                        await sleep(deathBallDelay);
+                    }
+                }
+                const snap = completeOverRuntime(rt, overCtx);
+                const reelRes = await renderOverHighlightGif({
+                    snap,
+                    batTeam: rt.battingTeam,
+                    bowlTeam: rt.bowlingTeam,
+                    oversText: formatOversFromBalls(rt.legalBalls),
+                });
+                const gifBuf = reelRes?.buffer ?? null;
+                const finalOverEmbed = buildOverLiveEmbed({
+                    inningsNum,
+                    battingTeamCode: rt.battingTeam.code,
+                    snap,
+                    ballsToShow: snap.balls,
+                    battingTeamColor: rt.battingTeam.colorHex,
+                    battingTeamEmoji: rt.battingTeam.emoji,
+                    totalInningsLegalBalls: rt.legalBalls,
+                    targetRuns: rt.targetRuns,
+                    maxOversPerSide: ctrl.maxOversPerSide,
+                    matchLabel: opts.matchLabel,
+                    inProgress: false,
+                });
+                if (reelRes && reelRes.labels.length > 0) {
+                    finalOverEmbed.setFooter({
+                        text: `🎬 Over Reel (${reelRes.labels.length}): ${reelRes.labels.join(' • ')} | ${opts.matchLabel}`.slice(0, 200),
+                    });
+                }
+                const quickRow = buildOverQuickActionRow(ctrl.matchRunId);
+                if (lastOverMsg && 'edit' in lastOverMsg) {
+                    await lastOverMsg.edit({ components: [] }).catch(() => { });
+                }
+                if (isDeathThriller && thrillerMsg) {
+                    if (gifBuf) {
+                        const gifAtt = new AttachmentBuilder(gifBuf, { name: `over_${inningsNum}_${over}.gif` });
+                        finalOverEmbed.setImage(`attachment://over_${inningsNum}_${over}.gif`);
+                        lastOverMsg = await channel.send({ embeds: [finalOverEmbed], files: [gifAtt], components: [quickRow] }).catch(() => null);
+                        if (typeof thrillerMsg.delete === 'function') {
+                            await thrillerMsg.delete().catch(() => { });
+                        }
+                    }
+                    else if (typeof thrillerMsg.edit === 'function') {
+                        await thrillerMsg.edit({ embeds: [finalOverEmbed], components: [quickRow] }).catch(() => { });
+                        lastOverMsg = thrillerMsg;
+                    }
+                }
+                else {
+                    if (gifBuf) {
+                        const gifAtt = new AttachmentBuilder(gifBuf, { name: `over_${inningsNum}_${over}.gif` });
+                        finalOverEmbed.setImage(`attachment://over_${inningsNum}_${over}.gif`);
+                        lastOverMsg = await channel.send({ embeds: [finalOverEmbed], files: [gifAtt], components: [quickRow] }).catch(() => null);
+                    }
+                    else {
+                        lastOverMsg = await channel.send({ embeds: [finalOverEmbed], components: [quickRow] }).catch(() => null);
+                    }
+                    await sleep(overDelay);
+                }
+                const inningsStillActive = over < ctrl.maxOversPerSide &&
+                    rt.totalWickets < 10 &&
+                    (rt.targetRuns === null || rt.totalRuns < rt.targetRuns);
+                if (!inningsStillActive)
+                    break;
+                // Rain & DLS dynamic check on damp/overcast weather
+                const rainChance = ctrl.weather === 'LIGHT_DRIZZLE'
+                    ? 0.25
+                    : ctrl.weather === 'OVERCAST_SWING'
+                        ? 0.08
+                        : ctrl.weather === 'HUMID_DEW'
+                            ? 0.04
+                            : 0;
+                if (!ctrl.rainTriggered && over >= 5 && over <= ctrl.maxOversPerSide - 4 && Math.random() < rainChance) {
+                    ctrl.rainTriggered = true;
+                    const cut = 2 + Math.floor(Math.random() * 3); // 2-4 overs lost
+                    const reducedMax = Math.max(over + 3, Math.max(12, ctrl.maxOversPerSide - cut));
+                    if (reducedMax < ctrl.maxOversPerSide) {
+                        ctrl.maxOversPerSide = reducedMax;
+                        let dlsLine = `Covers on! Match shortened to **${reducedMax} overs per side**.`;
+                        if (inningsNum === 2 && rt.targetRuns !== null) {
+                            const dls = computeDlsRevisedTarget({
+                                inn1Runs: targetRuns - 1,
+                                inn1OversPlayed: inn1PlayedOvers,
+                                inn2CurrentRuns: rt.totalRuns,
+                                inn2WicketsLost: rt.totalWickets,
+                                inn2OversBowled: over,
+                                revisedMaxOvers: reducedMax,
+                            });
+                            rt.targetRuns = dls.revisedTarget;
+                            ctrl.dlsRevisedTarget = dls.revisedTarget;
+                            dlsLine = `Covers off! Shortened to **${reducedMax} overs** • **DLS Par Now:** ${dls.parScoreAtMoment} • **Revised Target:** **${dls.revisedTarget} runs**!`;
+                        }
+                        const rainGif = await renderCricketEventGif({
+                            kind: 'RAIN_DELAY',
+                            battingCode: rt.battingTeam.code,
+                            battingColor: rt.battingTeam.colorHex,
+                            bowlingCode: rt.bowlingTeam.code,
+                            bowlingColor: rt.bowlingTeam.colorHex,
+                            scoreText: `${rt.totalRuns}/${rt.totalWickets}`,
+                            oversText: formatOversFromBalls(rt.legalBalls),
+                            batterName: 'RAIN',
+                            bowlerName: 'DLS',
+                            fieldPreset: overCtx.fieldPresetUsed,
+                            tickerText: dlsLine,
+                        }).catch(() => null);
+                        const rainEmbed = new EmbedBuilder()
+                            .setColor('#64748B')
+                            .setTitle('🌧️ RAIN STOPPAGE & DLS INTERVENTION!')
+                            .setDescription(dlsLine);
+                        if (rainGif) {
+                            const att = new AttachmentBuilder(rainGif, { name: 'rain_dls.gif' });
+                            rainEmbed.setImage('attachment://rain_dls.gif');
+                            await channel.send({ embeds: [rainEmbed], files: [att] }).catch(() => { });
+                        }
+                        else {
+                            await channel.send({ embeds: [rainEmbed] }).catch(() => { });
+                        }
+                        await sleep(2000);
+                    }
+                }
+                // Strategic Timeouts (Powerplay End, Death Prep, or Manual Coach Timeout)
+                const manualReq = ctrl.timeoutRequestedByCode;
+                ctrl.timeoutRequestedByCode = null;
+                const ppEndOver = getPowerplayOversCount(ctrl.maxOversPerSide);
+                const deathPrepOver = Math.max(ppEndOver + 4, ctrl.maxOversPerSide - 6);
+                if (manualReq || over === ppEndOver || over === deathPrepOver) {
+                    const title = manualReq
+                        ? `COACH STRATEGIC TIMEOUT (${manualReq})`
+                        : over === ppEndOver
+                            ? 'STRATEGIC TIMEOUT — END OF POWERPLAY'
+                            : 'STRATEGIC TIMEOUT — DEATH OVERS HUDDLE';
+                    const scoreHeader = `${rt.battingTeam.code} **${rt.totalRuns}/${rt.totalWickets}** (${formatOversFromBalls(rt.legalBalls)}/${ctrl.maxOversPerSide} ov)`;
+                    await runStrategicTimeoutPause({
+                        channel,
+                        entry,
+                        reasonTitle: title,
+                        subtitle: rt.targetRuns !== null
+                            ? `${scoreHeader} • Need **${Math.max(0, rt.targetRuns - rt.totalRuns)}** off **${Math.max(1, ctrl.maxOversPerSide * 6 - rt.legalBalls)} balls**`
+                            : scoreHeader,
+                        waitMs: timeoutWaitMs,
+                    });
+                }
+            }
+            if (lastOverMsg && 'edit' in lastOverMsg) {
+                await lastOverMsg.edit({ components: [] }).catch(() => { });
+            }
+            return buildInningsResultFromRuntime(rt);
+        };
+        const innings1 = await runInteractiveInnings(1, null);
+        const inn1OversPlayed = Math.max(1, Math.ceil(innings1.balls / 6));
+        // Innings Break Intermission with interactive Tactical Huddle
+        const top1Bat = [...innings1.battingCard]
+            .sort((a, b) => b.runs - a.runs)
+            .slice(0, 3)
+            .map((b) => `**${b.name}** ${b.runs}${b.out ? '' : '*'} (${b.balls})`)
+            .join(' • ');
+        const top1Bowl = [...innings1.bowlingCard]
+            .sort((a, b) => b.wickets - a.wickets || a.runsConceded - b.runsConceded)
+            .slice(0, 3)
+            .map((bw) => `**${bw.name}** ${bw.wickets}/${bw.runsConceded}`)
+            .join(' • ');
+        const chaseTarget = innings1.runs + 1;
+        await runStrategicTimeoutPause({
+            channel,
+            entry,
+            reasonTitle: `INNINGS BREAK | ${innings1.battingTeamCode} ${innings1.runs}/${innings1.wickets} (${innings1.oversDisplay} ov)`,
+            subtitle: `🏏 **Top Batters:** ${top1Bat || 'N/A'}\n` +
+                `🎯 **Top Bowlers:** ${top1Bowl || 'N/A'}\n` +
+                (innings1.impactSubUsed ? `🔄 **${innings1.impactSubUsed}**\n` : '') +
+                `\n🎯 **TARGET FOR ${session.secondBatTeam.code}: ${chaseTarget} RUNS** *(in ${ctrl.maxOversPerSide} overs • Req RR **${(chaseTarget / ctrl.maxOversPerSide).toFixed(2)}**)*`,
+            waitMs: timeoutWaitMs + 2000,
+        });
+        const innings2 = await runInteractiveInnings(2, chaseTarget, inn1OversPlayed);
+        const sim = finalizeMatchResult(session, innings1, innings2);
+        if (sim.superOverNote) {
+            const soEmbed = new EmbedBuilder()
+                .setColor('#F59E0B')
+                .setTitle('🔥 SCORES TIED — SUPER OVER CLIMAX!')
+                .setDescription(sim.superOverNote);
+            await channel.send({ embeds: [soEmbed] });
+            await sleep(1800);
+        }
+        const finalEmbed = await dispatchFullTimeCards({
+            channel,
+            matchLabel: opts.matchLabel,
+            seasonName: opts.seasonName,
+            matchNumber: opts.matchNumber,
+            homeTeam,
+            awayTeam,
+            venue,
+            sim,
+        });
+        return { finalEmbed, sim };
+    }
+    finally {
+        unregisterActiveLiveMatch(session.controlState.matchRunId);
+    }
+}
+export async function runScheduledOrFriendlyMatch(opts) {
+    let fixture = opts.fixtureId
+        ? await prisma.matchFixture.findUnique({ where: { id: opts.fixtureId } })
+        : null;
+    if (!opts.fixtureId && !opts.homeCode) {
+        fixture = await prisma.matchFixture.findFirst({
+            where: { seasonId: opts.seasonId, status: 'SCHEDULED' },
+            orderBy: { matchNumber: 'asc' },
+        });
+    }
+    let homeCode = opts.homeCode ? resolveTeamCode(opts.homeCode) : null;
+    let awayCode = opts.awayCode ? resolveTeamCode(opts.awayCode) : null;
+    let homeTeam = null;
+    let awayTeam = null;
+    if (fixture) {
+        if (fixture.status === 'COMPLETED') {
+            return { success: false, message: `⚠️ Match #${fixture.matchNumber} has already been played.` };
+        }
+        homeTeam = await prisma.franchiseTeam.findUnique({
+            where: { id: fixture.homeTeamId },
+            include: { roster: { include: { player: true } } },
+        });
+        awayTeam = await prisma.franchiseTeam.findUnique({
+            where: { id: fixture.awayTeamId },
+            include: { roster: { include: { player: true } } },
+        });
+    }
+    else if (homeCode && awayCode) {
+        if (homeCode === awayCode)
+            return { success: false, message: '❌ Pick two different franchises!' };
+        homeTeam = await prisma.franchiseTeam.findUnique({
+            where: { seasonId_code: { seasonId: opts.seasonId, code: homeCode } },
+            include: { roster: { include: { player: true } } },
+        });
+        awayTeam = await prisma.franchiseTeam.findUnique({
+            where: { seasonId_code: { seasonId: opts.seasonId, code: awayCode } },
+            include: { roster: { include: { player: true } } },
+        });
+    }
+    else {
+        return {
+            success: false,
+            message: '❌ No scheduled matches found. Generate a season schedule with `/schedule generate` or run a friendly with `/match friendly <team1> <team2>`.',
+        };
+    }
+    if (!homeTeam || !awayTeam)
+        return { success: false, message: '❌ Teams not found.' };
+    if (homeTeam.roster.length < 7 || awayTeam.roster.length < 7) {
+        return {
+            success: false,
+            message: `❌ Both squads need at least 7 players to simulate! (${homeTeam.code}: ${homeTeam.roster.length}, ${awayTeam.code}: ${awayTeam.roster.length})`,
+        };
+    }
+    const stage = fixture ? fixture.stage : 'FRIENDLY';
+    const matchLabel = fixture ? `${fixture.stage.replace('_', ' ')} • Match #${fixture.matchNumber}` : 'EXHIBITION T20';
+    const venue = fixture?.venue || homeTeam.homeVenue;
+    const resolvedPitch = opts.pitchOverride ?? (fixture?.pitchType || homeTeam.homePitchType);
+    const isNeutral = Boolean(fixture && fixture.stage !== 'LEAGUE');
+    if (opts.liveMode && opts.channelId) {
+        const ch = (await opts.client.channels.fetch(opts.channelId).catch(() => null));
+        if (ch && 'send' in ch) {
+            const season = await prisma.leagueSeason.findUnique({ where: { id: opts.seasonId }, select: { name: true } }).catch(() => null);
+            const { finalEmbed, sim } = await runLiveInteractiveMatch({
+                channel: ch,
+                matchLabel,
+                seasonName: season?.name || 'SEASON 1',
+                matchNumber: fixture?.matchNumber ?? 1,
+                homeTeam,
+                awayTeam,
+                venue,
+                pitchType: resolvedPitch,
+                dewActive: fixture?.dewActive,
+                isNeutralVenue: isNeutral,
+            });
+            await persistMatchOutcome({
+                seasonId: opts.seasonId,
+                fixtureId: fixture?.id,
+                matchNumber: fixture?.matchNumber,
+                stage,
+                homeTeam,
+                awayTeam,
+                sim,
+            });
+            return { success: true, message: '✅ Live interactive broadcast completed!', embed: finalEmbed, sim };
+        }
+    }
+    const sim = simulateT20Match({
+        homeTeam,
+        awayTeam,
+        pitchType: resolvedPitch,
+        dewActive: fixture?.dewActive,
+        isNeutralVenue: isNeutral,
+    });
+    await persistMatchOutcome({
+        seasonId: opts.seasonId,
+        fixtureId: fixture?.id,
+        matchNumber: fixture?.matchNumber,
+        stage,
+        homeTeam,
+        awayTeam,
+        sim,
+    });
+    const finalEmbed = buildMatchResultEmbed({ matchLabel, homeTeam, awayTeam, venue, sim });
+    return { success: true, message: '✅ Match simulated!', embed: finalEmbed, sim };
+}
+export async function getSeasonStandings(seasonId) {
+    const teams = await prisma.franchiseTeam.findMany({ where: { seasonId } });
+    return teams
+        .map((t) => {
+        const nrr = computeNetRunRate(t.runsScored, t.ballsFaced, t.runsConceded, t.ballsBowled);
+        let form = [];
+        try {
+            form = JSON.parse(t.formJson);
+        }
+        catch {
+            form = [];
+        }
+        return {
+            teamId: t.id,
+            code: t.code,
+            name: t.name,
+            emoji: t.emoji,
+            logoUrl: t.logoUrl,
+            played: t.played,
+            won: t.won,
+            lost: t.lost,
+            noResult: t.noResult,
+            points: t.points,
+            nrr,
+            nrrLabel: formatNrr(nrr),
+            formLabel: form.join('') || '-',
+        };
+    })
+        .sort((a, b) => b.points - a.points || b.nrr - a.nrr || b.won - a.won || a.code.localeCompare(b.code));
+}
+export async function getSeasonLeaderboards(seasonId) {
+    const all = await prisma.seasonPlayerStat.findMany({
+        where: { seasonId },
+        include: { player: true, team: true },
+    });
+    const orangeCap = [...all]
+        .filter((s) => s.runs > 0)
+        .sort((a, b) => b.runs - a.runs || a.ballsFaced - b.ballsFaced)
+        .slice(0, 10);
+    const purpleCap = [...all]
+        .filter((s) => s.wickets > 0)
+        .sort((a, b) => b.wickets - a.wickets || a.runsConceded - b.runsConceded)
+        .slice(0, 10);
+    const mvpRace = [...all]
+        .filter((s) => s.mvpPoints > 0)
+        .sort((a, b) => b.mvpPoints - a.mvpPoints)
+        .slice(0, 10);
+    const mostSixes = [...all]
+        .filter((s) => s.sixes > 0)
+        .sort((a, b) => b.sixes - a.sixes || b.runs - a.runs)
+        .slice(0, 10);
+    return { orangeCap, purpleCap, mvpRace, mostSixes };
+}
