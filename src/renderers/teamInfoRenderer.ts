@@ -1,7 +1,7 @@
-import { createCanvas, loadImage } from '@napi-rs/canvas';
+import { createCanvas } from '@napi-rs/canvas';
 import type { CricketPlayer } from '../../generated/prisma/client/client.js';
 import { formatLakhs, formatNrr, formatPlayerRoleTag } from '../utils/formatters.js';
-import { getThemeBackgroundPath, loadTeamLogoImage } from '../utils/teamAssets.js';
+import { loadTeamLogoImage, loadThemeBackgroundImage } from '../utils/teamAssets.js';
 import { loadPlayerPortraitImage } from '../services/playerImageService.js';
 import {
   cleanCanvasText,
@@ -47,14 +47,12 @@ export interface TeamInfoRenderData {
  * featuring official team logo, franchise details, purse, record, and top stars with real portraits.
  */
 export async function renderTeamInfoCard(data: TeamInfoRenderData): Promise<Buffer | null> {
-  const bgPath = getThemeBackgroundPath('CROWN');
-  if (!bgPath) return null;
-
   const [bgImg, teamLogo, starPhotos] = await Promise.all([
-    loadImage(bgPath),
+    loadThemeBackgroundImage('CROWN'),
     loadTeamLogoImage(data.code, data.logoUrl),
     Promise.all(data.topStars.slice(0, 4).map((s) => loadPlayerPortraitImage(s.player.name))),
   ]);
+  if (!bgImg) return null;
 
   const canvas = createCanvas(bgImg.width, bgImg.height);
   const ctx = canvas.getContext('2d');

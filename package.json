@@ -5,8 +5,9 @@
   "main": "dist/index.js",
   "type": "module",
   "scripts": {
-    "build": "prisma generate && tsc",
-    "start": "node dist/index.js",
+    "build": "node --max-old-space-size=256 node_modules/prisma/build/index.js generate && node --max-old-space-size=256 node_modules/typescript/bin/tsc",
+    "check:resources": "node scripts/check_resource_safety.mjs",
+    "start": "node --max-old-space-size=256 dist/index.js",
     "dev": "tsx watch src/index.ts",
     "prisma:generate": "prisma generate",
     "prisma:push": "prisma db push",

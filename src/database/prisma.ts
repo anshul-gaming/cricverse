@@ -12,11 +12,17 @@ const connectionString = rawConn;
 const pool = new pg.Pool({
   connectionString,
   ssl: connectionString.includes('localhost') ? false : { rejectUnauthorized: false },
-  max: 10,
-  idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 25000,
+  max: 6,
+  min: 0,
+  idleTimeoutMillis: 18_000,
+  maxUses: 7_500,
+  connectionTimeoutMillis: 15_000,
+  query_timeout: 20_000,
+  statement_timeout: 25_000,
   keepAlive: true,
-  options: '-c search_path=cricverse,public'
+  keepAliveInitialDelayMillis: 10_000,
+  application_name: 'cricverse',
+  options: '-c search_path=cricverse,public',
 });
 
 pool.on('error', (err) => {
@@ -27,5 +33,6 @@ const adapter = new PrismaPg(pool, { schema: 'cricverse' });
 
 export const prisma = new PrismaClient({
   adapter,
-  log: process.env.NODE_ENV === 'development' ? ['query', 'error', 'warn'] : ['error'],
+  transactionOptions: { maxWait: 10_000, timeout: 20_000 },
+  log: ['error'],
 });

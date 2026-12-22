@@ -10,14 +10,16 @@ import {
 } from 'discord.js';
 import { BOT_OWNER_ID } from '../config/constants.js';
 import { prisma } from '../database/prisma.js';
+import { setBoundedMapEntry } from './boundedCache.js';
 
 export type CommandSource = ChatInputCommandInteraction | Message;
 
+const MAX_AUCTION_HALL_CACHE = 50;
 const auctionHallIdCache = new Map<string, { channelId: string | null; expiresAt: number }>();
 
 export function invalidateAuctionHallCache(guildId: string, channelId?: string | null): void {
   if (channelId !== undefined) {
-    auctionHallIdCache.set(guildId, { channelId: channelId ?? null, expiresAt: Date.now() + 60_000 });
+    setBoundedMapEntry(auctionHallIdCache, guildId, { channelId: channelId ?? null, expiresAt: Date.now() + 60_000 }, MAX_AUCTION_HALL_CACHE);
   } else {
     auctionHallIdCache.delete(guildId);
   }
@@ -50,7 +52,7 @@ export async function isAuctionHallChannel(
     .findUnique({ where: { guildId }, select: { auctionChannelId: true } })
     .catch(() => null);
   const resolvedId = cfg?.auctionChannelId ?? null;
-  auctionHallIdCache.set(guildId, { channelId: resolvedId, expiresAt: now + 60_000 });
+  setBoundedMapEntry(auctionHallIdCache, guildId, { channelId: resolvedId, expiresAt: now + 60_000 }, MAX_AUCTION_HALL_CACHE);
   return Boolean(resolvedId && resolvedId === channel.id);
 }
 

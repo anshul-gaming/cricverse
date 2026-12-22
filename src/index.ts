@@ -5,7 +5,7 @@ import 'dotenv/config';
 import http from 'node:http';
 
 async function bootstrap() {
-  const portRaw = process.env.PORT || '3001';
+  const portRaw = process.env.PORT || process.env.SERVER_PORT || '3001';
   const port = Number.parseInt(portRaw, 10) || 3001;
   let clientRef: any = null;
   const healthState = {
@@ -20,8 +20,6 @@ async function bootstrap() {
     restProbeStatus: null as string | null,
   };
 
-  // Bind 0.0.0.0:$PORT immediately before loading heavy Discord/Prisma/Canvas modules
-  // so Render's port scanner and health checks succeed instantaneously.
   const server = http.createServer((_req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(
@@ -38,9 +36,14 @@ async function bootstrap() {
     );
   });
 
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
+  await new Promise<void>((resolve) => {
+    const onErr = (err: NodeJS.ErrnoException) => {
+      console.warn(`[CricVerse] Health HTTP server skipped on port ${port}: ${err.code || err.message}`);
+      resolve();
+    };
+    server.once('error', onErr);
     server.listen(port, '0.0.0.0', () => {
+      server.removeListener('error', onErr);
       console.log(`[CricVerse] HTTP health server listening on 0.0.0.0:${port}`);
       resolve();
     });
@@ -191,8 +194,9 @@ async function bootstrap() {
       const retryHdr = resp.headers.get('retry-after');
       if (resp.status === 429) {
         const snippet = (await resp.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 90);
-        const retrySec = retryHdr ? Number.parseFloat(retryHdr) : 30;
-        const clampedMs = Math.min(60_000, Math.max(10_000, Number.isFinite(retrySec) ? Math.ceil(retrySec * 1000) : 30_000));
+        const retrySec = retryHdr ? Number.parseFloat(retryHdr) : 60;
+        const explicitMs = Number.isFinite(retrySec) && retrySec > 0 ? Math.ceil(retrySec * 1000) + 15_000 : 60_000;
+        const clampedMs = Math.min(1_800_000, Math.max(60_000, explicitMs));
         return { ok: false, retryWaitMs: clampedMs, detail: `HTTP 429 (retry-after=${retryHdr || '?'}) ${snippet}` };
       }
       if (!resp.ok) {
@@ -220,10 +224,13 @@ async function bootstrap() {
       return;
     }
 
+    const backoffSteps = [30_000, 60_000, 180_000, 300_000, 600_000];
+    const stepMs = backoffSteps[Math.min(Math.max(0, attempt - 1), backoffSteps.length - 1)] + Math.floor(Math.random() * 10_000);
+
     const probe = await probeDiscordRestGateway(botToken);
     healthState.restProbeStatus = probe.detail;
     if (!probe.ok) {
-      const waitMs = probe.retryWaitMs ?? Math.min(30_000, attempt * 10_000);
+      const waitMs = Math.max(stepMs, probe.retryWaitMs ?? 0);
       healthState.stage = 'RETRY_WAIT';
       healthState.lastLoginError = `Gateway REST probe failed: ${probe.detail}`;
       logger.warn({ probe, attempt, waitMs }, 'Discord REST probe failed; backing off before retry');
@@ -244,7 +251,7 @@ async function bootstrap() {
         ),
       ]);
     } catch (err: any) {
-      const waitMs = Math.min(30_000, attempt * 10_000);
+      const waitMs = stepMs;
       healthState.botReady = false;
       healthState.stage = 'RETRY_WAIT';
       healthState.lastLoginError = err?.message?.slice(0, 220) || String(err).slice(0, 220);

@@ -1,5 +1,5 @@
-import { createCanvas, loadImage } from '@napi-rs/canvas';
-import { getThemeBackgroundPath, loadTeamLogoImage } from '../utils/teamAssets.js';
+import { createCanvas } from '@napi-rs/canvas';
+import { loadTeamLogoImage, loadThemeBackgroundImage } from '../utils/teamAssets.js';
 import {
   cleanCanvasText,
   drawContainedLogo,
@@ -43,10 +43,9 @@ export async function renderIplTableCard(
   seasonName: string,
   rows: StandingRenderRow[]
 ): Promise<Buffer | null> {
-  const bgPath = getThemeBackgroundPath('CROWN');
-  if (!bgPath) return null;
+  const bgImg = await loadThemeBackgroundImage('CROWN');
+  if (!bgImg) return null;
 
-  const bgImg = await loadImage(bgPath);
   const width = bgImg.width;   // 1024
   const height = bgImg.height; // 764
   const canvas = createCanvas(width, height);
@@ -213,10 +212,9 @@ export async function renderIplFixturesOrResultsCard(
   mode: 'FIXTURES' | 'RESULTS',
   fixtures: FixtureRenderRow[]
 ): Promise<Buffer | null> {
-  const bgPath = getThemeBackgroundPath('CROWN');
-  if (!bgPath) return null;
+  const bgImg = await loadThemeBackgroundImage('CROWN');
+  if (!bgImg) return null;
 
-  const bgImg = await loadImage(bgPath);
   const width = bgImg.width;
   const height = bgImg.height;
   const canvas = createCanvas(width, height);

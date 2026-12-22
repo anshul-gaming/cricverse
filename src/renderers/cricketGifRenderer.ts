@@ -35,6 +35,20 @@ const MAP_H = 420;
 
 let cachedGroundGif: Canvas | null = null;
 let sharedGifCanvas: Canvas | null = null;
+let gifEncodeQueueTail: Promise<void> = Promise.resolve();
+
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+function withGifEncodeLock<T>(fn: () => Promise<T>): Promise<T> {
+  const next = gifEncodeQueueTail.then(fn, fn);
+  gifEncodeQueueTail = next.then(
+    () => undefined,
+    () => undefined
+  );
+  return next;
+}
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
@@ -465,7 +479,7 @@ function resolveShotGeometry(
   };
 }
 
-function drawReelTransitionSlate(
+async function drawReelTransitionSlate(
   enc: { writeFrame: (index: Uint8Array, width: number, height: number, opts?: any) => void },
   ctx: SKRSContext2D,
   clip: CricketGifEventInput,
@@ -526,10 +540,11 @@ function drawReelTransitionSlate(
     const palette = quantize(rgba, 64);
     const index = applyPalette(rgba, palette);
     enc.writeFrame(index, GIF_W, GIF_H, { palette, delay: 160 });
+    await yieldToEventLoop();
   }
 }
 
-function encodeCricketClipToEncoder(
+async function encodeCricketClipToEncoder(
   enc: { writeFrame: (index: Uint8Array, width: number, height: number, opts?: any) => void },
   ctx: SKRSContext2D,
   ground: Canvas,
@@ -1233,22 +1248,25 @@ function encodeCricketClipToEncoder(
     drawBottomGifTicker(ctx, input.tickerText);
 
     const rgba = ctx.getImageData(0, 0, GIF_W, GIF_H).data;
-    const palette = quantize(rgba, 128);
+    const palette = quantize(rgba, 64);
     const index = applyPalette(rgba, palette);
     const delay = f === frameCount - 1 ? endDelayMs : frameDelayMs;
     enc.writeFrame(index, GIF_W, GIF_H, { palette, delay });
+    if (f % 2 === 1) await yieldToEventLoop();
   }
 }
 
 export async function renderCricketEventGif(input: CricketGifEventInput): Promise<Buffer> {
-  const canvas = (sharedGifCanvas ??= createCanvas(GIF_W, GIF_H));
-  const ctx = canvas.getContext('2d');
-  const ground = getGroundLayer(GIF_W, FIELD_H);
+  return withGifEncodeLock(async () => {
+    const canvas = (sharedGifCanvas ??= createCanvas(GIF_W, GIF_H));
+    const ctx = canvas.getContext('2d');
+    const ground = getGroundLayer(GIF_W, FIELD_H);
 
-  const enc = GIFEncoder();
-  encodeCricketClipToEncoder(enc, ctx, ground, input, 18, 85, 850);
-  enc.finish();
-  return Buffer.from(enc.bytes());
+    const enc = GIFEncoder();
+    await encodeCricketClipToEncoder(enc, ctx, ground, input, 16, 95, 850);
+    enc.finish();
+    return Buffer.from(enc.bytes());
+  });
 }
 
 /**
@@ -1260,30 +1278,32 @@ export async function renderOverHighlightReelGif(clips: CricketGifEventInput[]):
     return renderCricketEventGif(clips[0]);
   }
 
-  const canvas = (sharedGifCanvas ??= createCanvas(GIF_W, GIF_H));
-  const ctx = canvas.getContext('2d');
-  const ground = getGroundLayer(GIF_W, FIELD_H);
+  return withGifEncodeLock(async () => {
+    const canvas = (sharedGifCanvas ??= createCanvas(GIF_W, GIF_H));
+    const ctx = canvas.getContext('2d');
+    const ground = getGroundLayer(GIF_W, FIELD_H);
 
-  const enc = GIFEncoder();
-  const capped = clips.slice(0, 6);
-  const clipFrames = capped.length >= 4 ? 12 : 14;
+    const enc = GIFEncoder();
+    const capped = clips.slice(0, 6);
+    const clipFrames = capped.length >= 4 ? 12 : 14;
 
-  for (let i = 0; i < capped.length; i++) {
-    if (i > 0) {
-      drawReelTransitionSlate(enc, ctx, capped[i], i, capped.length);
+    for (let i = 0; i < capped.length; i++) {
+      if (i > 0) {
+        await drawReelTransitionSlate(enc, ctx, capped[i], i, capped.length);
+      }
+      const isLastClip = i === capped.length - 1;
+      await encodeCricketClipToEncoder(
+        enc,
+        ctx,
+        ground,
+        capped[i],
+        clipFrames,
+        85,
+        isLastClip ? 850 : 540
+      );
     }
-    const isLastClip = i === capped.length - 1;
-    encodeCricketClipToEncoder(
-      enc,
-      ctx,
-      ground,
-      capped[i],
-      clipFrames,
-      80,
-      isLastClip ? 850 : 540
-    );
-  }
 
-  enc.finish();
-  return Buffer.from(enc.bytes());
+    enc.finish();
+    return Buffer.from(enc.bytes());
+  });
 }

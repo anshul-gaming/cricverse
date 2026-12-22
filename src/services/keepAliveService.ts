@@ -2,20 +2,21 @@ import { logger } from '../utils/logger.js';
 
 let keepAliveInterval: NodeJS.Timeout | null = null;
 
-export function resolveKeepAliveUrl(): string {
+export function resolveKeepAliveUrl(): string | null {
   const explicit = process.env.KEEP_ALIVE_URL || process.env.RENDER_EXTERNAL_URL;
   if (explicit && explicit.trim().length > 0) {
     return explicit.trim().replace(/\/+$/, '') + '/';
   }
 
-  // If local development without an external URL, ping local health endpoint
-  if (process.env.NODE_ENV === 'development') {
-    const port = process.env.PORT || '3001';
-    return `http://127.0.0.1:${port}/`;
+  if (process.env.ENABLE_RENDER_KEEPALIVE === 'true') {
+    if (process.env.NODE_ENV === 'development') {
+      const port = process.env.PORT || '3001';
+      return `http://127.0.0.1:${port}/`;
+    }
+    return 'https://cricverse-7nuc.onrender.com/';
   }
 
-  // Default production URL on Render
-  return 'https://cricverse-7nuc.onrender.com/';
+  return null;
 }
 
 export async function pingHealthEndpoint(targetUrl: string): Promise<{ success: boolean; status: number; latencyMs: number; error?: string }> {
@@ -64,10 +65,14 @@ export function startKeepAliveWorker(intervalMs: number = 9 * 60 * 1000): void {
   }
 
   const targetUrl = resolveKeepAliveUrl();
+  if (!targetUrl) {
+    logger.info('Render keep-alive worker skipped (no KEEP_ALIVE_URL / RENDER_EXTERNAL_URL set; native host uptime active)');
+    return;
+  }
   logger.info({ targetUrl, intervalMinutes: Math.round(intervalMs / 60000) }, 'Starting CricVerse Keep-Alive self-pinger (9min interval)');
 
   // Perform initial ping 60 seconds after startup (after Render deploy finishes routing)
-  setTimeout(async () => {
+  const initTimer = setTimeout(async () => {
     const res = await pingHealthEndpoint(targetUrl);
     if (res.success) {
       logger.info({ targetUrl, latencyMs: res.latencyMs }, 'Initial keep-alive health ping successful');
@@ -75,6 +80,7 @@ export function startKeepAliveWorker(intervalMs: number = 9 * 60 * 1000): void {
       logger.warn({ targetUrl, error: res.error }, 'Initial keep-alive health ping encountered an issue');
     }
   }, 60_000);
+  initTimer.unref();
 
   // Set recurring 9-minute interval
   keepAliveInterval = setInterval(async () => {
@@ -85,6 +91,7 @@ export function startKeepAliveWorker(intervalMs: number = 9 * 60 * 1000): void {
       logger.warn({ targetUrl, error: res.error }, 'Keep-alive self-ping failed');
     }
   }, intervalMs);
+  keepAliveInterval.unref();
 }
 
 export function stopKeepAliveWorker(): void {

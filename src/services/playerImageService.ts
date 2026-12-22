@@ -1,6 +1,12 @@
-import { loadImage, type Image } from '@napi-rs/canvas';
+import { createCanvas, loadImage, type Image } from '@napi-rs/canvas';
 import fs from 'node:fs';
 import path from 'node:path';
+import { getBoundedMapEntry, pruneOldestFiles, setBoundedMapEntry } from '../utils/boundedCache.js';
+
+const MAX_URL_CACHE = 150;
+const MAX_IMAGE_CACHE = 24;
+const MAX_DISK_PORTRAIT_FILES = 80;
+const MAX_PORTRAIT_DIM = 360;
 
 const URL_CACHE = new Map<string, string>();
 const IMAGE_CACHE = new Map<string, Image>();
@@ -60,7 +66,8 @@ export function findLocalPlayerPhotoPath(name: string): string | null {
 
 export async function getPlayerPhotoUrl(playerName: string): Promise<string | null> {
   const key = normKey(playerName);
-  if (URL_CACHE.has(key)) return URL_CACHE.get(key) || null;
+  const cachedUrl = getBoundedMapEntry(URL_CACHE, key);
+  if (cachedUrl !== undefined) return cachedUrl || null;
 
   const queryTitle = WIKI_OVERRIDES[key] || playerName;
 
@@ -77,7 +84,7 @@ export async function getPlayerPhotoUrl(playerName: string): Promise<string | nu
       const page = Object.values(d1.query?.pages || {})[0] as any;
       const thumb = page?.thumbnail?.source || null;
       if (thumb) {
-        URL_CACHE.set(key, thumb);
+        setBoundedMapEntry(URL_CACHE, key, thumb, MAX_URL_CACHE);
         return thumb;
       }
     }
@@ -96,19 +103,35 @@ export async function getPlayerPhotoUrl(playerName: string): Promise<string | nu
       const page = Object.values(d2.query?.pages || {})[0] as any;
       const thumb = page?.thumbnail?.source || null;
       if (thumb) {
-        URL_CACHE.set(key, thumb);
+        setBoundedMapEntry(URL_CACHE, key, thumb, MAX_URL_CACHE);
         return thumb;
       }
     }
   } catch {}
 
-  URL_CACHE.set(key, '');
+  setBoundedMapEntry(URL_CACHE, key, '', MAX_URL_CACHE);
   return null;
 }
 
 function buildSmartPortraitFallbackUrl(playerName: string): string {
   const q = encodeURIComponent(`${playerName} cricketer ipl headshot portrait`);
   return `https://tse2.mm.bing.net/th?q=${q}&w=320&h=320&c=7&rs=1&p=0`;
+}
+
+async function normalizePortraitForLowMemory(buf: Buffer): Promise<{ img: Image; diskBuf: Buffer }> {
+  const rawImg = await loadImage(buf);
+  const longest = Math.max(rawImg.width, rawImg.height);
+  if (longest <= MAX_PORTRAIT_DIM) {
+    return { img: rawImg, diskBuf: buf };
+  }
+  const scale = MAX_PORTRAIT_DIM / longest;
+  const w = Math.max(1, Math.round(rawImg.width * scale));
+  const h = Math.max(1, Math.round(rawImg.height * scale));
+  const canvas = createCanvas(w, h);
+  canvas.getContext('2d').drawImage(rawImg, 0, 0, w, h);
+  const compressed = canvas.toBuffer('image/jpeg', 82);
+  const smallImg = await loadImage(compressed);
+  return { img: smallImg, diskBuf: compressed };
 }
 
 async function fetchAndCachePlayerImage(key: string, url: string, ua: string): Promise<Image | null> {
@@ -120,12 +143,13 @@ async function fetchAndCachePlayerImage(key: string, url: string, ua: string): P
     if (res.ok && res.headers.get('content-type')?.startsWith('image/')) {
       const buf = Buffer.from(await res.arrayBuffer());
       if (buf.length < 400) return null;
-      const img = await loadImage(buf);
-      IMAGE_CACHE.set(key, img);
+      const { img, diskBuf } = await normalizePortraitForLowMemory(buf);
+      setBoundedMapEntry(IMAGE_CACHE, key, img, MAX_IMAGE_CACHE);
 
       try {
         fs.mkdirSync(PLAYERS_DIR, { recursive: true });
-        fs.writeFileSync(path.join(PLAYERS_DIR, `${key.replace(/\s+/g, '_')}.jpg`), buf);
+        fs.writeFileSync(path.join(PLAYERS_DIR, `${key.replace(/\s+/g, '_')}.jpg`), diskBuf);
+        pruneOldestFiles(PLAYERS_DIR, MAX_DISK_PORTRAIT_FILES);
       } catch {}
 
       return img;
@@ -136,7 +160,8 @@ async function fetchAndCachePlayerImage(key: string, url: string, ua: string): P
 
 export async function loadPlayerPortraitImage(playerName: string): Promise<Image | null> {
   const key = normKey(playerName);
-  if (IMAGE_CACHE.has(key)) return IMAGE_CACHE.get(key)!;
+  const cached = getBoundedMapEntry(IMAGE_CACHE, key);
+  if (cached) return cached;
 
   const existing = IN_FLIGHT_LOAD.get(key);
   if (existing) return existing;
@@ -146,7 +171,7 @@ export async function loadPlayerPortraitImage(playerName: string): Promise<Image
     if (localPath) {
       try {
         const img = await loadImage(fs.readFileSync(localPath));
-        IMAGE_CACHE.set(key, img);
+        setBoundedMapEntry(IMAGE_CACHE, key, img, MAX_IMAGE_CACHE);
         return img;
       } catch {}
     }

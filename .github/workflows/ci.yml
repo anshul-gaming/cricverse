@@ -33,3 +33,6 @@ jobs:
 
       - name: TypeScript Compilation Check
         run: npx tsc --noEmit
+
+      - name: Resource Safety Check
+        run: npm run check:resources

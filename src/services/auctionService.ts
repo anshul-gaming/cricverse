@@ -316,7 +316,10 @@ export async function buildAuctionPoolForSeason(seasonId: string, includeUnsold 
   });
   const lotByPlayer = new Map(existingLots.map((l) => [l.playerId, l]));
 
-  const allPlayers = (await prisma.cricketPlayer.findMany()).filter((p) => p.auctionSet !== ICON_AUCTION_SET);
+  const allPlayers = await prisma.cricketPlayer.findMany({
+    where: { auctionSet: { not: ICON_AUCTION_SET } },
+    select: { id: true, auctionSet: true, basePriceLakhs: true },
+  });
   const playerById = new Map(allPlayers.map((p) => [p.id, p]));
 
   // Backfill previousTeamId, updated IPL auctionSet, & basePriceLakhs on queued lots if needed

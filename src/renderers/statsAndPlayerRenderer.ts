@@ -1,7 +1,7 @@
-import { createCanvas, loadImage } from '@napi-rs/canvas';
+import { createCanvas } from '@napi-rs/canvas';
 import type { CricketPlayer } from '../../generated/prisma/client/client.js';
 import { formatLakhs, formatPlayerRoleTag } from '../utils/formatters.js';
-import { getThemeBackgroundPath, loadTeamLogoImage } from '../utils/teamAssets.js';
+import { loadTeamLogoImage, loadThemeBackgroundImage } from '../utils/teamAssets.js';
 import { loadPlayerPortraitImage } from '../services/playerImageService.js';
 import {
   cleanCanvasText,
@@ -39,18 +39,17 @@ export async function renderIplPlayerStatsCard(opts: {
   seasonStats?: PlayerSeasonStatsInput | null;
 }): Promise<Buffer> {
   const { player: p } = opts;
-  const statsBg = getThemeBackgroundPath('STATS');
-  const [portrait, teamLogo] = await Promise.all([
+  const [portrait, teamLogo, bgImg] = await Promise.all([
     loadPlayerPortraitImage(p.name),
     opts.teamCode ? loadTeamLogoImage(opts.teamCode, opts.teamLogoUrl) : Promise.resolve(null),
+    loadThemeBackgroundImage('STATS'),
   ]);
 
-  if (!statsBg) {
+  if (!bgImg) {
     const fallback = createCanvas(900, 500);
     return fallback.toBuffer('image/png');
   }
 
-  const bgImg = await loadImage(statsBg);
   const width = bgImg.width;   // 1152
   const height = bgImg.height; // 864
   const canvas = createCanvas(width, height);
@@ -230,10 +229,9 @@ export async function renderCapsLeaderboardCard(
   badgeText: string,
   entries: CapLeaderboardEntry[]
 ): Promise<Buffer | null> {
-  const bgPath = getThemeBackgroundPath('CROWN');
-  if (!bgPath) return null;
+  const bgImg = await loadThemeBackgroundImage('CROWN');
+  if (!bgImg) return null;
 
-  const bgImg = await loadImage(bgPath);
   const canvas = createCanvas(bgImg.width, bgImg.height);
   const ctx = canvas.getContext('2d');
   ctx.drawImage(bgImg, 0, 0, bgImg.width, bgImg.height);

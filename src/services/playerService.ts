@@ -11,11 +11,11 @@ export async function ensurePlayerCatalogSeeded(): Promise<number> {
     if (count >= ALL_REAL_PLAYERS.length) return count;
   }
 
-  // Upsert in manageable chunks so both first-boot and catalog updates stay synced
-  const existing = await prisma.cricketPlayer.findMany({
-    select: { slug: true },
+  // Single query checks both missing slugs and metadata deltas on boot
+  const existingFull = await prisma.cricketPlayer.findMany({
+    select: { slug: true, defaultTeamCode: true, auctionSet: true, basePriceLakhs: true },
   });
-  const existingSlugs = new Set(existing.map((r) => r.slug));
+  const existingSlugs = new Set(existingFull.map((r) => r.slug));
 
   const toCreate = ALL_REAL_PLAYERS.filter((p) => !existingSlugs.has(p.slug));
   if (toCreate.length > 0) {
@@ -58,10 +58,6 @@ export async function ensurePlayerCatalogSeeded(): Promise<number> {
     });
   }
 
-  // Sync defaultTeamCode, basePriceLakhs & IPL auctionSet updates for existing players cleanly
-  const existingFull = await prisma.cricketPlayer.findMany({
-    select: { slug: true, defaultTeamCode: true, auctionSet: true, basePriceLakhs: true },
-  });
   const catalogBySlug = new Map(ALL_REAL_PLAYERS.map((p) => [p.slug, p]));
   for (const row of existingFull) {
     const src = catalogBySlug.get(row.slug);
