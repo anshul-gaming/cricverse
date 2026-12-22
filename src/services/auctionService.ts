@@ -17,6 +17,7 @@ import {
   DEFAULT_MIN_RESERVE_PER_EMPTY_SLOT_LAKHS,
   ICON_AUCTION_SET,
   MAX_UNSOLD_NOMINATIONS_PER_TEAM,
+  PRISMA_INTERACTIVE_TX_OPTS,
   classifyCoreRetentionBucket,
   computeMaxSafeSpendLakhs,
   nextBidIncrementLakhs,
@@ -47,6 +48,8 @@ import {
   resolveAuthorizedAuctionBidder,
   syncAllSeasonBidders,
 } from './registrationService.js';
+import { computeTeamRtmAvailabilityFromRoster } from './retentionService.js';
+import { syncTeamRtmCardsForSeason } from './seasonService.js';
 import { renderIplPlayerStatsCard } from '../renderers/statsAndPlayerRenderer.js';
 
 interface BidHistoryItem {
@@ -96,6 +99,7 @@ interface RtmSession {
 const activeTimers = new Map<string, NodeJS.Timeout>();
 const activeSeasonLoops = new Map<string, SeasonAuctionLoopState>();
 const activeRtmSessions = new Map<string, RtmSession>();
+const inFlightBidsBySeason = new Map<string, number>();
 
 function getOrCreateLoopState(seasonId: string, guildId: string, channelId: string): SeasonAuctionLoopState {
   const existing = activeSeasonLoops.get(seasonId);
@@ -305,7 +309,15 @@ export async function buildLiveLotEmbed(
 
   const p = lot.player;
   const prevTeam = lot.previousTeamId
-    ? await prisma.franchiseTeam.findUnique({ where: { id: lot.previousTeamId } })
+    ? await prisma.franchiseTeam.findUnique({
+        where: { id: lot.previousTeamId },
+        include: {
+          roster: {
+            where: { acquiredVia: { in: ['RETENTION', 'RTM'] } },
+            include: { player: true },
+          },
+        },
+      })
     : null;
   const setLabel = AUCTION_SET_LABELS[lot.auctionSet] || lot.auctionSet;
   const originTag = p.isOverseas ? `✈️ Overseas (${p.country})` : `🇮🇳 Indian${p.isUncapped ? ' (Uncapped)' : ' (Capped)'}`;
@@ -331,11 +343,26 @@ export async function buildLiveLotEmbed(
       ? '❌ **UNSOLD — Moves to Accelerated Unsold Pool**'
       : '⏸️ **Auction Paused**';
 
-  const prevFranchiseLine = prevTeam
-    ? `\n**Previous Team:** ${prevTeam.emoji} **${prevTeam.code}**${
-        lot.season.rtmEnabled ? ` *(🪪 ${prevTeam.rtmCardsLeft} RTM Card${prevTeam.rtmCardsLeft === 1 ? '' : 's'} Left)*` : ''
-      }`
-    : '';
+  let prevFranchiseLine = '';
+  if (prevTeam) {
+    let rtmStatusText = '';
+    if (lot.season.rtmEnabled) {
+      const lotBucket = classifyCoreRetentionBucket(p);
+      const avail = computeTeamRtmAvailabilityFromRoster({
+        teamCode: prevTeam.code,
+        rtmCardsLeft: prevTeam.rtmCardsLeft,
+        rtmEnabled: lot.season.rtmEnabled,
+        maxOverseasRetentions: lot.season.maxOverseasRetentions,
+        roster: prevTeam.roster,
+      });
+      rtmStatusText = avail.canRtmBucket(lotBucket)
+        ? ` *(🪪 RTM Eligible — ${avail.slotsTag})*`
+        : prevTeam.rtmCardsLeft > 0
+        ? ` *(🚫 RTM Blocked — ${avail.blockedReasonForBucket(lotBucket)})*`
+        : ` *(0 RTM Left)*`;
+    }
+    prevFranchiseLine = `\n**Previous Team:** ${prevTeam.emoji} **${prevTeam.code}**${rtmStatusText}`;
+  }
 
   const embed = new EmbedBuilder()
     .setColor(lot.highestTeam?.colorHex ? (lot.highestTeam.colorHex as `#${string}`) : '#F59E0B')
@@ -434,13 +461,21 @@ export async function buildLiveLotEmbed(
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+async function waitForInFlightBids(seasonId: string, maxWaitMs = 3000): Promise<void> {
+  const deadline = Date.now() + maxWaitMs;
+  while ((inFlightBidsBySeason.get(seasonId) ?? 0) > 0 && Date.now() < deadline) {
+    await wait(50);
+  }
+}
+
 async function waitAbortable(seasonId: string, myVersion: number, ms: number): Promise<boolean> {
   const end = Date.now() + ms;
   while (Date.now() < end) {
     const loop = activeSeasonLoops.get(seasonId);
     if (!loop || loop.countdownVersion !== myVersion) return false;
-    await wait(Math.min(150, Math.max(20, end - Date.now())));
+    await wait(Math.min(120, Math.max(20, end - Date.now())));
   }
+  await waitForInFlightBids(seasonId, 3000);
   const loop = activeSeasonLoops.get(seasonId);
   return Boolean(loop && loop.countdownVersion === myVersion);
 }
@@ -458,6 +493,13 @@ async function runGavelCountdown(client: Client, seasonId: string, lotId: string
     },
   });
   if (!lot || lot.status !== 'ACTIVE' || lot.season.auctionState?.status === 'PAUSED') return;
+
+  // Guard: if a bid extended endsAt beyond the countdown start, wait until the true gavel window
+  const remainingUntilEnd = lot.endsAt ? lot.endsAt.getTime() - Date.now() : 0;
+  if (remainingUntilEnd > 10_000) {
+    await scheduleLotAutoClose(client, seasonId, lotId, remainingUntilEnd, loop.guildId, loop.channelId);
+    return;
+  }
 
   const ch = (await client.channels.fetch(loop.channelId).catch(() => null)) as TextBasedChannel | null;
   if (!ch || !('send' in ch)) {
@@ -1020,17 +1062,31 @@ export async function placeAuctionBid(opts: {
     team = bidderCheck.team;
   }
 
-  const txResult = await prisma.$transaction(async (tx) => {
+  inFlightBidsBySeason.set(season.id, (inFlightBidsBySeason.get(season.id) ?? 0) + 1);
+  let txResult:
+    | { success: false; message: string }
+    | {
+        success: true;
+        lotId: string;
+        endsAtMs: number;
+        channelId: string | null;
+        extendedFromCountdown: boolean;
+        bidEcho: string;
+        message: string;
+      };
+
+  try {
+    txResult = await prisma.$transaction(async (tx) => {
     const freshLot = await tx.auctionLot.findUnique({
       where: { id: lot.id },
       include: { player: true },
     });
     if (!freshLot || freshLot.status !== 'ACTIVE') {
-      return { success: false, message: '❌ This lot has already closed!' };
+      return { success: false as const, message: '❌ This lot has already closed!' };
     }
 
     if (freshLot.highestTeamId === team.id) {
-      return { success: false, message: `⏳ ${team.emoji} **${team.name}** already holds the highest bid!` };
+      return { success: false as const, message: `⏳ ${team.emoji} **${team.name}** already holds the highest bid!` };
     }
 
     const minRequired =
@@ -1046,7 +1102,7 @@ export async function placeAuctionBid(opts: {
 
     if (targetBid < minRequired) {
       return {
-        success: false,
+        success: false as const,
         message: `❌ Bid too low! Minimum valid bid right now is **${formatLakhs(minRequired)}**.`,
       };
     }
@@ -1059,7 +1115,7 @@ export async function placeAuctionBid(opts: {
 
     if (roster.length >= season.maxSquadSize) {
       return {
-        success: false,
+        success: false as const,
         message: `❌ ${freshTeam.emoji} **${freshTeam.name}** has already hit the max squad limit of **${season.maxSquadSize} players**.`,
       };
     }
@@ -1067,7 +1123,7 @@ export async function placeAuctionBid(opts: {
     const overseasCount = roster.filter((r) => r.player.isOverseas).length;
     if (freshLot.player.isOverseas && overseasCount >= season.maxOverseasSquad) {
       return {
-        success: false,
+        success: false as const,
         message: `❌ Overseas cap reached (${overseasCount}/${season.maxOverseasSquad}) for ${freshTeam.emoji} **${freshTeam.name}**!`,
       };
     }
@@ -1081,7 +1137,7 @@ export async function placeAuctionBid(opts: {
 
     if (targetBid > guard.maxSafeSpendLakhs) {
       return {
-        success: false,
+        success: false as const,
         message:
           `❌ Purse reserve guard! ${freshTeam.emoji} **${freshTeam.name}** has **${formatLakhs(guard.remainingPurseLakhs)}** left, ` +
           `must reserve **${formatLakhs(guard.mandatoryReserveLakhs)}** for remaining squad slots (min ${season.minSquadSize}).\n` +
@@ -1097,10 +1153,13 @@ export async function placeAuctionBid(opts: {
       userId: opts.userId,
     });
 
-    const minEndsAt = Date.now() + 14_000;
+    const nowMs = Date.now();
+    const prevRemMs = freshLot.endsAt ? freshLot.endsAt.getTime() - nowMs : 0;
+    const minEndsAt = nowMs + 15_000;
     const nextEndsAt = freshLot.endsAt
       ? new Date(Math.max(freshLot.endsAt.getTime(), minEndsAt))
       : new Date(minEndsAt + 10_000);
+    const extendedFromCountdown = prevRemMs <= 9_500;
 
     await tx.auctionLot.update({
       where: { id: freshLot.id },
@@ -1114,14 +1173,22 @@ export async function placeAuctionBid(opts: {
     });
 
     return {
-      success: true,
+      success: true as const,
       lotId: freshLot.id,
       endsAtMs: nextEndsAt.getTime(),
       channelId: freshLot.channelId,
-      bidEcho: `✅ **Highest bid: ${formatLakhs(targetBid)}** by <@${opts.userId}> (${freshTeam.emoji} **${freshTeam.code}**)`,
+      extendedFromCountdown,
+      bidEcho:
+        `✅ **Highest bid: ${formatLakhs(targetBid)}** by <@${opts.userId}> (${freshTeam.emoji} **${freshTeam.code}**)` +
+        (extendedFromCountdown ? ' • ⏱️ *Timer reset to 15s!*' : ''),
       message: `🔨 ${freshTeam.emoji} **${freshTeam.name}** bids **${formatLakhs(targetBid)}** for **${freshLot.player.name}**!`,
     };
-  });
+    }, PRISMA_INTERACTIVE_TX_OPTS);
+  } finally {
+    const cur = inFlightBidsBySeason.get(season.id) ?? 1;
+    if (cur <= 1) inFlightBidsBySeason.delete(season.id);
+    else inFlightBidsBySeason.set(season.id, cur - 1);
+  }
 
   if (!txResult.success) return { success: false, message: txResult.message };
 
@@ -1284,7 +1351,7 @@ async function finalizeLotAward(
         `\n💰 ${winningTeam.code} Purse Left: **${formatLakhs(newRemaining)}**` +
         (opts.acquiredVia === 'RTM' ? ` • 🪪 RTM Cards Left: **${newRtmLeft}**` : ''),
     };
-  });
+  }, PRISMA_INTERACTIVE_TX_OPTS);
 
   if (outcome.alreadyClosed) {
     return { success: false, message: outcome.message };
@@ -1444,7 +1511,7 @@ export async function settleActiveLot(
         where: { seasonId },
         data: { status: 'ACTIVE', currentLotId: null },
       });
-    });
+    }, PRISMA_INTERACTIVE_TX_OPTS);
     clearLotTimer(seasonId);
     await refreshLotMessage(client, lotId);
     return {
@@ -1461,6 +1528,16 @@ export async function settleActiveLot(
     });
     if (!lot || lot.status !== 'ACTIVE') {
       return { kind: 'CLOSED' as const, message: '⚠️ Lot already settled.' };
+    }
+
+    const remainingMs = lot.endsAt ? lot.endsAt.getTime() - Date.now() : 0;
+    if (reason === 'TIMER' && remainingMs > 1800) {
+      return {
+        kind: 'RESCHEDULE' as const,
+        remainingMs,
+        guildId: season.guildId,
+        channelId: lot.channelId,
+      };
     }
 
     const existingOwner = await tx.teamRosterPlayer.findUnique({
@@ -1506,7 +1583,8 @@ export async function settleActiveLot(
       };
     }
 
-    // Check IRL IPL RTM eligibility
+    // Check IRL IPL RTM eligibility (strict slot lock: 3 Capped IND + 1 Foreigner + 1 Uncapped IND)
+    let rtmBlockedNote: string | undefined;
     if (season.rtmEnabled && lot.previousTeamId && lot.previousTeamId !== lot.highestTeamId) {
       const prevTeam = await tx.franchiseTeam.findUnique({ where: { id: lot.previousTeamId } });
       if (prevTeam && prevTeam.rtmCardsLeft > 0) {
@@ -1515,17 +1593,14 @@ export async function settleActiveLot(
           include: { player: true },
         });
         const prevOs = prevRoster.filter((r) => r.player.isOverseas).length;
-        const prevCore = prevRoster.filter((r) => ['RETENTION', 'RTM'].includes(r.acquiredVia));
-        let coreCappedInd = 0;
-        let coreOs = 0;
-        let coreUncappedInd = 0;
-        for (const r of prevCore) {
-          const b = classifyCoreRetentionBucket(r.player);
-          if (b === 'CAPPED_IND') coreCappedInd++;
-          else if (b === 'OVERSEAS') coreOs++;
-          else coreUncappedInd++;
-        }
         const lotBucket = classifyCoreRetentionBucket(lot.player);
+        const avail = computeTeamRtmAvailabilityFromRoster({
+          teamCode: prevTeam.code,
+          rtmCardsLeft: prevTeam.rtmCardsLeft,
+          rtmEnabled: season.rtmEnabled,
+          maxOverseasRetentions: season.maxOverseasRetentions,
+          roster: prevRoster,
+        });
 
         const guard = computeMaxSafeSpendLakhs({
           totalPurseLakhs: prevTeam.totalPurseLakhs,
@@ -1536,14 +1611,11 @@ export async function settleActiveLot(
 
         const underSquad = prevRoster.length < season.maxSquadSize;
         const underOs = !lot.player.isOverseas || prevOs < season.maxOverseasSquad;
-        const underCategory =
-          lotBucket === 'CAPPED_IND'
-            ? coreCappedInd < DEFAULT_MAX_CAPPED_INDIAN_RETENTIONS
-            : lotBucket === 'OVERSEAS'
-            ? coreOs < season.maxOverseasRetentions
-            : coreUncappedInd < DEFAULT_MAX_UNCAPPED_RETENTIONS;
+        const underCategory = avail.canRtmBucket(lotBucket);
 
-        if (underSquad && underOs && underCategory && guard.maxSafeSpendLakhs >= lot.currentBidLakhs) {
+        if (!underCategory) {
+          rtmBlockedNote = `🪪 *${prevTeam.code} could not use RTM (${avail.blockedReasonForBucket(lotBucket)}; remaining RTM: ${avail.slotsTag}).*`;
+        } else if (underSquad && underOs && guard.maxSafeSpendLakhs >= lot.currentBidLakhs) {
           const rtmDeadline = new Date(Date.now() + 22_000);
           await tx.auctionLot.update({
             where: { id: lot.id },
@@ -1568,10 +1640,15 @@ export async function settleActiveLot(
       kind: 'DIRECT_SOLD' as const,
       winningTeamId: lot.highestTeamId!,
       finalPriceLakhs: lot.currentBidLakhs,
+      rtmBlockedNote,
     };
-  });
+  }, PRISMA_INTERACTIVE_TX_OPTS);
 
   if (check.kind === 'NO_BIDS_BLOCKED') return { success: false, message: check.message };
+  if (check.kind === 'RESCHEDULE') {
+    await scheduleLotAutoClose(client, seasonId, lotId, check.remainingMs, check.guildId, check.channelId || undefined);
+    return { success: false, message: '⏱️ Bid received right before gavel — timer extended!' };
+  }
   clearLotTimer(seasonId);
   if (check.kind === 'CLOSED') return { success: false, message: check.message };
   if (check.kind === 'ALREADY_OWNED') {
@@ -1603,6 +1680,7 @@ export async function settleActiveLot(
       winnerTeamId: check.winningTeamId,
       finalPriceLakhs: check.finalPriceLakhs,
       acquiredVia: 'AUCTION',
+      extraNote: check.rtmBlockedNote,
     });
   }
 
@@ -1805,6 +1883,32 @@ export async function handleRtmButtonInteraction(opts: {
         components: [],
       },
     };
+  }
+
+  if (opts.action === 'rtm_use' || opts.action === 'rtm_final_match') {
+    const [lotRow, prevRosterRows] = await Promise.all([
+      prisma.auctionLot.findUnique({ where: { id: sess.lotId }, include: { player: true } }),
+      prisma.teamRosterPlayer.findMany({
+        where: { teamId: prevTeam.id },
+        include: { player: true },
+      }),
+    ]);
+    if (lotRow) {
+      const bucket = classifyCoreRetentionBucket(lotRow.player);
+      const avail = computeTeamRtmAvailabilityFromRoster({
+        teamCode: prevTeam.code,
+        rtmCardsLeft: prevTeam.rtmCardsLeft,
+        rtmEnabled: season.rtmEnabled,
+        maxOverseasRetentions: season.maxOverseasRetentions,
+        roster: prevRosterRows,
+      });
+      if (!avail.canRtmBucket(bucket)) {
+        return {
+          success: false,
+          message: `❌ **${prevTeam.code}** cannot use RTM on **${lotRow.player.name}** (${avail.blockedReasonForBucket(bucket)}; usable RTM slots left: **${avail.slotsTag}**).`,
+        };
+      }
+    }
   }
 
   if (opts.action === 'rtm_use') {
@@ -2610,5 +2714,78 @@ export async function handlePoolGateButtonInteraction(opts: {
   return {
     allowed: true,
     updateContent: `▶️ <@${opts.actorUserId}> started **${label}**!`,
+  };
+}
+
+/**
+ * Resets live auction progress (AUCTION/RTM buys & lots back to QUEUED) while preserving all RETENTION & ICON picks.
+ */
+export async function resetAuctionProgressForSeason(seasonId: string): Promise<{
+  refundedBuysCount: number;
+  queuedLotsCount: number;
+}> {
+  stopContinuousAuction(seasonId);
+  for (const [lotId, sess] of activeRtmSessions.entries()) {
+    if (sess.seasonId === seasonId) clearRtmSession(lotId);
+  }
+
+  const auctionRows = await prisma.teamRosterPlayer.findMany({
+    where: { seasonId, acquiredVia: { in: ['AUCTION', 'RTM'] } },
+    select: { id: true, teamId: true, priceLakhs: true },
+  });
+
+  await prisma.$transaction(async (tx) => {
+    const refundByTeam = new Map<string, number>();
+    for (const r of auctionRows) {
+      refundByTeam.set(r.teamId, (refundByTeam.get(r.teamId) ?? 0) + r.priceLakhs);
+    }
+
+    if (auctionRows.length > 0) {
+      await tx.teamRosterPlayer.deleteMany({
+        where: { id: { in: auctionRows.map((r) => r.id) } },
+      });
+    }
+
+    for (const [teamId, refundLakhs] of refundByTeam.entries()) {
+      await tx.franchiseTeam.update({
+        where: { id: teamId },
+        data: { spentLakhs: { decrement: refundLakhs } },
+      });
+    }
+
+    await tx.unsoldNomination.deleteMany({ where: { seasonId } });
+
+    await tx.auctionLot.updateMany({
+      where: { seasonId },
+      data: {
+        status: 'QUEUED',
+        currentBidLakhs: 0,
+        highestTeamId: null,
+        bidCount: 0,
+        endsAt: null,
+        soldAt: null,
+        bidHistoryJson: '[]',
+      },
+    });
+
+    await tx.auctionState.updateMany({
+      where: { seasonId },
+      data: {
+        status: 'PAUSED',
+        currentLotId: null,
+        currentSet: 'MARQUEE_1',
+      },
+    });
+  }, PRISMA_INTERACTIVE_TX_OPTS);
+
+  await syncTeamRtmCardsForSeason(seasonId);
+  await buildAuctionPoolForSeason(seasonId, false);
+  const queuedLotsCount = await prisma.auctionLot.count({
+    where: { seasonId, status: 'QUEUED' },
+  });
+
+  return {
+    refundedBuysCount: auctionRows.length,
+    queuedLotsCount,
   };
 }

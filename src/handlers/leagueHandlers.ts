@@ -563,7 +563,7 @@ export async function cmdRetentionsList(src: CommandSource): Promise<void> {
   const description = summary.blocks
     .map(
       (b) =>
-        `**${b.name} (${b.count}/${season.maxRetentions}${season.rtmEnabled ? ` • 🪪 ${b.rtmCardsLeft} RTM` : ''}) - ${formatLakhs(b.spentLakhs)}**\n${b.lines.length > 0 ? b.lines.join('\n') : `*0 retained — full ${season.maxRetentions} RTMs in auction!*`}`
+        `**${b.name} (${b.count}/${season.maxRetentions}${season.rtmEnabled ? ` • 🪪 ${b.rtmCardsLeft} RTM [${b.rtmSlotsTag}]` : ''}) - ${formatLakhs(b.spentLakhs)}**\n${b.lines.length > 0 ? b.lines.join('\n') : `*0 retained — full ${season.maxRetentions} RTMs in auction!*`}`
     )
     .join('\n\n');
 

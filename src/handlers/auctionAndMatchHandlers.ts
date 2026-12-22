@@ -28,6 +28,7 @@ import {
   syncAllSeasonBidders,
 } from '../services/registrationService.js';
 import { findPlayerByQuery } from '../services/playerService.js';
+import { computeTeamRtmAvailabilityFromRoster } from '../services/retentionService.js';
 import { getTeamWithSquad, resolveAuthorizedTeam } from '../services/squadService.js';
 import {
   buildAuctionHelperMessagePayload,
@@ -207,16 +208,20 @@ export async function cmdAuctionStatus(src: CommandSource): Promise<void> {
   if (!guildId) return;
   const { season, teams } = await getOrCreateActiveSeason(guildId);
 
-  const [state, activeLot, queuedCount, soldCount, unsoldCount, counts] = await Promise.all([
+  const [state, activeLot, queuedCount, soldCount, unsoldCount, counts, rtmRosters] = await Promise.all([
     prisma.auctionState.findUnique({ where: { seasonId: season.id } }),
     prisma.auctionLot.findFirst({
-      where: { seasonId: season.id, status: 'ACTIVE' },
+      where: { seasonId: season.id, status: { in: ['ACTIVE', 'RTM_WINDOW'] } },
       include: { player: true, highestTeam: true },
     }),
     prisma.auctionLot.count({ where: { seasonId: season.id, status: 'QUEUED' } }),
     prisma.auctionLot.count({ where: { seasonId: season.id, status: 'SOLD' } }),
     prisma.auctionLot.count({ where: { seasonId: season.id, status: 'UNSOLD' } }),
     prisma.teamRosterPlayer.groupBy({ by: ['teamId'], where: { seasonId: season.id }, _count: true }),
+    prisma.teamRosterPlayer.findMany({
+      where: { seasonId: season.id, acquiredVia: { in: ['RETENTION', 'RTM'] } },
+      include: { player: true },
+    }),
   ]);
 
   const countMap = new Map(counts.map((c) => [c.teamId, c._count]));
@@ -224,7 +229,16 @@ export async function cmdAuctionStatus(src: CommandSource): Promise<void> {
     .map((t) => {
       const rem = t.totalPurseLakhs - t.spentLakhs;
       const cnt = countMap.get(t.id) ?? 0;
-      const rtmPart = season.rtmEnabled ? ` | 🪪 RTM: **${t.rtmCardsLeft}**` : '';
+      const avail = computeTeamRtmAvailabilityFromRoster({
+        teamCode: t.code,
+        rtmCardsLeft: t.rtmCardsLeft,
+        rtmEnabled: season.rtmEnabled,
+        maxOverseasRetentions: season.maxOverseasRetentions,
+        roster: rtmRosters.filter((r) => r.teamId === t.id),
+      });
+      const rtmPart = season.rtmEnabled
+        ? ` | 🪪 **${avail.rtmCardsLeft}**${avail.rtmCardsLeft > 0 ? ` (${avail.slotsTag})` : ''}`
+        : '';
       return `${t.emoji} **${t.code}** — Purse: **${formatLakhs(rem)}** | Squad: **${cnt}/${season.maxSquadSize}**${rtmPart}`;
     })
     .join('\n');

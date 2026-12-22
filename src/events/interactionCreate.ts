@@ -138,6 +138,7 @@ import {
   cmdAdminNewSeason,
   cmdAdminPurse,
   cmdAdminRegistration,
+  cmdAdminResetAuction,
   cmdAdminSack,
   cmdAdminSetLogo,
   cmdAdminStimulus,
@@ -470,6 +471,8 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
             );
           } else if (sub === 'autofillsquads') {
             await cmdAdminAutoFillSquads(interaction);
+          } else if (sub === 'resetauction') {
+            await cmdAdminResetAuction(interaction);
           } else if (sub === 'newseason') {
             await cmdAdminNewSeason(
               interaction,

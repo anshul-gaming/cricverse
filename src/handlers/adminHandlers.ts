@@ -29,6 +29,7 @@ import {
   toggleGuildAdvisorRole,
 } from '../services/registrationService.js';
 import { logBulkRetentionTrackerEvent } from '../services/auctionLogService.js';
+import { resetAuctionProgressForSeason } from '../services/auctionService.js';
 
 async function requireAdmin(src: CommandSource) {
   const guildId = getSourceGuildId(src);
@@ -360,4 +361,19 @@ export async function cmdAdminAdvisor(
     mode,
   });
   await replySource(src, { content: res.message, ephemeral: !res.success });
+}
+
+export async function cmdAdminResetAuction(src: CommandSource): Promise<void> {
+  const state = await requireAdmin(src);
+  if (!state) return;
+
+  await deferIfSlash(src, false);
+  const res = await resetAuctionProgressForSeason(state.season.id);
+  await replySource(
+    src,
+    `♻️ **Live Auction Reset Complete!**\n` +
+      `• Cleared & refunded **${res.refundedBuysCount}** auction/RTM buy(s) *(all Retentions & Icon Legends preserved intact)*.\n` +
+      `• Restored **${res.queuedLotsCount}** players cleanly to the auction queue (` + '`MARQUEE_1`' + `).\n` +
+      `• Run \`/auction start\` whenever you're ready to begin!`
+  );
 }

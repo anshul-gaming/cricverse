@@ -634,6 +634,11 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
       )
       .addSubcommand((sc) =>
         sc
+          .setName('resetauction')
+          .setDescription('Reset all auction/RTM buys & lots back to start (keeps all Retentions & Icons safe)')
+      )
+      .addSubcommand((sc) =>
+        sc
           .setName('newseason')
           .setDescription('Start a brand new IPL Season')
           .addStringOption((o) =>

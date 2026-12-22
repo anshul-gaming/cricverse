@@ -5,10 +5,12 @@ import {
   DEFAULT_MIN_RESERVE_PER_EMPTY_SLOT_LAKHS,
   ICON_AUCTION_SET,
   MAX_RETENTION_PRICE_LAKHS,
+  PRISMA_INTERACTIVE_TX_OPTS,
   classifyCoreRetentionBucket,
   computeMaxSafeSpendLakhs,
   computeStatBasedRetentionPriceLakhs,
   isNoRtmExpansionTeam,
+  type CoreRetentionBucket,
 } from '../config/constants.js';
 import { resolveTeamCode } from '../config/teams.js';
 import { formatLakhs } from '../utils/formatters.js';
@@ -315,7 +317,7 @@ export async function retainPlayerForTeam(opts: {
         rtmCardsLeft: nextRtmCards,
       },
     };
-  });
+  }, PRISMA_INTERACTIVE_TX_OPTS);
 }
 
 export async function releaseRetainedPlayer(opts: {
@@ -408,7 +410,86 @@ export async function releaseRetainedPlayer(opts: {
         rtmCardsLeft: nextRtmCards,
       },
     };
-  });
+  }, PRISMA_INTERACTIVE_TX_OPTS);
+}
+
+export interface TeamRtmSlotAvailability {
+  rtmCardsLeft: number;
+  cappedIndUsed: number;
+  cappedIndLeft: number;
+  overseasUsed: number;
+  overseasLeft: number;
+  uncappedIndUsed: number;
+  uncappedIndLeft: number;
+  slotsTag: string;
+  canRtmBucket: (bucket: CoreRetentionBucket) => boolean;
+  blockedReasonForBucket: (bucket: CoreRetentionBucket) => string | null;
+}
+
+export function computeTeamRtmAvailabilityFromRoster(opts: {
+  teamCode: string;
+  rtmCardsLeft: number;
+  rtmEnabled: boolean;
+  maxOverseasRetentions: number;
+  roster: Array<{ acquiredVia: string; player: { isOverseas: boolean; isUncapped: boolean } }>;
+}): TeamRtmSlotAvailability {
+  const core = opts.roster.filter((r) => r.acquiredVia === 'RETENTION' || r.acquiredVia === 'RTM');
+  let cappedIndUsed = 0;
+  let overseasUsed = 0;
+  let uncappedIndUsed = 0;
+  for (const r of core) {
+    const b = classifyCoreRetentionBucket(r.player);
+    if (b === 'CAPPED_IND') cappedIndUsed++;
+    else if (b === 'OVERSEAS') overseasUsed++;
+    else uncappedIndUsed++;
+  }
+
+  const rtmDisabled = !opts.rtmEnabled || isNoRtmExpansionTeam(opts.teamCode) || opts.rtmCardsLeft <= 0;
+  const cappedIndLeft = rtmDisabled ? 0 : Math.max(0, DEFAULT_MAX_CAPPED_INDIAN_RETENTIONS - cappedIndUsed);
+  const overseasLeft = rtmDisabled ? 0 : Math.max(0, opts.maxOverseasRetentions - overseasUsed);
+  const uncappedIndLeft = rtmDisabled ? 0 : Math.max(0, DEFAULT_MAX_UNCAPPED_RETENTIONS - uncappedIndUsed);
+
+  const parts: string[] = [];
+  if (cappedIndLeft > 0) parts.push(`${cappedIndLeft} Capped IND`);
+  if (overseasLeft > 0) parts.push(`${overseasLeft} Overseas`);
+  if (uncappedIndLeft > 0) parts.push(`${uncappedIndLeft} Uncapped IND`);
+  const slotsTag = parts.length > 0 ? parts.join(' • ') : 'No slots';
+
+  const canRtmBucket = (bucket: CoreRetentionBucket) => {
+    if (rtmDisabled) return false;
+    if (bucket === 'CAPPED_IND') return cappedIndLeft > 0;
+    if (bucket === 'OVERSEAS') return overseasLeft > 0;
+    return uncappedIndLeft > 0;
+  };
+
+  const blockedReasonForBucket = (bucket: CoreRetentionBucket): string | null => {
+    if (!opts.rtmEnabled) return 'RTM disabled';
+    if (isNoRtmExpansionTeam(opts.teamCode)) return `${opts.teamCode} gets 0 RTMs`;
+    if (opts.rtmCardsLeft <= 0) return '0 RTM cards left';
+    if (bucket === 'CAPPED_IND' && cappedIndLeft <= 0) {
+      return `used ${cappedIndUsed}/${DEFAULT_MAX_CAPPED_INDIAN_RETENTIONS} Capped IND slots`;
+    }
+    if (bucket === 'OVERSEAS' && overseasLeft <= 0) {
+      return `used ${overseasUsed}/${opts.maxOverseasRetentions} Overseas slot`;
+    }
+    if (bucket === 'UNCAPPED_IND' && uncappedIndLeft <= 0) {
+      return `used ${uncappedIndUsed}/${DEFAULT_MAX_UNCAPPED_RETENTIONS} Uncapped IND slot`;
+    }
+    return null;
+  };
+
+  return {
+    rtmCardsLeft: rtmDisabled ? 0 : opts.rtmCardsLeft,
+    cappedIndUsed,
+    cappedIndLeft,
+    overseasUsed,
+    overseasLeft,
+    uncappedIndUsed,
+    uncappedIndLeft,
+    slotsTag,
+    canRtmBucket,
+    blockedReasonForBucket,
+  };
 }
 
 export async function getSeasonRetentionSummary(seasonId: string) {
@@ -417,7 +498,7 @@ export async function getSeasonRetentionSummary(seasonId: string) {
     where: { seasonId },
     include: {
       roster: {
-        where: { acquiredVia: 'RETENTION' },
+        where: { acquiredVia: { in: ['RETENTION', 'RTM'] } },
         include: { player: true },
         orderBy: [{ retentionSlot: 'asc' }, { priceLakhs: 'desc' }],
       },
@@ -427,15 +508,19 @@ export async function getSeasonRetentionSummary(seasonId: string) {
 
   let totalPurseUsedLakhs = 0;
   const blocks = teams
-    .filter((t) => t.roster.length > 0 || t.rtmCardsLeft > 0)
+    .filter((t) => t.roster.some((r) => r.acquiredVia === 'RETENTION') || t.rtmCardsLeft > 0)
     .map((t) => {
-      const teamSpent = t.roster.reduce((sum, r) => sum + r.priceLakhs, 0);
+      const retainedOnly = t.roster.filter((r) => r.acquiredVia === 'RETENTION');
+      const teamSpent = retainedOnly.reduce((sum, r) => sum + r.priceLakhs, 0);
       totalPurseUsedLakhs += teamSpent;
-      const rtmCount =
-        season?.rtmEnabled && !isNoRtmExpansionTeam(t.code)
-          ? Math.max(0, season.maxRetentions - t.roster.length)
-          : 0;
-      const lines = t.roster.map((r) => {
+      const avail = computeTeamRtmAvailabilityFromRoster({
+        teamCode: t.code,
+        rtmCardsLeft: t.rtmCardsLeft,
+        rtmEnabled: Boolean(season?.rtmEnabled),
+        maxOverseasRetentions: season?.maxOverseasRetentions ?? 1,
+        roster: t.roster,
+      });
+      const lines = retainedOnly.map((r) => {
         const b = classifyCoreRetentionBucket(r.player);
         const tag = b === 'UNCAPPED_IND' ? 'Uncapped IND' : b === 'OVERSEAS' ? 'Overseas' : 'Capped IND';
         return `• ${r.player.name} (${formatLakhs(r.priceLakhs)}) - ${tag}`;
@@ -444,8 +529,9 @@ export async function getSeasonRetentionSummary(seasonId: string) {
         code: t.code,
         name: t.name,
         emoji: t.emoji,
-        count: t.roster.length,
-        rtmCardsLeft: rtmCount,
+        count: retainedOnly.length,
+        rtmCardsLeft: avail.rtmCardsLeft,
+        rtmSlotsTag: avail.slotsTag,
         spentLakhs: teamSpent,
         remainingLakhs: t.totalPurseLakhs - t.spentLakhs,
         lines,

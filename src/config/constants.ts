@@ -13,6 +13,12 @@ export const MAX_UNSOLD_NOMINATIONS_PER_TEAM = 5;
 export const ICON_AUCTION_SET = 'ICON_LEGEND';
 export const ICON_PICK_FEE_LAKHS = 0; // Equal ₹0 Cr Franchise Icon bonus (keeps ₹90 Cr auction purse fair)
 
+// Remote Aivencloud Postgres TLS round-trips can exceed Prisma's 5s default for multi-query transactions.
+export const PRISMA_INTERACTIVE_TX_OPTS = {
+  timeout: 15_000,
+  maxWait: 10_000,
+} as const;
+
 export const EXPANSION_POOL_RETENTION_TEAMS = new Set<string>(['KTK', 'RPS']);
 
 export function isNoRtmExpansionTeam(teamCode?: string | null): boolean {

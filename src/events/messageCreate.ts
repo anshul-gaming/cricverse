@@ -77,6 +77,7 @@ import {
   cmdAdminNewSeason,
   cmdAdminPurse,
   cmdAdminRegistration,
+  cmdAdminResetAuction,
   cmdAdminSack,
   cmdAdminSetLogo,
   cmdAdminStimulus,
@@ -587,6 +588,8 @@ export async function onMessageCreate(message: Message): Promise<void> {
           await cmdAdminStimulus(message, args[0], args[1]);
         } else if (sub === 'autofillsquads') {
           await cmdAdminAutoFillSquads(message);
+        } else if (sub === 'resetauction') {
+          await cmdAdminResetAuction(message);
         } else if (sub === 'newseason') {
           const type = args[0]?.toUpperCase() === 'MINI' ? 'MINI' : 'MEGA';
           await cmdAdminNewSeason(message, type, true);

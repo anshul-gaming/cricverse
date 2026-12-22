@@ -1,6 +1,6 @@
 import { EmbedBuilder } from 'discord.js';
 import { prisma } from '../database/prisma.js';
-import { ICON_AUCTION_SET, ICON_PICK_FEE_LAKHS, computeMaxSafeSpendLakhs } from '../config/constants.js';
+import { ICON_AUCTION_SET, ICON_PICK_FEE_LAKHS, PRISMA_INTERACTIVE_TX_OPTS, computeMaxSafeSpendLakhs } from '../config/constants.js';
 import { IPL_FRANCHISES, resolveTeamCode } from '../config/teams.js';
 import {
   ICON_DEFINITION_BY_SLUG,
@@ -196,7 +196,7 @@ export async function pickFranchiseIcon(opts: {
         remainingPurseLakhs,
       },
     };
-  });
+  }, PRISMA_INTERACTIVE_TX_OPTS);
 }
 
 export async function releaseFranchiseIcon(opts: {
@@ -245,7 +245,7 @@ export async function releaseFranchiseIcon(opts: {
         data: { spentLakhs: { decrement: existingIcon.priceLakhs } },
       });
     }
-  });
+  }, PRISMA_INTERACTIVE_TX_OPTS);
 
   return {
     success: true,
