@@ -223,6 +223,7 @@ export async function cmdAuctionNext(src: CommandSource, playerQuery?: string, s
 export async function cmdAuctionStatus(src: CommandSource): Promise<void> {
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
+  await deferIfSlash(src, false);
   const { season, teams } = await getOrCreateActiveSeason(guildId);
 
   const [state, activeLot, queuedCount, soldCount, unsoldCount, counts, rtmRosters] = await Promise.all([
@@ -983,6 +984,7 @@ function trimFieldLines(lines: string[], emptyText = '*None*'): string {
 export async function cmdAuctionPools(src: CommandSource, poolArg?: string): Promise<void> {
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
+  await deferIfSlash(src, false);
   const { season } = await getOrCreateActiveSeason(guildId);
 
   if (!poolArg) {

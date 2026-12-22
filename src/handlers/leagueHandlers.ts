@@ -308,6 +308,7 @@ export async function cmdRegister(src: CommandSource, teamArg?: string, note?: s
 export async function cmdTeams(src: CommandSource): Promise<void> {
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
+  await deferIfSlash(src, false);
   const { season, teams } = await getOrCreateActiveSeason(guildId);
 
   const rosterCounts = await prisma.teamRosterPlayer.findMany({
@@ -558,6 +559,7 @@ export async function cmdRelease(src: CommandSource, playerQuery: string, teamAr
 export async function cmdRetentionsList(src: CommandSource): Promise<void> {
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
+  await deferIfSlash(src, false);
   const { season } = await getOrCreateActiveSeason(guildId);
   const summary = await getSeasonRetentionSummary(season.id);
 
@@ -779,6 +781,7 @@ export async function cmdPlayerSearch(
   src: CommandSource,
   opts: { query?: string; role?: string; origin?: 'INDIAN' | 'OVERSEAS'; set?: string }
 ): Promise<void> {
+  await deferIfSlash(src, false);
   await getOrCreateActiveSeason(getSourceGuildId(src) || 'global');
   const results = await searchPlayers({
     query: opts.query,
@@ -811,6 +814,7 @@ export async function cmdPlayerSearch(
 export async function cmdSquad(src: CommandSource, teamArg?: string): Promise<void> {
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
+  await deferIfSlash(src, false);
   const user = getSourceUser(src);
   const { season } = await getOrCreateActiveSeason(guildId);
 
