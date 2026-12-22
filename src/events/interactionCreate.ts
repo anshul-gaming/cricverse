@@ -3,6 +3,7 @@ import {
   AttachmentBuilder,
   ButtonBuilder,
   ButtonStyle,
+  ChatInputCommandInteraction,
   EmbedBuilder,
   ModalBuilder,
   StringSelectMenuBuilder,
@@ -152,9 +153,52 @@ import {
   cmdAdminTrades,
 } from '../handlers/adminHandlers.js';
 
+function resolveInitialSlashEphemeral(interaction: ChatInputCommandInteraction): boolean {
+  const cmd = interaction.commandName;
+  const chName =
+    interaction.channel && 'name' in interaction.channel && typeof interaction.channel.name === 'string'
+      ? interaction.channel.name.toLowerCase()
+      : '';
+  const inWarRoom = chName.includes('war-room');
+
+  if (cmd === 'lineup' || cmd === 'tactics') return !inWarRoom;
+  if (cmd === 'comanager') {
+    const sub = interaction.options.getSubcommand(false);
+    return sub === 'panel' || sub === 'assign' ? !inWarRoom : false;
+  }
+  if (cmd === 'auction') {
+    const sub = interaction.options.getSubcommand(false);
+    if (sub === 'helper' || sub === 'nominate') return !inWarRoom;
+    return sub === 'start' || sub === 'stop' || sub === 'next' || sub === 'sold';
+  }
+  if (cmd === 'trade') {
+    const sub = interaction.options.getSubcommand(false);
+    return sub === 'propose' || sub === 'reject' || sub === 'cancel';
+  }
+  return false;
+}
+
 export async function onInteractionCreate(interaction: Interaction): Promise<void> {
   try {
     if (interaction.isChatInputCommand()) {
+      const chNameNorm =
+        interaction.channel && 'name' in interaction.channel && typeof interaction.channel.name === 'string'
+          ? interaction.channel.name.toLowerCase().replace(/[^a-z0-9-]+/g, '')
+          : '';
+      if (interaction.guild && chNameNorm.includes('auction-hall') && !isOwnerUser(interaction.guild, interaction.user.id)) {
+        await interaction
+          .reply({
+            content:
+              '🚫 Commands are disabled in `#auction-hall`! Only live price bidding (`2`, `4.5`, `75l`), bots, and Owner messages are allowed here. Please use `#bot-commands` or your `#war-room` for commands.',
+            ephemeral: true,
+          })
+          .catch(() => {});
+        return;
+      }
+
+      // Acknowledge Discord within 3s immediately before running any database queries!
+      await interaction.deferReply({ ephemeral: resolveInitialSlashEphemeral(interaction) }).catch(() => {});
+
       if (interaction.guild) {
         const inAuctionHall = await isAuctionHallChannel(interaction.guildId, {
           id: interaction.channelId,
@@ -162,10 +206,9 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         });
         if (inAuctionHall && !isOwnerUser(interaction.guild, interaction.user.id)) {
           await interaction
-            .reply({
+            .editReply({
               content:
                 '🚫 Commands are disabled in `#auction-hall`! Only live price bidding (`2`, `4.5`, `75l`), bots, and Owner messages are allowed here. Please use `#bot-commands` or your `#war-room` for commands.',
-              ephemeral: true,
             })
             .catch(() => {});
           return;
@@ -1044,29 +1087,34 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
       if ((parts[0] === 'tacnav' || parts[0] === 'tacphase' || parts[0] === 'tacbtn') && interaction.guildId) {
         const sub = parts[1];
         const teamId = parts[2];
+        if (sub === 'preview_phase' || sub === 'preview_bowler') {
+          await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        } else {
+          await interaction.deferUpdate().catch(() => {});
+        }
         const team = await authorizeTacticsInteraction(interaction, teamId);
         if (!team) return;
 
         if (parts[0] === 'tacnav') {
           const payload = await buildTacticsMessagePayload(teamId, { tab: sub as TacticsTabKey });
-          await interaction.update(payload);
+          await interaction.editReply(payload);
           return;
         }
 
         if (parts[0] === 'tacphase') {
           const payload = await buildTacticsMessagePayload(teamId, { tab: 'PHASE', phase: sub as TacticsPhaseTab });
-          await interaction.update(payload);
+          await interaction.editReply(payload);
           return;
         }
 
         if (sub === 'refresh_cond') {
-          await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'CONDITION' }));
+          await interaction.editReply(await buildTacticsMessagePayload(teamId, { tab: 'CONDITION' }));
           return;
         }
 
         if (sub === 'reset_defaults') {
           await resetTeamTacticsToDefault(teamId);
-          await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'PHASE', phase: 'PP' }));
+          await interaction.editReply(await buildTacticsMessagePayload(teamId, { tab: 'PHASE', phase: 'PP' }));
           await interaction.followUp({
             content: '♻️ Tactics reset to **Smart IPL Defaults** (auto PP Attack, Spin In-Out, Death Spread + Auto-Captain)!',
             ephemeral: true,
@@ -1088,13 +1136,13 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
               : [...xiRoster].sort((a, b) => b.player.bowlingOvr - a.player.bowlingOvr);
           const overBowlerPlan = computeBalancedOverBowlerPlan(fallbackPool.map((r) => r.player));
           await updateTeamTactics(teamId, { overBowlerPlan });
-          await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'OVERS' }));
+          await interaction.editReply(await buildTacticsMessagePayload(teamId, { tab: 'OVERS' }));
           return;
         }
 
         if (sub === 'clear_overs') {
           await updateTeamTactics(teamId, { overBowlerPlan: {} });
-          await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'OVERS' }));
+          await interaction.editReply(await buildTacticsMessagePayload(teamId, { tab: 'OVERS' }));
           return;
         }
 
@@ -1111,7 +1159,7 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
               bowlPlan: 'FOLLOW_PHASE',
             });
           }
-          await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'BOWLERS', bowlerTarget: target }));
+          await interaction.editReply(await buildTacticsMessagePayload(teamId, { tab: 'BOWLERS', bowlerTarget: target }));
           return;
         }
 
@@ -1120,13 +1168,13 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           if (batterId) {
             await setBatterTacticalPlan(teamId, batterId, { tempo: 'FOLLOW_PHASE', intent: 'NATURAL' });
           }
-          await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'BATTERS', batterTarget: batterId }));
+          await interaction.editReply(await buildTacticsMessagePayload(teamId, { tab: 'BATTERS', batterTarget: batterId }));
           return;
         }
 
         if (sub === 'clear_all_batters') {
           await updateTeamTactics(teamId, { batterPlans: {} });
-          await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'BATTERS' }));
+          await interaction.editReply(await buildTacticsMessagePayload(teamId, { tab: 'BATTERS' }));
           return;
         }
 
@@ -1139,7 +1187,7 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
               ? 'EXTRA_BOWLER'
               : 'AUTO';
           await updateTeamTactics(teamId, { impactSubMode: nextMode });
-          await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'MAIN' }));
+          await interaction.editReply(await buildTacticsMessagePayload(teamId, { tab: 'MAIN' }));
           return;
         }
 
@@ -1195,9 +1243,9 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
               .setTitle(`🗺️ ${team.code} 2D Field Map — ${subtitle}`)
               .setDescription(`Preset: **${FIELD_PRESET_MAP[preset]?.label || preset}**`)
               .setImage(`attachment://${fileName}`);
-            await interaction.reply({ embeds: [mapEmbed], files: [att], ephemeral: true });
+            await interaction.editReply({ embeds: [mapEmbed], files: [att] });
           } else {
-            await interaction.reply({ content: `🗺️ Active Field: **${FIELD_PRESET_MAP[preset]?.label || preset}**`, ephemeral: true });
+            await interaction.editReply({ content: `🗺️ Active Field: **${FIELD_PRESET_MAP[preset]?.label || preset}**` });
           }
           return;
         }
@@ -1428,6 +1476,10 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         interaction.guildId
       ) {
         const teamId = parts[2];
+        const isModalTrigger = parts[0] === 'tacsel' && parts[1] === 'matchup' && interaction.values[0] === '__SEARCH__';
+        if (!isModalTrigger) {
+          await interaction.deferUpdate().catch(() => {});
+        }
         const team = await authorizeTacticsInteraction(interaction, teamId);
         if (!team) return;
 
@@ -1456,7 +1508,7 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
               : kind === 'matchup'
               ? await buildTacticsMessagePayload(teamId, { tab: 'MATCHUPS', matchupTarget: val })
               : await buildTacticsMessagePayload(teamId, { tab: 'OVERS', overBowlerId: val });
-          await interaction.update(payload);
+          await interaction.editReply(payload);
           return;
         }
 
@@ -1471,7 +1523,7 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
               attr === 'tempo' ? { tempo: val as any } : { intent: val as any }
             );
           }
-          await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'BATTERS', batterTarget: target }));
+          await interaction.editReply(await buildTacticsMessagePayload(teamId, { tab: 'BATTERS', batterTarget: target }));
           return;
         }
 
@@ -1489,7 +1541,6 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
               maxOversPerSide: 20,
               bowler: b,
             });
-            await interaction.deferUpdate();
             await sendTacticsFieldPreviewFollowUp(interaction, {
               team,
               preset: eff.fieldSetting,
@@ -1523,7 +1574,7 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
             );
           }
 
-          await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'BOWLERS', bowlerTarget: target }));
+          await interaction.editReply(await buildTacticsMessagePayload(teamId, { tab: 'BOWLERS', bowlerTarget: target }));
           if (attr === 'field' && val !== 'FOLLOW_PHASE' && val !== '__PREVIEW__') {
             const targetLabel =
               target === 'PACE'
@@ -1557,7 +1608,6 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
             const rule = t.matchupPlans[targetId];
             const preset: FieldPresetKey =
               rule?.fieldSetting && rule.fieldSetting !== 'FOLLOW_PHASE' ? rule.fieldSetting : t.middleField;
-            await interaction.deferUpdate();
             await sendTacticsFieldPreviewFollowUp(interaction, {
               team,
               preset,
@@ -1589,7 +1639,7 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
             }
           }
 
-          await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'MATCHUPS', matchupTarget: targetId }));
+          await interaction.editReply(await buildTacticsMessagePayload(teamId, { tab: 'MATCHUPS', matchupTarget: targetId }));
           if (attr === 'field' && val !== 'FOLLOW_PHASE' && val !== '__PREVIEW__') {
             await sendTacticsFieldPreviewFollowUp(interaction, {
               team,
@@ -1607,7 +1657,7 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           const bowlerId = parts[3] || 'AUTO';
           const overs = interaction.values.map((v) => Number(v)).filter((n) => Number.isInteger(n));
           await assignBowlerToOvers(teamId, bowlerId, overs);
-          await interaction.update(await buildTacticsMessagePayload(teamId, { tab: 'OVERS', overBowlerId: bowlerId }));
+          await interaction.editReply(await buildTacticsMessagePayload(teamId, { tab: 'OVERS', overBowlerId: bowlerId }));
           return;
         }
 
@@ -1622,7 +1672,7 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
             : extraTag
             ? await buildTacticsMessagePayload(teamId, { tab: 'PHASE', phase: extraTag as TacticsPhaseTab })
             : await buildTacticsMessagePayload(teamId, { tab: 'MAIN' });
-        await interaction.update(refreshed);
+        await interaction.editReply(refreshed);
         if (field === 'fieldSetting' || field.endsWith('Field')) {
           const phaseTag = extraTag === 'PP' || extraTag === 'MID' || extraTag === 'DEATH' ? extraTag : undefined;
           await sendTacticsFieldPreviewFollowUp(interaction, {
@@ -1723,8 +1773,15 @@ async function authorizeTacticsInteraction(interaction: any, teamId: string) {
     where: { id: teamId },
     include: { roster: { include: { player: true } } },
   });
+  const sendAuthError = async (content: string) => {
+    if (interaction.deferred || interaction.replied) {
+      await interaction.followUp({ content, ephemeral: true }).catch(() => {});
+    } else {
+      await interaction.reply({ content, ephemeral: true }).catch(() => {});
+    }
+  };
   if (!team) {
-    await interaction.reply({ content: '❌ Team not found.', ephemeral: true });
+    await sendAuthError('❌ Team not found.');
     return null;
   }
   const admin = isStaffOrAdmin(interaction, config.staffRoleId);
@@ -1735,10 +1792,7 @@ async function authorizeTacticsInteraction(interaction: any, teamId: string) {
     memberRoleIds: roleIds,
   });
   if (!auth.allowed) {
-    await interaction.reply({
-      content: auth.error || '❌ Only this franchise Manager or authorized Tactics Co-Manager can change tactics!',
-      ephemeral: true,
-    });
+    await sendAuthError(auth.error || '❌ Only this franchise Manager or authorized Tactics Co-Manager can change tactics!');
     return null;
   }
   return team;

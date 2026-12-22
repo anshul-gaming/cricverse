@@ -432,7 +432,8 @@ export async function resolveAuthorizedTeam(
   isAdmin: boolean,
   teamOverride?: string,
   memberRoleIds: string[] = [],
-  requiredDuty?: CoManagerDuty
+  requiredDuty?: CoManagerDuty,
+  channelId?: string
 ): Promise<{ team: (FranchiseTeam & { roster: RosterWithPlayer[] }) | null; error?: string }> {
   if (teamOverride) {
     const code = resolveTeamCode(teamOverride);
@@ -444,6 +445,26 @@ export async function resolveAuthorizedTeam(
       return { team: null, error: auth.error };
     }
     return { team: t };
+  }
+
+  // If the command is run inside a franchise's War Room channel, prefer that franchise
+  // when the caller is authorized (e.g. Owner/Admin or that team's Manager/Co-Manager).
+  if (channelId) {
+    const roomTeam = await prisma.franchiseTeam.findFirst({
+      where: { seasonId, officeChannelId: channelId },
+      include: {
+        roster: {
+          include: { player: true },
+          orderBy: [{ priceLakhs: 'desc' }, { createdAt: 'asc' }],
+        },
+      },
+    });
+    if (roomTeam) {
+      const roomAuth = hasTeamDuty(roomTeam, userId, requiredDuty, { isAdmin, memberRoleIds });
+      if (roomAuth.allowed) {
+        return { team: roomTeam };
+      }
+    }
   }
 
   const managed = await resolveUserTeam(seasonId, userId, memberRoleIds);

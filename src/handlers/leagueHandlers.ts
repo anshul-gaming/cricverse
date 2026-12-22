@@ -390,7 +390,14 @@ export async function cmdRetainables(src: CommandSource, teamArg?: string): Prom
       where: { seasonId_code: { seasonId: season.id, code } },
     });
   } else {
-    team = await resolveUserTeam(season.id, user.id, roleIds);
+    if (src.channelId) {
+      team = await prisma.franchiseTeam.findFirst({
+        where: { seasonId: season.id, officeChannelId: src.channelId },
+      });
+    }
+    if (!team) {
+      team = await resolveUserTeam(season.id, user.id, roleIds);
+    }
   }
 
   if (!team) {
@@ -819,8 +826,15 @@ export async function cmdSquad(src: CommandSource, teamArg?: string): Promise<vo
   const { season } = await getOrCreateActiveSeason(guildId);
 
   let code = teamArg ? resolveTeamCode(teamArg) : null;
+  if (!code && src.channelId) {
+    const roomTeam = await prisma.franchiseTeam.findFirst({
+      where: { seasonId: season.id, officeChannelId: src.channelId },
+      select: { code: true },
+    });
+    if (roomTeam) code = roomTeam.code;
+  }
   if (!code) {
-    const owned = await resolveUserTeam(season.id, user.id);
+    const owned = await resolveUserTeam(season.id, user.id, getSourceRoleIds(src));
     if (!owned) {
       await replySource(src, '❌ Specify a team code (e.g. `/squad csk`) or register as a manager first.');
       return;
@@ -887,7 +901,7 @@ export async function cmdLineupView(src: CommandSource, teamArg?: string): Promi
   const { config, season } = await getOrCreateActiveSeason(guildId);
   const isAdmin = isStaffOrAdmin(src, config.staffRoleId);
 
-  const { team, error } = await resolveAuthorizedTeam(season.id, user.id, isAdmin, teamArg, roleIds);
+  const { team, error } = await resolveAuthorizedTeam(season.id, user.id, isAdmin, teamArg, roleIds, undefined, src.channelId);
   if (!team) {
     await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
     return;
@@ -987,6 +1001,7 @@ export async function cmdLineupView(src: CommandSource, teamArg?: string): Promi
 export async function cmdLineupAuto(src: CommandSource, teamArg?: string): Promise<void> {
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
+  await deferIfSlash(src, !src.channel || !('name' in src.channel) || !src.channel.name?.toLowerCase().includes('war-room'));
   const user = getSourceUser(src);
   const { config, season } = await getOrCreateActiveSeason(guildId);
   const { team, error } = await resolveAuthorizedTeam(
@@ -995,7 +1010,8 @@ export async function cmdLineupAuto(src: CommandSource, teamArg?: string): Promi
     isStaffOrAdmin(src, config.staffRoleId),
     teamArg,
     getSourceRoleIds(src),
-    'LINEUP'
+    'LINEUP',
+    src.channelId
   );
   if (!team) {
     await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
@@ -1009,6 +1025,7 @@ export async function cmdLineupAuto(src: CommandSource, teamArg?: string): Promi
 export async function cmdLineupSet(src: CommandSource, playersCsv: string, teamArg?: string): Promise<void> {
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
+  await deferIfSlash(src, !src.channel || !('name' in src.channel) || !src.channel.name?.toLowerCase().includes('war-room'));
   const user = getSourceUser(src);
   const { config, season } = await getOrCreateActiveSeason(guildId);
   const { team, error } = await resolveAuthorizedTeam(
@@ -1017,7 +1034,8 @@ export async function cmdLineupSet(src: CommandSource, playersCsv: string, teamA
     isStaffOrAdmin(src, config.staffRoleId),
     teamArg,
     getSourceRoleIds(src),
-    'LINEUP'
+    'LINEUP',
+    src.channelId
   );
   if (!team) {
     await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
@@ -1036,6 +1054,7 @@ export async function cmdLineupLeadership(
 ): Promise<void> {
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
+  await deferIfSlash(src, !src.channel || !('name' in src.channel) || !src.channel.name?.toLowerCase().includes('war-room'));
   const user = getSourceUser(src);
   const { config, season } = await getOrCreateActiveSeason(guildId);
   const { team, error } = await resolveAuthorizedTeam(
@@ -1044,7 +1063,8 @@ export async function cmdLineupLeadership(
     isStaffOrAdmin(src, config.staffRoleId),
     undefined,
     getSourceRoleIds(src),
-    'LINEUP'
+    'LINEUP',
+    src.channelId
   );
   if (!team) {
     await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
@@ -2093,6 +2113,7 @@ export async function buildTacticsMessagePayload(teamId: string, opts: BuildTact
 export async function cmdTactics(src: CommandSource): Promise<void> {
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
+  await deferIfSlash(src, !src.channel || !('name' in src.channel) || !src.channel.name?.toLowerCase().includes('war-room'));
   const user = getSourceUser(src);
   const { config, season } = await getOrCreateActiveSeason(guildId);
   const { team, error } = await resolveAuthorizedTeam(
@@ -2101,7 +2122,8 @@ export async function cmdTactics(src: CommandSource): Promise<void> {
     isStaffOrAdmin(src, config.staffRoleId),
     undefined,
     getSourceRoleIds(src),
-    'TACTICS'
+    'TACTICS',
+    src.channelId
   );
   if (!team) {
     await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
@@ -2290,7 +2312,9 @@ export async function cmdCoManagerPanel(src: CommandSource, teamArg?: string): P
     user.id,
     isStaffOrAdmin(src, config.staffRoleId),
     teamArg,
-    getSourceRoleIds(src)
+    getSourceRoleIds(src),
+    undefined,
+    src.channelId
   );
   if (!team) {
     await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
