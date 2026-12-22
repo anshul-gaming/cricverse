@@ -277,7 +277,7 @@ export async function cmdAuctionHelper(src, playerQuery, teamArg) {
     const user = getSourceUser(src);
     const roleIds = extractMemberRoleIds(src);
     const admin = isStaffOrAdmin(src, config.staffRoleId);
-    const auth = await resolveAuthorizedTeam(season.id, user.id, admin, teamArg, roleIds);
+    const auth = await resolveAuthorizedTeam(season.id, user.id, admin, teamArg, roleIds, undefined, src.channelId);
     let team = auth.team;
     if (!team && isMemberAdvisor(src.member, config.advisorRoleId)) {
         if (teamArg) {

@@ -336,7 +336,7 @@ export async function getTeamWithSquad(seasonId, teamCode) {
         },
     });
 }
-export async function resolveAuthorizedTeam(seasonId, userId, isAdmin, teamOverride, memberRoleIds = [], requiredDuty) {
+export async function resolveAuthorizedTeam(seasonId, userId, isAdmin, teamOverride, memberRoleIds = [], requiredDuty, channelId) {
     if (teamOverride) {
         const code = resolveTeamCode(teamOverride);
         if (!code)
@@ -349,6 +349,25 @@ export async function resolveAuthorizedTeam(seasonId, userId, isAdmin, teamOverr
             return { team: null, error: auth.error };
         }
         return { team: t };
+    }
+    // If the command is run inside a franchise's War Room channel, prefer that franchise
+    // when the caller is authorized (e.g. Owner/Admin or that team's Manager/Co-Manager).
+    if (channelId) {
+        const roomTeam = await prisma.franchiseTeam.findFirst({
+            where: { seasonId, officeChannelId: channelId },
+            include: {
+                roster: {
+                    include: { player: true },
+                    orderBy: [{ priceLakhs: 'desc' }, { createdAt: 'asc' }],
+                },
+            },
+        });
+        if (roomTeam) {
+            const roomAuth = hasTeamDuty(roomTeam, userId, requiredDuty, { isAdmin, memberRoleIds });
+            if (roomAuth.allowed) {
+                return { team: roomTeam };
+            }
+        }
     }
     const managed = await resolveUserTeam(seasonId, userId, memberRoleIds);
     if (!managed) {

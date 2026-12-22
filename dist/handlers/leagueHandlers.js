@@ -255,7 +255,14 @@ export async function cmdRetainables(src, teamArg) {
         });
     }
     else {
-        team = await resolveUserTeam(season.id, user.id, roleIds);
+        if (src.channelId) {
+            team = await prisma.franchiseTeam.findFirst({
+                where: { seasonId: season.id, officeChannelId: src.channelId },
+            });
+        }
+        if (!team) {
+            team = await resolveUserTeam(season.id, user.id, roleIds);
+        }
     }
     if (!team) {
         await replySource(src, '❌ You do not manage a team yet. Pass a team code like `/retainables team:MI` (or `-retainables mi`) to check any franchise, or apply with `/register`!');
@@ -616,8 +623,16 @@ export async function cmdSquad(src, teamArg) {
     const user = getSourceUser(src);
     const { season } = await getOrCreateActiveSeason(guildId);
     let code = teamArg ? resolveTeamCode(teamArg) : null;
+    if (!code && src.channelId) {
+        const roomTeam = await prisma.franchiseTeam.findFirst({
+            where: { seasonId: season.id, officeChannelId: src.channelId },
+            select: { code: true },
+        });
+        if (roomTeam)
+            code = roomTeam.code;
+    }
     if (!code) {
-        const owned = await resolveUserTeam(season.id, user.id);
+        const owned = await resolveUserTeam(season.id, user.id, getSourceRoleIds(src));
         if (!owned) {
             await replySource(src, '❌ Specify a team code (e.g. `/squad csk`) or register as a manager first.');
             return;
@@ -672,7 +687,7 @@ export async function cmdLineupView(src, teamArg) {
     const roleIds = getSourceRoleIds(src);
     const { config, season } = await getOrCreateActiveSeason(guildId);
     const isAdmin = isStaffOrAdmin(src, config.staffRoleId);
-    const { team, error } = await resolveAuthorizedTeam(season.id, user.id, isAdmin, teamArg, roleIds);
+    const { team, error } = await resolveAuthorizedTeam(season.id, user.id, isAdmin, teamArg, roleIds, undefined, src.channelId);
     if (!team) {
         await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
         return;
@@ -753,9 +768,10 @@ export async function cmdLineupAuto(src, teamArg) {
     const guildId = getSourceGuildId(src);
     if (!guildId)
         return;
+    await deferIfSlash(src, !src.channel || !('name' in src.channel) || !src.channel.name?.toLowerCase().includes('war-room'));
     const user = getSourceUser(src);
     const { config, season } = await getOrCreateActiveSeason(guildId);
-    const { team, error } = await resolveAuthorizedTeam(season.id, user.id, isStaffOrAdmin(src, config.staffRoleId), teamArg, getSourceRoleIds(src), 'LINEUP');
+    const { team, error } = await resolveAuthorizedTeam(season.id, user.id, isStaffOrAdmin(src, config.staffRoleId), teamArg, getSourceRoleIds(src), 'LINEUP', src.channelId);
     if (!team) {
         await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
         return;
@@ -768,9 +784,10 @@ export async function cmdLineupSet(src, playersCsv, teamArg) {
     const guildId = getSourceGuildId(src);
     if (!guildId)
         return;
+    await deferIfSlash(src, !src.channel || !('name' in src.channel) || !src.channel.name?.toLowerCase().includes('war-room'));
     const user = getSourceUser(src);
     const { config, season } = await getOrCreateActiveSeason(guildId);
-    const { team, error } = await resolveAuthorizedTeam(season.id, user.id, isStaffOrAdmin(src, config.staffRoleId), teamArg, getSourceRoleIds(src), 'LINEUP');
+    const { team, error } = await resolveAuthorizedTeam(season.id, user.id, isStaffOrAdmin(src, config.staffRoleId), teamArg, getSourceRoleIds(src), 'LINEUP', src.channelId);
     if (!team) {
         await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
         return;
@@ -784,9 +801,10 @@ export async function cmdLineupLeadership(src, role, playerQuery) {
     const guildId = getSourceGuildId(src);
     if (!guildId)
         return;
+    await deferIfSlash(src, !src.channel || !('name' in src.channel) || !src.channel.name?.toLowerCase().includes('war-room'));
     const user = getSourceUser(src);
     const { config, season } = await getOrCreateActiveSeason(guildId);
-    const { team, error } = await resolveAuthorizedTeam(season.id, user.id, isStaffOrAdmin(src, config.staffRoleId), undefined, getSourceRoleIds(src), 'LINEUP');
+    const { team, error } = await resolveAuthorizedTeam(season.id, user.id, isStaffOrAdmin(src, config.staffRoleId), undefined, getSourceRoleIds(src), 'LINEUP', src.channelId);
     if (!team) {
         await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
         return;
@@ -1582,9 +1600,10 @@ export async function cmdTactics(src) {
     const guildId = getSourceGuildId(src);
     if (!guildId)
         return;
+    await deferIfSlash(src, !src.channel || !('name' in src.channel) || !src.channel.name?.toLowerCase().includes('war-room'));
     const user = getSourceUser(src);
     const { config, season } = await getOrCreateActiveSeason(guildId);
-    const { team, error } = await resolveAuthorizedTeam(season.id, user.id, isStaffOrAdmin(src, config.staffRoleId), undefined, getSourceRoleIds(src), 'TACTICS');
+    const { team, error } = await resolveAuthorizedTeam(season.id, user.id, isStaffOrAdmin(src, config.staffRoleId), undefined, getSourceRoleIds(src), 'TACTICS', src.channelId);
     if (!team) {
         await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
         return;
@@ -1718,7 +1737,7 @@ export async function cmdCoManagerPanel(src, teamArg) {
         return;
     const user = getSourceUser(src);
     const { config, season } = await getOrCreateActiveSeason(guildId);
-    const { team, error } = await resolveAuthorizedTeam(season.id, user.id, isStaffOrAdmin(src, config.staffRoleId), teamArg, getSourceRoleIds(src));
+    const { team, error } = await resolveAuthorizedTeam(season.id, user.id, isStaffOrAdmin(src, config.staffRoleId), teamArg, getSourceRoleIds(src), undefined, src.channelId);
     if (!team) {
         await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
         return;
