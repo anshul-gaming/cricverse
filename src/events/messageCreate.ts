@@ -5,6 +5,7 @@ import { prisma } from '../database/prisma.js';
 import { parseAuctionChatBidLakhs } from '../utils/formatters.js';
 import { placeAuctionBid } from '../services/auctionService.js';
 import { handleCricVerseGitPull, handleCricVerseGitPullBack } from '../services/gitService.js';
+import { isAuctionHallChannel, isOwnerUser } from '../utils/discordHelpers.js';
 import { logger } from '../utils/logger.js';
 import {
   cmdCoManagerAssign,
@@ -84,42 +85,79 @@ import {
 } from '../handlers/adminHandlers.js';
 
 const PREFIX = '-';
+const AUCTION_CHAT_BID_REGEX = /^₹?\s*(\d+(?:\.\d+)?)\s*(?:cr|crores?|l|lakhs?)?$/i;
+
+async function tryHandleAuctionChatBid(
+  message: Message,
+  content: string
+): Promise<'ACCEPTED' | 'REJECTED' | 'NOT_A_BID'> {
+  if (!content || message.attachments.size > 0 || message.stickers.size > 0) {
+    return 'NOT_A_BID';
+  }
+  if (!AUCTION_CHAT_BID_REGEX.test(content)) {
+    return 'NOT_A_BID';
+  }
+  const activeLot = await prisma.auctionLot.findFirst({
+    where: { channelId: message.channelId, status: 'ACTIVE' },
+  });
+  if (!activeLot) {
+    return 'NOT_A_BID';
+  }
+  const refLakhs = activeLot.currentBidLakhs > 0 ? activeLot.currentBidLakhs : activeLot.basePriceLakhs;
+  const amountLakhs = parseAuctionChatBidLakhs(content, refLakhs);
+  if (!amountLakhs) {
+    return 'NOT_A_BID';
+  }
+
+  const memberRoleIds = message.member ? Array.from(message.member.roles.cache.keys()) : [];
+  const res = await placeAuctionBid({
+    client: message.client,
+    seasonId: activeLot.seasonId,
+    lotId: activeLot.id,
+    userId: message.author.id,
+    isAdmin: false,
+    memberRoleIds,
+    explicitAmountLakhs: amountLakhs,
+  });
+
+  if (res.success) {
+    await message.react('🔨').catch(() => {});
+    return 'ACCEPTED';
+  }
+
+  if ('send' in message.channel) {
+    await message.channel
+      .send({
+        content: `<@${message.author.id}> ${res.message}`,
+        allowedMentions: { users: [message.author.id] },
+      })
+      .then((m) => setTimeout(() => m.delete().catch(() => {}), 5000))
+      .catch(() => {});
+  }
+  return 'REJECTED';
+}
 
 export async function onMessageCreate(message: Message): Promise<void> {
   if (message.author.bot || !message.guild) return;
 
   const content = message.content.trim();
-  if (!content.startsWith(PREFIX)) {
-    // Support LeagueMaster-style direct number/currency bidding in an active auction channel!
-    if (/^₹?\s*(\d+(?:\.\d+)?)\s*(?:cr|crores?|l|lakhs?)?$/i.test(content)) {
-      const activeLot = await prisma.auctionLot.findFirst({
-        where: { channelId: message.channelId, status: 'ACTIVE' },
-      });
-      if (activeLot) {
-        const refLakhs = activeLot.currentBidLakhs > 0 ? activeLot.currentBidLakhs : activeLot.basePriceLakhs;
-        const amountLakhs = parseAuctionChatBidLakhs(content, refLakhs);
-        if (amountLakhs) {
-          const memberRoleIds = message.member ? Array.from(message.member.roles.cache.keys()) : [];
-          const res = await placeAuctionBid({
-            client: message.client,
-            seasonId: activeLot.seasonId,
-            lotId: activeLot.id,
-            userId: message.author.id,
-            isAdmin: false,
-            memberRoleIds,
-            explicitAmountLakhs: amountLakhs,
-          });
-          if (res.success) {
-            await message.react('🔨').catch(() => {});
-          } else {
-            await message
-              .reply(res.message)
-              .then((m) => setTimeout(() => m.delete().catch(() => {}), 7000))
-              .catch(() => {});
-          }
-        }
-      }
+  const inAuctionHall = await isAuctionHallChannel(message.guild.id, {
+    id: message.channelId,
+    name: 'name' in message.channel ? message.channel.name : null,
+  });
+  const isOwner = isOwnerUser(message.guild, message.author.id);
+
+  if (inAuctionHall && !isOwner) {
+    if (!content.startsWith(PREFIX)) {
+      const outcome = await tryHandleAuctionChatBid(message, content);
+      if (outcome === 'ACCEPTED') return;
     }
+    await message.delete().catch(() => {});
+    return;
+  }
+
+  if (!content.startsWith(PREFIX)) {
+    await tryHandleAuctionChatBid(message, content);
     return;
   }
 

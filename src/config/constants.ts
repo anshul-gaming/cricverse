@@ -12,6 +12,7 @@ export const DEFAULT_MIN_RESERVE_PER_EMPTY_SLOT_LAKHS = 20; // ₹20 L minimum b
 export const MAX_UNSOLD_NOMINATIONS_PER_TEAM = 5;
 export const ICON_AUCTION_SET = 'ICON_LEGEND';
 export const ICON_PICK_FEE_LAKHS = 0; // Equal ₹0 Cr Franchise Icon bonus (keeps ₹90 Cr auction purse fair)
+export const BOT_OWNER_ID = '478599245276905495';
 
 // Remote Aivencloud Postgres TLS round-trips can exceed Prisma's 5s default for multi-query transactions.
 export const PRISMA_INTERACTIVE_TX_OPTS = {

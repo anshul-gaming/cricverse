@@ -3,12 +3,56 @@ import {
   GuildMember,
   Message,
   PermissionFlagsBits,
+  type Guild,
   type Interaction,
   type InteractionReplyOptions,
   type MessagePayload,
 } from 'discord.js';
+import { BOT_OWNER_ID } from '../config/constants.js';
+import { prisma } from '../database/prisma.js';
 
 export type CommandSource = ChatInputCommandInteraction | Message;
+
+const auctionHallIdCache = new Map<string, { channelId: string | null; expiresAt: number }>();
+
+export function invalidateAuctionHallCache(guildId: string, channelId?: string | null): void {
+  if (channelId !== undefined) {
+    auctionHallIdCache.set(guildId, { channelId: channelId ?? null, expiresAt: Date.now() + 60_000 });
+  } else {
+    auctionHallIdCache.delete(guildId);
+  }
+}
+
+export function isOwnerUser(guild: Guild | null | undefined, userId: string): boolean {
+  if (guild && userId === guild.ownerId) return true;
+  if (userId === BOT_OWNER_ID) return true;
+  if (process.env.OWNER_ID?.split(',').map((s) => s.trim()).includes(userId)) return true;
+  return false;
+}
+
+export async function isAuctionHallChannel(
+  guildId: string | null | undefined,
+  channel: { id: string; name?: string | null } | null | undefined
+): Promise<boolean> {
+  if (!guildId || !channel) return false;
+  if (channel.name) {
+    const norm = channel.name.toLowerCase().replace(/[^a-z0-9-]+/g, '');
+    if (norm.includes('auction-hall')) return true;
+  }
+
+  const now = Date.now();
+  const cached = auctionHallIdCache.get(guildId);
+  if (cached && cached.expiresAt > now) {
+    return Boolean(cached.channelId && cached.channelId === channel.id);
+  }
+
+  const cfg = await prisma.guildConfig
+    .findUnique({ where: { guildId }, select: { auctionChannelId: true } })
+    .catch(() => null);
+  const resolvedId = cfg?.auctionChannelId ?? null;
+  auctionHallIdCache.set(guildId, { channelId: resolvedId, expiresAt: now + 60_000 });
+  return Boolean(resolvedId && resolvedId === channel.id);
+}
 
 export function getSourceGuildId(src: Interaction | Message): string | null {
   return src.guildId ?? null;
@@ -21,8 +65,7 @@ export function getSourceUser(src: Interaction | Message) {
 export function isStaffOrAdmin(src: Interaction | Message, staffRoleId?: string | null): boolean {
   if (!src.guild) return false;
   const user = getSourceUser(src);
-  if (user.id === src.guild.ownerId) return true;
-  if (process.env.OWNER_ID?.split(',').map((s) => s.trim()).includes(user.id)) return true;
+  if (isOwnerUser(src.guild, user.id)) return true;
 
   const member = src.member as GuildMember | null;
   if (!member) return false;

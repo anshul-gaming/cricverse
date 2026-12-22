@@ -422,6 +422,8 @@ export async function syncAdvisorChannelPermissions(
         .edit(advisorRoleId, {
           ViewChannel: true,
           ReadMessageHistory: true,
+          SendMessages: false,
+          UseApplicationCommands: false,
         })
         .then(() => {
           updatedChannels++;
@@ -550,14 +552,30 @@ export async function applyAuctionRoomPermissions(
 
     const overwrites: OverwriteResolvable[] = [
       mode === 'private'
-        ? { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] }
+        ? {
+            id: guild.roles.everyone.id,
+            deny: [
+              PermissionFlagsBits.ViewChannel,
+              PermissionFlagsBits.SendMessages,
+              PermissionFlagsBits.UseApplicationCommands,
+            ],
+          }
         : {
             id: guild.roles.everyone.id,
             allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory],
-            deny: [PermissionFlagsBits.SendMessages],
+            deny: [PermissionFlagsBits.SendMessages, PermissionFlagsBits.UseApplicationCommands],
           },
       ...(unverifiedRole
-        ? [{ id: unverifiedRole.id, deny: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] }]
+        ? [
+            {
+              id: unverifiedRole.id,
+              deny: [
+                PermissionFlagsBits.ViewChannel,
+                PermissionFlagsBits.SendMessages,
+                PermissionFlagsBits.UseApplicationCommands,
+              ],
+            },
+          ]
         : []),
       ...(botId
         ? [
@@ -584,6 +602,7 @@ export async function applyAuctionRoomPermissions(
                 PermissionFlagsBits.SendMessages,
                 PermissionFlagsBits.ReadMessageHistory,
               ],
+              deny: [PermissionFlagsBits.UseApplicationCommands],
             },
           ]
         : []),
@@ -592,6 +611,7 @@ export async function applyAuctionRoomPermissions(
             {
               id: advisorRoleId,
               allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory],
+              deny: [PermissionFlagsBits.SendMessages, PermissionFlagsBits.UseApplicationCommands],
             },
           ]
         : []),
@@ -599,10 +619,9 @@ export async function applyAuctionRoomPermissions(
         id: r.id,
         allow: [
           PermissionFlagsBits.ViewChannel,
-          PermissionFlagsBits.SendMessages,
-          PermissionFlagsBits.ManageMessages,
           PermissionFlagsBits.ReadMessageHistory,
         ],
+        deny: [PermissionFlagsBits.SendMessages, PermissionFlagsBits.UseApplicationCommands],
       })),
     ];
 

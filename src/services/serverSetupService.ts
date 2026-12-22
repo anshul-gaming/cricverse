@@ -16,6 +16,7 @@ import { prisma } from '../database/prisma.js';
 import { IPL_FRANCHISES } from '../config/teams.js';
 import { getOrCreateActiveSeason } from './seasonService.js';
 import { findServerOnboardingRoles, syncAllSeasonBidders } from './registrationService.js';
+import { invalidateAuctionHallCache } from '../utils/discordHelpers.js';
 
 const LEGACY_ROLE_NAMES = new Set(
   [
@@ -613,10 +614,19 @@ export async function syncEftpServerStructure(opts: {
     {
       id: guild.id,
       allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory],
-      deny: [PermissionFlagsBits.SendMessages],
+      deny: [PermissionFlagsBits.SendMessages, PermissionFlagsBits.UseApplicationCommands],
     },
     ...(unverifiedRole
-      ? [{ id: unverifiedRole.id, deny: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] }]
+      ? [
+          {
+            id: unverifiedRole.id,
+            deny: [
+              PermissionFlagsBits.ViewChannel,
+              PermissionFlagsBits.SendMessages,
+              PermissionFlagsBits.UseApplicationCommands,
+            ],
+          },
+        ]
       : []),
     ...(botId
       ? [
@@ -639,12 +649,14 @@ export async function syncEftpServerStructure(opts: {
           {
             id: bidderRole.id,
             allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory],
+            deny: [PermissionFlagsBits.UseApplicationCommands],
           },
         ]
       : []),
     ...staffRoles.map((r) => ({
       id: r.id,
-      allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ManageMessages, PermissionFlagsBits.ReadMessageHistory],
+      allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory],
+      deny: [PermissionFlagsBits.SendMessages, PermissionFlagsBits.UseApplicationCommands],
     })),
   ];
 
@@ -910,6 +922,7 @@ export async function syncEftpServerStructure(opts: {
       staffRoleId: staffRoleRef?.id ?? null,
     },
   });
+  invalidateAuctionHallCache(guild.id, auction.id);
 
   await syncAllSeasonBidders(guild, season.id, guild.id).catch(() => 0);
 

@@ -14,7 +14,7 @@ import { MAX_UNSOLD_NOMINATIONS_PER_TEAM } from '../config/constants.js';
 import type { PitchType } from '../config/teams.js';
 import { FIELD_PRESET_MAP, type FieldPresetKey } from '../config/fieldPresets.js';
 import { prisma } from '../database/prisma.js';
-import { isStaffOrAdmin } from '../utils/discordHelpers.js';
+import { isAuctionHallChannel, isOwnerUser, isStaffOrAdmin } from '../utils/discordHelpers.js';
 import { logger } from '../utils/logger.js';
 import { getOrCreateActiveSeason } from '../services/seasonService.js';
 import { findPlayerByQuery } from '../services/playerService.js';
@@ -147,6 +147,23 @@ import {
 export async function onInteractionCreate(interaction: Interaction): Promise<void> {
   try {
     if (interaction.isChatInputCommand()) {
+      if (interaction.guild) {
+        const inAuctionHall = await isAuctionHallChannel(interaction.guildId, {
+          id: interaction.channelId,
+          name: interaction.channel && 'name' in interaction.channel ? interaction.channel.name : null,
+        });
+        if (inAuctionHall && !isOwnerUser(interaction.guild, interaction.user.id)) {
+          await interaction
+            .reply({
+              content:
+                '🚫 Commands are disabled in `#auction-hall`! Only live price bidding (`2`, `4.5`, `75l`), bots, and Owner messages are allowed here. Please use `#bot-commands` or your `#war-room` for commands.',
+              ephemeral: true,
+            })
+            .catch(() => {});
+          return;
+        }
+      }
+
       const cmd = interaction.commandName;
 
       switch (cmd) {
