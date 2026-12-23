@@ -42,7 +42,7 @@ async function bootstrap() {
             resolve();
         });
     });
-    const [{ logger }, { prisma }, { CricVerseClient }, { onMessageCreate }, { onInteractionCreate }, { syncSlashCommandsForGuild }, { ensurePlayerCatalogSeeded }, { resumeAuctionLoopsOnBoot }, { startKeepAliveWorker }, { findServerOnboardingRoles },] = await Promise.all([
+    const [{ logger }, { prisma }, { CricVerseClient }, { onMessageCreate }, { onInteractionCreate }, { syncSlashCommandsForGuild }, { ensurePlayerCatalogSeeded }, { resumeAuctionLoopsOnBoot }, { startKeepAliveWorker }, { findServerOnboardingRoles }, { ensureMissingSeasonChannelsOnBoot }, { startTournamentAutopilotWorker },] = await Promise.all([
         import('./utils/logger.js'),
         import('./database/prisma.js'),
         import('./client/CricVerseClient.js'),
@@ -53,6 +53,8 @@ async function bootstrap() {
         import('./services/auctionService.js'),
         import('./services/keepAliveService.js'),
         import('./services/registrationService.js'),
+        import('./services/serverSetupService.js'),
+        import('./services/autopilotService.js'),
     ]);
     logger.info({ port }, 'Initializing CricVerse — IPL Team Manager & Simulator Engine...');
     startKeepAliveWorker();
@@ -108,7 +110,9 @@ async function bootstrap() {
             for (const guild of c.guilds.cache.values()) {
                 await syncSlashCommandsForGuild(c, guild.id).catch((err) => logger.warn({ guildId: guild.id, err }, 'Failed syncing slash commands for guild'));
             }
+            await ensureMissingSeasonChannelsOnBoot(c).catch((err) => logger.warn({ err }, 'Failed auto-provisioning missing channels on boot'));
             await resumeAuctionLoopsOnBoot(c).catch((err) => logger.warn({ err }, 'Failed resuming active auction timers on boot'));
+            startTournamentAutopilotWorker(c);
         });
         c.on('guildCreate', async (guild) => {
             await syncSlashCommandsForGuild(c, guild.id).catch(() => { });

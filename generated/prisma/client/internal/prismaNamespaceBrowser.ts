@@ -131,6 +131,14 @@ export const LeagueSeasonScalarFieldEnum = {
   retentionLocked: 'retentionLocked',
   lineupsLocked: 'lineupsLocked',
   tradeDeadlineMd: 'tradeDeadlineMd',
+  autoPilotEnabled: 'autoPilotEnabled',
+  autoMatchIntervalMins: 'autoMatchIntervalMins',
+  autoMatchMode: 'autoMatchMode',
+  autoNextMatchAt: 'autoNextMatchAt',
+  liveOverGapMs: 'liveOverGapMs',
+  liveBallGapMs: 'liveBallGapMs',
+  inningsBreakMs: 'inningsBreakMs',
+  autoPrePingedFixtureId: 'autoPrePingedFixtureId',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const

@@ -49,9 +49,17 @@ model LeagueSeason {
   maxSquadSize          Int                  @default(25)
   maxOverseasSquad      Int                  @default(8)
   retentionLocked       Boolean              @default(false)
-  lineupsLocked         Boolean              @default(false)
-  tradeDeadlineMd       Int                  @default(9)
-  teams                 FranchiseTeam[]
+  lineupsLocked          Boolean              @default(false)
+  tradeDeadlineMd        Int                  @default(9)
+  autoPilotEnabled       Boolean              @default(false)
+  autoMatchIntervalMins  Int                  @default(30)
+  autoMatchMode          String               @default("LIVE") // LIVE | FAST
+  autoNextMatchAt        DateTime?
+  liveOverGapMs          Int                  @default(12000) // BTFW-style slow gap between overs
+  liveBallGapMs          Int                  @default(3500)  // BTFW-style gap between live death balls
+  inningsBreakMs         Int                  @default(30000) // Innings break tactical intermission
+  autoPrePingedFixtureId String?
+  teams                  FranchiseTeam[]
   applications          ManagerApplication[]
   rosterEntries         TeamRosterPlayer[]
   auctionState          AuctionState?

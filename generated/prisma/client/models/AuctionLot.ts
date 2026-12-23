@@ -795,10 +795,6 @@ export type AuctionLotUncheckedUpdateManyWithoutHighestTeamNestedInput = {
   deleteMany?: Prisma.AuctionLotScalarWhereInput | Prisma.AuctionLotScalarWhereInput[]
 }
 
-export type NullableDateTimeFieldUpdateOperationsInput = {
-  set?: Date | string | null
-}
-
 export type AuctionLotCreateWithoutSeasonInput = {
   id?: string
   auctionSet: string

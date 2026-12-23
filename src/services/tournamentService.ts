@@ -4,6 +4,7 @@ import {
   ButtonBuilder,
   ButtonStyle,
   EmbedBuilder,
+  ThreadAutoArchiveDuration,
   type Client,
   type TextBasedChannel,
 } from 'discord.js';
@@ -1020,12 +1021,12 @@ async function renderOverHighlightGif(opts: {
   );
   if (selected.length === 0) return null;
 
-  // Preserve chronological order while capping to 6 clips per over (wickets > 6s > 4s > close appeals)
-  if (selected.length > 6) {
+  // Preserve chronological order while capping to 3 clips per over (keeps gifenc CPU light on low-CPU hosts)
+  if (selected.length > 3) {
     const scorePriority = (ev: BallEvent) =>
       ev.isWicket ? 4 : ev.token === '6' ? 3 : ev.token === '4' ? 2 : 1;
     const keepSet = new Set(
-      [...selected].sort((a, b) => scorePriority(b) - scorePriority(a)).slice(0, 6)
+      [...selected].sort((a, b) => scorePriority(b) - scorePriority(a)).slice(0, 3)
     );
     selected = selected.filter((b) => keepSet.has(b));
   }
@@ -1084,7 +1085,9 @@ async function dispatchFullTimeCards(opts: {
   awayTeam: TeamInput;
   venue: string;
   sim: SimulatedMatchResult;
-}): Promise<EmbedBuilder> {
+  kickoffMentions?: string;
+  allowedRoleIds?: string[];
+}): Promise<{ finalEmbed: EmbedBuilder; resultThreadId: string | null }> {
   const { channel, homeTeam, awayTeam, venue, sim } = opts;
   const finalEmbed = buildMatchResultEmbed({ matchLabel: opts.matchLabel, homeTeam, awayTeam, venue, sim });
 
@@ -1159,15 +1162,17 @@ async function dispatchFullTimeCards(opts: {
       }).catch(() => null)
     : null;
 
-  const ftEmbeds: EmbedBuilder[] = [finalEmbed, scorecardEmbed];
-  const ftFiles: AttachmentBuilder[] = [];
+  const headFiles: AttachmentBuilder[] = [];
   if (resultPng) {
-    ftFiles.push(new AttachmentBuilder(resultPng, { name: 'match_result.png' }));
-    scorecardEmbed.setImage('attachment://match_result.png');
+    headFiles.push(new AttachmentBuilder(resultPng, { name: 'match_result.png' }));
+    finalEmbed.setImage('attachment://match_result.png');
   }
+
+  const threadEmbeds: EmbedBuilder[] = [scorecardEmbed];
+  const threadFiles: AttachmentBuilder[] = [];
   if (potmPng && potmRoster && potmTeam) {
-    ftFiles.push(new AttachmentBuilder(potmPng, { name: 'potm_card.png' }));
-    ftEmbeds.push(
+    threadFiles.push(new AttachmentBuilder(potmPng, { name: 'potm_card.png' }));
+    threadEmbeds.push(
       new EmbedBuilder()
         .setColor('#F59E0B')
         .setTitle(`🌟 Player of the Match — ${potmRoster.player.name} (${potmTeam.code})`)
@@ -1176,9 +1181,55 @@ async function dispatchFullTimeCards(opts: {
     );
   }
 
-  await channel.send({ embeds: ftEmbeds, ...(ftFiles.length > 0 ? { files: ftFiles } : {}) });
+  const headlineMsg = await channel
+    .send({
+      ...(opts.kickoffMentions ? { content: `🏟️ **${opts.matchLabel}** • ${opts.kickoffMentions}` } : {}),
+      embeds: [finalEmbed],
+      ...(headFiles.length > 0 ? { files: headFiles } : {}),
+      ...(opts.allowedRoleIds && opts.allowedRoleIds.length > 0
+        ? { allowedMentions: { roles: opts.allowedRoleIds } }
+        : {}),
+    })
+    .catch(() => null);
 
-  return finalEmbed;
+  let resultThreadId: string | null = null;
+  if (headlineMsg && typeof headlineMsg.startThread === 'function') {
+    const matchTag = opts.matchNumber ? `M#${opts.matchNumber} ` : '';
+    const threadName = `📊 ${matchTag}${homeTeam.code} vs ${awayTeam.code} — Scorecard`.slice(0, 96);
+    const thread = await headlineMsg
+      .startThread({
+        name: threadName,
+        autoArchiveDuration: ThreadAutoArchiveDuration.OneWeek,
+        reason: 'CricVerse Post-Match Scorecard & POTM Archive Thread',
+      })
+      .catch(() => null);
+    if (thread && typeof thread.send === 'function') {
+      resultThreadId = thread.id;
+      await thread
+        .send({
+          content: `📋 **Official Box Score & POTM** — Use \`/scorecard ${opts.matchNumber ?? 1}\` anytime.`,
+          embeds: threadEmbeds,
+          ...(threadFiles.length > 0 ? { files: threadFiles } : {}),
+        })
+        .catch(() => {});
+    }
+  }
+
+  if (!resultThreadId) {
+    await channel
+      .send({ embeds: threadEmbeds, ...(threadFiles.length > 0 ? { files: threadFiles } : {}) })
+      .catch(() => {});
+  } else if (headlineMsg && typeof headlineMsg.edit === 'function') {
+    await headlineMsg
+      .edit({
+        content:
+          `${opts.kickoffMentions ? `🏟️ **${opts.matchLabel}** • ${opts.kickoffMentions}\n` : ''}` +
+          `🧵 **Full Scorecard & POTM Thread:** <#${resultThreadId}>`,
+      })
+      .catch(() => {});
+  }
+
+  return { finalEmbed, resultThreadId };
 }
 
 export async function runLiveInteractiveMatch(opts: {
@@ -1195,14 +1246,16 @@ export async function runLiveInteractiveMatch(opts: {
   formEmojis?: FormEmojiMap;
   overDelayMs?: number;
   deathBallDelayMs?: number;
+  inningsBreakMs?: number;
   timeoutWaitMs?: number;
   drsWaitMs?: number;
-}): Promise<{ finalEmbed: EmbedBuilder; sim: SimulatedMatchResult }> {
+}): Promise<{ finalEmbed: EmbedBuilder; sim: SimulatedMatchResult; resultThreadId: string | null }> {
   const { channel, homeTeam, awayTeam, venue } = opts;
-  const overDelay = opts.overDelayMs ?? 1150;
-  const deathBallDelay = opts.deathBallDelayMs ?? 1050;
-  const timeoutWaitMs = opts.timeoutWaitMs ?? 10000;
-  const drsWaitMs = opts.drsWaitMs ?? 15000;
+  const overDelay = opts.overDelayMs ?? 12_000;
+  const deathBallDelay = opts.deathBallDelayMs ?? 3_500;
+  const inningsBreakWait = opts.inningsBreakMs ?? 30_000;
+  const timeoutWaitMs = opts.timeoutWaitMs ?? 10_000;
+  const drsWaitMs = opts.drsWaitMs ?? 15_000;
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
   const session = createMatchSessionRuntime({
@@ -1564,7 +1617,7 @@ export async function runLiveInteractiveMatch(opts: {
         `🎯 **Top Bowlers:** ${top1Bowl || 'N/A'}\n` +
         (innings1.impactSubUsed ? `🔄 **${innings1.impactSubUsed}**\n` : '') +
         `\n🎯 **TARGET FOR ${session.secondBatTeam.code}: ${chaseTarget} RUNS** *(in ${ctrl.maxOversPerSide} overs • Req RR **${(chaseTarget / ctrl.maxOversPerSide).toFixed(2)}**)*`,
-      waitMs: timeoutWaitMs + 2000,
+      waitMs: inningsBreakWait,
     });
 
     const innings2 = await runInteractiveInnings(2, chaseTarget, inn1OversPlayed);
@@ -1579,7 +1632,7 @@ export async function runLiveInteractiveMatch(opts: {
       await sleep(1800);
     }
 
-    const finalEmbed = await dispatchFullTimeCards({
+    const { finalEmbed, resultThreadId } = await dispatchFullTimeCards({
       channel,
       matchLabel: opts.matchLabel,
       seasonName: opts.seasonName,
@@ -1590,13 +1643,13 @@ export async function runLiveInteractiveMatch(opts: {
       sim,
     });
 
-    return { finalEmbed, sim };
+    return { finalEmbed, sim, resultThreadId };
   } finally {
     unregisterActiveLiveMatch(session.controlState.matchRunId);
   }
 }
 
-async function resolveBroadcastStadiumChannel(opts: {
+export async function resolveBroadcastStadiumChannel(opts: {
   client: Client;
   seasonId: string;
   guildId: string;
@@ -1758,12 +1811,19 @@ export async function publishSeasonCalendarToChannel(
     return `${icon} **MD ${String(md).padStart(2, '0')}** [${stageTags}]: ${doneCount}/${list.length} played — \`-fixtures ${md}\``;
   });
 
+  const autopilotLine = season.autoPilotEnabled
+    ? `\n🤖 **Autopilot Mode:** 🟢 **ON** (${season.autoMatchMode} • ${Math.round(season.liveOverGapMs / 1000)}s/over, ${(season.liveBallGapMs / 1000).toFixed(1)}s/ball • Every **${season.autoMatchIntervalMins}m**` +
+      (season.autoNextMatchAt ? ` • Next: <t:${Math.floor(season.autoNextMatchAt.getTime() / 1000)}:R>` : '') +
+      ')'
+    : `\n🤖 **Autopilot Mode:** ⚪ OFF *(/schedule autopilot)*`;
+
   const calEmbed = new EmbedBuilder()
     .setColor('#38BDF8')
     .setTitle(`📅 ${season.name} — Official Season Calendar & Stadiums`)
     .setDescription(
       groupedDesc +
-        `**Quick Commands:** \`-fixtures <md>\` • \`-fixtures mine\` • \`/schedule bracket\` • \`/standings\``
+        `**Quick Commands:** \`-fixtures <md>\` • \`-fixtures mine\` • \`/schedule bracket\` • \`/standings\`` +
+        autopilotLine
     )
     .addFields(
       {
@@ -1823,6 +1883,7 @@ async function postOfficialResultSummaryFeed(opts: {
   guildId: string;
   seasonId: string;
   stadiumChannelId: string | null;
+  resultThreadId?: string | null;
   matchNumber?: number;
   matchday?: number;
   stage: string;
@@ -1838,11 +1899,18 @@ async function postOfficialResultSummaryFeed(opts: {
       )
   );
   if (resultsCh && 'send' in resultsCh && resultsCh.id !== opts.stadiumChannelId) {
-    const note =
-      opts.matchNumber && opts.stadiumChannelId
-        ? `📢 **Official Result — Match #${opts.matchNumber}${opts.matchday ? ` (MD ${opts.matchday})` : ''}** • Broadcasted at <#${opts.stadiumChannelId}>`
-        : undefined;
-    await (resultsCh as any).send({ content: note, embeds: [opts.embed] }).catch(() => {});
+    const noteParts: string[] = [];
+    if (opts.matchNumber && opts.stadiumChannelId) {
+      noteParts.push(
+        `📢 **Official Result — Match #${opts.matchNumber}${opts.matchday ? ` (MD ${opts.matchday})` : ''}** • Broadcasted at <#${opts.stadiumChannelId}>`
+      );
+    }
+    if (opts.resultThreadId) {
+      noteParts.push(`🧵 **Scorecard & POTM Thread:** <#${opts.resultThreadId}>`);
+    }
+    await (resultsCh as any)
+      .send({ ...(noteParts.length > 0 ? { content: noteParts.join(' • ') } : {}), embeds: [opts.embed] })
+      .catch(() => {});
   }
 }
 
@@ -1924,7 +1992,7 @@ export async function runScheduledOrFriendlyMatch(opts: {
   const isNeutral = Boolean(fixture && !isLeagueStage(fixture.stage));
   const season = await prisma.leagueSeason.findUnique({
     where: { id: opts.seasonId },
-    select: { name: true, guildId: true },
+    select: { name: true, guildId: true, liveOverGapMs: true, liveBallGapMs: true, inningsBreakMs: true },
   }).catch(() => null);
   const guildId = fixture?.guildId || season?.guildId || '';
 
@@ -1942,6 +2010,7 @@ export async function runScheduledOrFriendlyMatch(opts: {
   const targetChannel = stadiumTarget.channel;
   const targetChannelId = stadiumTarget.channelId;
 
+  const allowedRoleIds = [homeTeam.roleId, awayTeam.roleId].filter((r): r is string => Boolean(r));
   const kickoffMentions = [
     homeTeam.roleId ? `<@&${homeTeam.roleId}>` : `**${homeTeam.code}**`,
     awayTeam.roleId ? `<@&${awayTeam.roleId}>` : `**${awayTeam.code}**`,
@@ -1954,13 +2023,11 @@ export async function runScheduledOrFriendlyMatch(opts: {
     await targetChannel
       .send({
         content: `🏟️ **MATCHDAY LIVE AT ${venue.toUpperCase()}!** — ${kickoffMentions}`,
-        allowedMentions: {
-          roles: [homeTeam.roleId, awayTeam.roleId].filter((r): r is string => Boolean(r)),
-        },
+        allowedMentions: { roles: allowedRoleIds },
       })
       .catch(() => {});
 
-    const { finalEmbed, sim } = await runLiveInteractiveMatch({
+    const { finalEmbed, sim, resultThreadId } = await runLiveInteractiveMatch({
       channel: targetChannel,
       matchLabel,
       seasonName: season?.name || 'SEASON 1',
@@ -1972,6 +2039,9 @@ export async function runScheduledOrFriendlyMatch(opts: {
       dewActive: fixture?.dewActive,
       isNeutralVenue: isNeutral,
       formEmojis,
+      overDelayMs: season?.liveOverGapMs ?? 12_000,
+      deathBallDelayMs: season?.liveBallGapMs ?? 3_500,
+      inningsBreakMs: season?.inningsBreakMs ?? 30_000,
     });
 
     await persistMatchOutcome({
@@ -1991,6 +2061,7 @@ export async function runScheduledOrFriendlyMatch(opts: {
         guildId,
         seasonId: opts.seasonId,
         stadiumChannelId: targetChannelId,
+        resultThreadId,
         matchNumber: fixture?.matchNumber,
         matchday: fixture?.matchday,
         stage,
@@ -2039,17 +2110,23 @@ export async function runScheduledOrFriendlyMatch(opts: {
     sim,
   });
 
-  const finalEmbed = buildMatchResultEmbed({ matchLabel, homeTeam, awayTeam, venue, sim });
-  if (targetChannel && targetChannelId && targetChannelId !== opts.channelId) {
-    await targetChannel
-      .send({
-        content: `🏟️ **${matchLabel}** • ${kickoffMentions}`,
-        embeds: [finalEmbed],
-        allowedMentions: {
-          roles: [homeTeam.roleId, awayTeam.roleId].filter((r): r is string => Boolean(r)),
-        },
-      })
-      .catch(() => {});
+  let finalEmbed = buildMatchResultEmbed({ matchLabel, homeTeam, awayTeam, venue, sim });
+  let resultThreadId: string | null = null;
+  if (targetChannel) {
+    const dispatched = await dispatchFullTimeCards({
+      channel: targetChannel,
+      matchLabel,
+      seasonName: season?.name || 'SEASON 1',
+      matchNumber: fixture?.matchNumber ?? 1,
+      homeTeam,
+      awayTeam,
+      venue,
+      sim,
+      kickoffMentions,
+      allowedRoleIds,
+    });
+    finalEmbed = dispatched.finalEmbed;
+    resultThreadId = dispatched.resultThreadId;
   }
   if (guildId && stage !== 'FRIENDLY') {
     await postOfficialResultSummaryFeed({
@@ -2057,6 +2134,7 @@ export async function runScheduledOrFriendlyMatch(opts: {
       guildId,
       seasonId: opts.seasonId,
       stadiumChannelId: targetChannelId,
+      resultThreadId,
       matchNumber: fixture?.matchNumber,
       matchday: fixture?.matchday,
       stage,

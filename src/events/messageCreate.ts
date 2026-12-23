@@ -84,6 +84,7 @@ import {
   cmdPredictPlace,
   cmdPredictWallet,
   cmdRecords,
+  cmdScheduleAutopilot,
   cmdScheduleBracket,
   cmdScheduleCalendar,
   cmdScheduleGenerate,
@@ -623,6 +624,14 @@ export async function onMessageCreate(message: Message): Promise<void> {
           await cmdScheduleBracket(message);
         } else if (sub === 'calendar' || sub === 'cal') {
           await cmdScheduleCalendar(message);
+        } else if (sub === 'autopilot') {
+          const rest = args.slice(1).map((a) => a.toLowerCase());
+          const enabled = rest.includes('on') || rest.includes('true') ? true : rest.includes('off') || rest.includes('false') ? false : undefined;
+          const runNow = rest.includes('now');
+          const mode = rest.includes('fast') ? 'FAST' : rest.includes('live') ? 'LIVE' : undefined;
+          const minsTok = rest.find((a) => /^\d+m?$/.test(a));
+          const intervalMins = minsTok ? Number(minsTok.replace(/m$/, '')) : undefined;
+          await cmdScheduleAutopilot(message, { enabled, intervalMins, mode, runNow });
         } else if (sub === 'playoffs') {
           await cmdSchedulePlayoffs(message);
         } else if (sub === 'results') {
@@ -652,6 +661,17 @@ export async function onMessageCreate(message: Message): Promise<void> {
       case 'calendar':
         await cmdScheduleCalendar(message);
         return;
+
+      case 'autopilot': {
+        const lower = args.map((a) => a.toLowerCase());
+        const enabled = lower.includes('on') || lower.includes('true') ? true : lower.includes('off') || lower.includes('false') ? false : undefined;
+        const runNow = lower.includes('now');
+        const mode = lower.includes('fast') ? 'FAST' : lower.includes('live') ? 'LIVE' : undefined;
+        const minsTok = lower.find((a) => /^\d+m?$/.test(a));
+        const intervalMins = minsTok ? Number(minsTok.replace(/m$/, '')) : undefined;
+        await cmdScheduleAutopilot(message, { enabled, intervalMins, mode, runNow });
+        return;
+      }
 
       case 'fixtures': {
         const arg0 = args[0]?.toLowerCase();

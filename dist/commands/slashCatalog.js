@@ -346,6 +346,20 @@ export function buildSlashCommands() {
             .addIntegerOption((o) => o.setName('matchday').setDescription('Specific matchday number').setRequired(false)))
             .addSubcommand((sc) => sc.setName('calendar').setDescription('[Head Admin/Owner] Refresh official #calendar season & stadium post'))
             .addSubcommand((sc) => sc
+            .setName('autopilot')
+            .setDescription('[Head Admin/Owner] Run whole season hands-free with BTFW slow live time gaps')
+            .addBooleanOption((o) => o.setName('enabled').setDescription('Turn Autopilot ON or OFF').setRequired(false))
+            .addIntegerOption((o) => o.setName('interval_mins').setDescription('Minutes between auto matches (5-1440, default 30)').setRequired(false).setMinValue(5).setMaxValue(1440))
+            .addStringOption((o) => o
+            .setName('mode')
+            .setDescription('Live slow-paced broadcast or Fast instant sim')
+            .setRequired(false)
+            .addChoices({ name: 'Live (BTFW Slow-Paced Time Gaps)', value: 'LIVE' }, { name: 'Fast Sim', value: 'FAST' }))
+            .addIntegerOption((o) => o.setName('over_gap_sec').setDescription('Seconds between live overs (3-60, default 12)').setRequired(false).setMinValue(3).setMaxValue(60))
+            .addIntegerOption((o) => o.setName('ball_gap_sec').setDescription('Seconds between thriller balls (1-30, default 3)').setRequired(false).setMinValue(1).setMaxValue(30))
+            .addIntegerOption((o) => o.setName('innings_break_sec').setDescription('Seconds for innings break tactical pause (5-180, default 30)').setRequired(false).setMinValue(5).setMaxValue(180))
+            .addBooleanOption((o) => o.setName('run_now').setDescription('Start next auto match immediately (within 30s)').setRequired(false)))
+            .addSubcommand((sc) => sc
             .setName('setgroup')
             .setDescription('[Head Admin/Owner] Place a franchise into Group 1 or Group 2')
             .addStringOption((o) => o.setName('team').setDescription('Team code').setRequired(true).addChoices(...TEAM_CHOICES))

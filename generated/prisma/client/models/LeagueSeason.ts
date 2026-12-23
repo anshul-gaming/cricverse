@@ -35,6 +35,10 @@ export type LeagueSeasonAvgAggregateOutputType = {
   maxSquadSize: number | null
   maxOverseasSquad: number | null
   tradeDeadlineMd: number | null
+  autoMatchIntervalMins: number | null
+  liveOverGapMs: number | null
+  liveBallGapMs: number | null
+  inningsBreakMs: number | null
 }
 
 export type LeagueSeasonSumAggregateOutputType = {
@@ -46,6 +50,10 @@ export type LeagueSeasonSumAggregateOutputType = {
   maxSquadSize: number | null
   maxOverseasSquad: number | null
   tradeDeadlineMd: number | null
+  autoMatchIntervalMins: number | null
+  liveOverGapMs: number | null
+  liveBallGapMs: number | null
+  inningsBreakMs: number | null
 }
 
 export type LeagueSeasonMinAggregateOutputType = {
@@ -68,6 +76,14 @@ export type LeagueSeasonMinAggregateOutputType = {
   retentionLocked: boolean | null
   lineupsLocked: boolean | null
   tradeDeadlineMd: number | null
+  autoPilotEnabled: boolean | null
+  autoMatchIntervalMins: number | null
+  autoMatchMode: string | null
+  autoNextMatchAt: Date | null
+  liveOverGapMs: number | null
+  liveBallGapMs: number | null
+  inningsBreakMs: number | null
+  autoPrePingedFixtureId: string | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -92,6 +108,14 @@ export type LeagueSeasonMaxAggregateOutputType = {
   retentionLocked: boolean | null
   lineupsLocked: boolean | null
   tradeDeadlineMd: number | null
+  autoPilotEnabled: boolean | null
+  autoMatchIntervalMins: number | null
+  autoMatchMode: string | null
+  autoNextMatchAt: Date | null
+  liveOverGapMs: number | null
+  liveBallGapMs: number | null
+  inningsBreakMs: number | null
+  autoPrePingedFixtureId: string | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -116,6 +140,14 @@ export type LeagueSeasonCountAggregateOutputType = {
   retentionLocked: number
   lineupsLocked: number
   tradeDeadlineMd: number
+  autoPilotEnabled: number
+  autoMatchIntervalMins: number
+  autoMatchMode: number
+  autoNextMatchAt: number
+  liveOverGapMs: number
+  liveBallGapMs: number
+  inningsBreakMs: number
+  autoPrePingedFixtureId: number
   createdAt: number
   updatedAt: number
   _all: number
@@ -131,6 +163,10 @@ export type LeagueSeasonAvgAggregateInputType = {
   maxSquadSize?: true
   maxOverseasSquad?: true
   tradeDeadlineMd?: true
+  autoMatchIntervalMins?: true
+  liveOverGapMs?: true
+  liveBallGapMs?: true
+  inningsBreakMs?: true
 }
 
 export type LeagueSeasonSumAggregateInputType = {
@@ -142,6 +178,10 @@ export type LeagueSeasonSumAggregateInputType = {
   maxSquadSize?: true
   maxOverseasSquad?: true
   tradeDeadlineMd?: true
+  autoMatchIntervalMins?: true
+  liveOverGapMs?: true
+  liveBallGapMs?: true
+  inningsBreakMs?: true
 }
 
 export type LeagueSeasonMinAggregateInputType = {
@@ -164,6 +204,14 @@ export type LeagueSeasonMinAggregateInputType = {
   retentionLocked?: true
   lineupsLocked?: true
   tradeDeadlineMd?: true
+  autoPilotEnabled?: true
+  autoMatchIntervalMins?: true
+  autoMatchMode?: true
+  autoNextMatchAt?: true
+  liveOverGapMs?: true
+  liveBallGapMs?: true
+  inningsBreakMs?: true
+  autoPrePingedFixtureId?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -188,6 +236,14 @@ export type LeagueSeasonMaxAggregateInputType = {
   retentionLocked?: true
   lineupsLocked?: true
   tradeDeadlineMd?: true
+  autoPilotEnabled?: true
+  autoMatchIntervalMins?: true
+  autoMatchMode?: true
+  autoNextMatchAt?: true
+  liveOverGapMs?: true
+  liveBallGapMs?: true
+  inningsBreakMs?: true
+  autoPrePingedFixtureId?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -212,6 +268,14 @@ export type LeagueSeasonCountAggregateInputType = {
   retentionLocked?: true
   lineupsLocked?: true
   tradeDeadlineMd?: true
+  autoPilotEnabled?: true
+  autoMatchIntervalMins?: true
+  autoMatchMode?: true
+  autoNextMatchAt?: true
+  liveOverGapMs?: true
+  liveBallGapMs?: true
+  inningsBreakMs?: true
+  autoPrePingedFixtureId?: true
   createdAt?: true
   updatedAt?: true
   _all?: true
@@ -323,6 +387,14 @@ export type LeagueSeasonGroupByOutputType = {
   retentionLocked: boolean
   lineupsLocked: boolean
   tradeDeadlineMd: number
+  autoPilotEnabled: boolean
+  autoMatchIntervalMins: number
+  autoMatchMode: string
+  autoNextMatchAt: Date | null
+  liveOverGapMs: number
+  liveBallGapMs: number
+  inningsBreakMs: number
+  autoPrePingedFixtureId: string | null
   createdAt: Date
   updatedAt: Date
   _count: LeagueSeasonCountAggregateOutputType | null
@@ -370,6 +442,14 @@ export type LeagueSeasonWhereInput = {
   retentionLocked?: Prisma.BoolFilter<"LeagueSeason"> | boolean
   lineupsLocked?: Prisma.BoolFilter<"LeagueSeason"> | boolean
   tradeDeadlineMd?: Prisma.IntFilter<"LeagueSeason"> | number
+  autoPilotEnabled?: Prisma.BoolFilter<"LeagueSeason"> | boolean
+  autoMatchIntervalMins?: Prisma.IntFilter<"LeagueSeason"> | number
+  autoMatchMode?: Prisma.StringFilter<"LeagueSeason"> | string
+  autoNextMatchAt?: Prisma.DateTimeNullableFilter<"LeagueSeason"> | Date | string | null
+  liveOverGapMs?: Prisma.IntFilter<"LeagueSeason"> | number
+  liveBallGapMs?: Prisma.IntFilter<"LeagueSeason"> | number
+  inningsBreakMs?: Prisma.IntFilter<"LeagueSeason"> | number
+  autoPrePingedFixtureId?: Prisma.StringNullableFilter<"LeagueSeason"> | string | null
   createdAt?: Prisma.DateTimeFilter<"LeagueSeason"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"LeagueSeason"> | Date | string
   teams?: Prisma.FranchiseTeamListRelationFilter
@@ -405,6 +485,14 @@ export type LeagueSeasonOrderByWithRelationInput = {
   retentionLocked?: Prisma.SortOrder
   lineupsLocked?: Prisma.SortOrder
   tradeDeadlineMd?: Prisma.SortOrder
+  autoPilotEnabled?: Prisma.SortOrder
+  autoMatchIntervalMins?: Prisma.SortOrder
+  autoMatchMode?: Prisma.SortOrder
+  autoNextMatchAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  liveOverGapMs?: Prisma.SortOrder
+  liveBallGapMs?: Prisma.SortOrder
+  inningsBreakMs?: Prisma.SortOrder
+  autoPrePingedFixtureId?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   teams?: Prisma.FranchiseTeamOrderByRelationAggregateInput
@@ -444,6 +532,14 @@ export type LeagueSeasonWhereUniqueInput = Prisma.AtLeast<{
   retentionLocked?: Prisma.BoolFilter<"LeagueSeason"> | boolean
   lineupsLocked?: Prisma.BoolFilter<"LeagueSeason"> | boolean
   tradeDeadlineMd?: Prisma.IntFilter<"LeagueSeason"> | number
+  autoPilotEnabled?: Prisma.BoolFilter<"LeagueSeason"> | boolean
+  autoMatchIntervalMins?: Prisma.IntFilter<"LeagueSeason"> | number
+  autoMatchMode?: Prisma.StringFilter<"LeagueSeason"> | string
+  autoNextMatchAt?: Prisma.DateTimeNullableFilter<"LeagueSeason"> | Date | string | null
+  liveOverGapMs?: Prisma.IntFilter<"LeagueSeason"> | number
+  liveBallGapMs?: Prisma.IntFilter<"LeagueSeason"> | number
+  inningsBreakMs?: Prisma.IntFilter<"LeagueSeason"> | number
+  autoPrePingedFixtureId?: Prisma.StringNullableFilter<"LeagueSeason"> | string | null
   createdAt?: Prisma.DateTimeFilter<"LeagueSeason"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"LeagueSeason"> | Date | string
   teams?: Prisma.FranchiseTeamListRelationFilter
@@ -479,6 +575,14 @@ export type LeagueSeasonOrderByWithAggregationInput = {
   retentionLocked?: Prisma.SortOrder
   lineupsLocked?: Prisma.SortOrder
   tradeDeadlineMd?: Prisma.SortOrder
+  autoPilotEnabled?: Prisma.SortOrder
+  autoMatchIntervalMins?: Prisma.SortOrder
+  autoMatchMode?: Prisma.SortOrder
+  autoNextMatchAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  liveOverGapMs?: Prisma.SortOrder
+  liveBallGapMs?: Prisma.SortOrder
+  inningsBreakMs?: Prisma.SortOrder
+  autoPrePingedFixtureId?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   _count?: Prisma.LeagueSeasonCountOrderByAggregateInput
@@ -511,6 +615,14 @@ export type LeagueSeasonScalarWhereWithAggregatesInput = {
   retentionLocked?: Prisma.BoolWithAggregatesFilter<"LeagueSeason"> | boolean
   lineupsLocked?: Prisma.BoolWithAggregatesFilter<"LeagueSeason"> | boolean
   tradeDeadlineMd?: Prisma.IntWithAggregatesFilter<"LeagueSeason"> | number
+  autoPilotEnabled?: Prisma.BoolWithAggregatesFilter<"LeagueSeason"> | boolean
+  autoMatchIntervalMins?: Prisma.IntWithAggregatesFilter<"LeagueSeason"> | number
+  autoMatchMode?: Prisma.StringWithAggregatesFilter<"LeagueSeason"> | string
+  autoNextMatchAt?: Prisma.DateTimeNullableWithAggregatesFilter<"LeagueSeason"> | Date | string | null
+  liveOverGapMs?: Prisma.IntWithAggregatesFilter<"LeagueSeason"> | number
+  liveBallGapMs?: Prisma.IntWithAggregatesFilter<"LeagueSeason"> | number
+  inningsBreakMs?: Prisma.IntWithAggregatesFilter<"LeagueSeason"> | number
+  autoPrePingedFixtureId?: Prisma.StringNullableWithAggregatesFilter<"LeagueSeason"> | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"LeagueSeason"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"LeagueSeason"> | Date | string
 }
@@ -535,6 +647,14 @@ export type LeagueSeasonCreateInput = {
   retentionLocked?: boolean
   lineupsLocked?: boolean
   tradeDeadlineMd?: number
+  autoPilotEnabled?: boolean
+  autoMatchIntervalMins?: number
+  autoMatchMode?: string
+  autoNextMatchAt?: Date | string | null
+  liveOverGapMs?: number
+  liveBallGapMs?: number
+  inningsBreakMs?: number
+  autoPrePingedFixtureId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamCreateNestedManyWithoutSeasonInput
@@ -570,6 +690,14 @@ export type LeagueSeasonUncheckedCreateInput = {
   retentionLocked?: boolean
   lineupsLocked?: boolean
   tradeDeadlineMd?: number
+  autoPilotEnabled?: boolean
+  autoMatchIntervalMins?: number
+  autoMatchMode?: string
+  autoNextMatchAt?: Date | string | null
+  liveOverGapMs?: number
+  liveBallGapMs?: number
+  inningsBreakMs?: number
+  autoPrePingedFixtureId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamUncheckedCreateNestedManyWithoutSeasonInput
@@ -605,6 +733,14 @@ export type LeagueSeasonUpdateInput = {
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
+  autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  inningsBreakMs?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPrePingedFixtureId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUpdateManyWithoutSeasonNestedInput
@@ -640,6 +776,14 @@ export type LeagueSeasonUncheckedUpdateInput = {
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
+  autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  inningsBreakMs?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPrePingedFixtureId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUncheckedUpdateManyWithoutSeasonNestedInput
@@ -675,6 +819,14 @@ export type LeagueSeasonCreateManyInput = {
   retentionLocked?: boolean
   lineupsLocked?: boolean
   tradeDeadlineMd?: number
+  autoPilotEnabled?: boolean
+  autoMatchIntervalMins?: number
+  autoMatchMode?: string
+  autoNextMatchAt?: Date | string | null
+  liveOverGapMs?: number
+  liveBallGapMs?: number
+  inningsBreakMs?: number
+  autoPrePingedFixtureId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -699,6 +851,14 @@ export type LeagueSeasonUpdateManyMutationInput = {
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
+  autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  inningsBreakMs?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPrePingedFixtureId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -723,6 +883,14 @@ export type LeagueSeasonUncheckedUpdateManyInput = {
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
+  autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  inningsBreakMs?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPrePingedFixtureId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -752,6 +920,14 @@ export type LeagueSeasonCountOrderByAggregateInput = {
   retentionLocked?: Prisma.SortOrder
   lineupsLocked?: Prisma.SortOrder
   tradeDeadlineMd?: Prisma.SortOrder
+  autoPilotEnabled?: Prisma.SortOrder
+  autoMatchIntervalMins?: Prisma.SortOrder
+  autoMatchMode?: Prisma.SortOrder
+  autoNextMatchAt?: Prisma.SortOrder
+  liveOverGapMs?: Prisma.SortOrder
+  liveBallGapMs?: Prisma.SortOrder
+  inningsBreakMs?: Prisma.SortOrder
+  autoPrePingedFixtureId?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -765,6 +941,10 @@ export type LeagueSeasonAvgOrderByAggregateInput = {
   maxSquadSize?: Prisma.SortOrder
   maxOverseasSquad?: Prisma.SortOrder
   tradeDeadlineMd?: Prisma.SortOrder
+  autoMatchIntervalMins?: Prisma.SortOrder
+  liveOverGapMs?: Prisma.SortOrder
+  liveBallGapMs?: Prisma.SortOrder
+  inningsBreakMs?: Prisma.SortOrder
 }
 
 export type LeagueSeasonMaxOrderByAggregateInput = {
@@ -787,6 +967,14 @@ export type LeagueSeasonMaxOrderByAggregateInput = {
   retentionLocked?: Prisma.SortOrder
   lineupsLocked?: Prisma.SortOrder
   tradeDeadlineMd?: Prisma.SortOrder
+  autoPilotEnabled?: Prisma.SortOrder
+  autoMatchIntervalMins?: Prisma.SortOrder
+  autoMatchMode?: Prisma.SortOrder
+  autoNextMatchAt?: Prisma.SortOrder
+  liveOverGapMs?: Prisma.SortOrder
+  liveBallGapMs?: Prisma.SortOrder
+  inningsBreakMs?: Prisma.SortOrder
+  autoPrePingedFixtureId?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -811,6 +999,14 @@ export type LeagueSeasonMinOrderByAggregateInput = {
   retentionLocked?: Prisma.SortOrder
   lineupsLocked?: Prisma.SortOrder
   tradeDeadlineMd?: Prisma.SortOrder
+  autoPilotEnabled?: Prisma.SortOrder
+  autoMatchIntervalMins?: Prisma.SortOrder
+  autoMatchMode?: Prisma.SortOrder
+  autoNextMatchAt?: Prisma.SortOrder
+  liveOverGapMs?: Prisma.SortOrder
+  liveBallGapMs?: Prisma.SortOrder
+  inningsBreakMs?: Prisma.SortOrder
+  autoPrePingedFixtureId?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -824,6 +1020,10 @@ export type LeagueSeasonSumOrderByAggregateInput = {
   maxSquadSize?: Prisma.SortOrder
   maxOverseasSquad?: Prisma.SortOrder
   tradeDeadlineMd?: Prisma.SortOrder
+  autoMatchIntervalMins?: Prisma.SortOrder
+  liveOverGapMs?: Prisma.SortOrder
+  liveBallGapMs?: Prisma.SortOrder
+  inningsBreakMs?: Prisma.SortOrder
 }
 
 export type LeagueSeasonScalarRelationFilter = {
@@ -837,6 +1037,10 @@ export type IntFieldUpdateOperationsInput = {
   decrement?: number
   multiply?: number
   divide?: number
+}
+
+export type NullableDateTimeFieldUpdateOperationsInput = {
+  set?: Date | string | null
 }
 
 export type LeagueSeasonCreateNestedOneWithoutTeamsInput = {
@@ -1013,6 +1217,14 @@ export type LeagueSeasonCreateWithoutTeamsInput = {
   retentionLocked?: boolean
   lineupsLocked?: boolean
   tradeDeadlineMd?: number
+  autoPilotEnabled?: boolean
+  autoMatchIntervalMins?: number
+  autoMatchMode?: string
+  autoNextMatchAt?: Date | string | null
+  liveOverGapMs?: number
+  liveBallGapMs?: number
+  inningsBreakMs?: number
+  autoPrePingedFixtureId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   applications?: Prisma.ManagerApplicationCreateNestedManyWithoutSeasonInput
@@ -1047,6 +1259,14 @@ export type LeagueSeasonUncheckedCreateWithoutTeamsInput = {
   retentionLocked?: boolean
   lineupsLocked?: boolean
   tradeDeadlineMd?: number
+  autoPilotEnabled?: boolean
+  autoMatchIntervalMins?: number
+  autoMatchMode?: string
+  autoNextMatchAt?: Date | string | null
+  liveOverGapMs?: number
+  liveBallGapMs?: number
+  inningsBreakMs?: number
+  autoPrePingedFixtureId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   applications?: Prisma.ManagerApplicationUncheckedCreateNestedManyWithoutSeasonInput
@@ -1097,6 +1317,14 @@ export type LeagueSeasonUpdateWithoutTeamsInput = {
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
+  autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  inningsBreakMs?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPrePingedFixtureId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   applications?: Prisma.ManagerApplicationUpdateManyWithoutSeasonNestedInput
@@ -1131,6 +1359,14 @@ export type LeagueSeasonUncheckedUpdateWithoutTeamsInput = {
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
+  autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  inningsBreakMs?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPrePingedFixtureId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   applications?: Prisma.ManagerApplicationUncheckedUpdateManyWithoutSeasonNestedInput
@@ -1165,6 +1401,14 @@ export type LeagueSeasonCreateWithoutApplicationsInput = {
   retentionLocked?: boolean
   lineupsLocked?: boolean
   tradeDeadlineMd?: number
+  autoPilotEnabled?: boolean
+  autoMatchIntervalMins?: number
+  autoMatchMode?: string
+  autoNextMatchAt?: Date | string | null
+  liveOverGapMs?: number
+  liveBallGapMs?: number
+  inningsBreakMs?: number
+  autoPrePingedFixtureId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamCreateNestedManyWithoutSeasonInput
@@ -1199,6 +1443,14 @@ export type LeagueSeasonUncheckedCreateWithoutApplicationsInput = {
   retentionLocked?: boolean
   lineupsLocked?: boolean
   tradeDeadlineMd?: number
+  autoPilotEnabled?: boolean
+  autoMatchIntervalMins?: number
+  autoMatchMode?: string
+  autoNextMatchAt?: Date | string | null
+  liveOverGapMs?: number
+  liveBallGapMs?: number
+  inningsBreakMs?: number
+  autoPrePingedFixtureId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamUncheckedCreateNestedManyWithoutSeasonInput
@@ -1249,6 +1501,14 @@ export type LeagueSeasonUpdateWithoutApplicationsInput = {
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
+  autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  inningsBreakMs?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPrePingedFixtureId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUpdateManyWithoutSeasonNestedInput
@@ -1283,6 +1543,14 @@ export type LeagueSeasonUncheckedUpdateWithoutApplicationsInput = {
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
+  autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  inningsBreakMs?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPrePingedFixtureId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUncheckedUpdateManyWithoutSeasonNestedInput
@@ -1317,6 +1585,14 @@ export type LeagueSeasonCreateWithoutRosterEntriesInput = {
   retentionLocked?: boolean
   lineupsLocked?: boolean
   tradeDeadlineMd?: number
+  autoPilotEnabled?: boolean
+  autoMatchIntervalMins?: number
+  autoMatchMode?: string
+  autoNextMatchAt?: Date | string | null
+  liveOverGapMs?: number
+  liveBallGapMs?: number
+  inningsBreakMs?: number
+  autoPrePingedFixtureId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamCreateNestedManyWithoutSeasonInput
@@ -1351,6 +1627,14 @@ export type LeagueSeasonUncheckedCreateWithoutRosterEntriesInput = {
   retentionLocked?: boolean
   lineupsLocked?: boolean
   tradeDeadlineMd?: number
+  autoPilotEnabled?: boolean
+  autoMatchIntervalMins?: number
+  autoMatchMode?: string
+  autoNextMatchAt?: Date | string | null
+  liveOverGapMs?: number
+  liveBallGapMs?: number
+  inningsBreakMs?: number
+  autoPrePingedFixtureId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamUncheckedCreateNestedManyWithoutSeasonInput
@@ -1401,6 +1685,14 @@ export type LeagueSeasonUpdateWithoutRosterEntriesInput = {
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
+  autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  inningsBreakMs?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPrePingedFixtureId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUpdateManyWithoutSeasonNestedInput
@@ -1435,6 +1727,14 @@ export type LeagueSeasonUncheckedUpdateWithoutRosterEntriesInput = {
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
+  autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  inningsBreakMs?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPrePingedFixtureId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUncheckedUpdateManyWithoutSeasonNestedInput
@@ -1469,6 +1769,14 @@ export type LeagueSeasonCreateWithoutAuctionStateInput = {
   retentionLocked?: boolean
   lineupsLocked?: boolean
   tradeDeadlineMd?: number
+  autoPilotEnabled?: boolean
+  autoMatchIntervalMins?: number
+  autoMatchMode?: string
+  autoNextMatchAt?: Date | string | null
+  liveOverGapMs?: number
+  liveBallGapMs?: number
+  inningsBreakMs?: number
+  autoPrePingedFixtureId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamCreateNestedManyWithoutSeasonInput
@@ -1503,6 +1811,14 @@ export type LeagueSeasonUncheckedCreateWithoutAuctionStateInput = {
   retentionLocked?: boolean
   lineupsLocked?: boolean
   tradeDeadlineMd?: number
+  autoPilotEnabled?: boolean
+  autoMatchIntervalMins?: number
+  autoMatchMode?: string
+  autoNextMatchAt?: Date | string | null
+  liveOverGapMs?: number
+  liveBallGapMs?: number
+  inningsBreakMs?: number
+  autoPrePingedFixtureId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamUncheckedCreateNestedManyWithoutSeasonInput
@@ -1553,6 +1869,14 @@ export type LeagueSeasonUpdateWithoutAuctionStateInput = {
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
+  autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  inningsBreakMs?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPrePingedFixtureId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUpdateManyWithoutSeasonNestedInput
@@ -1587,6 +1911,14 @@ export type LeagueSeasonUncheckedUpdateWithoutAuctionStateInput = {
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
+  autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  inningsBreakMs?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPrePingedFixtureId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUncheckedUpdateManyWithoutSeasonNestedInput
@@ -1621,6 +1953,14 @@ export type LeagueSeasonCreateWithoutAuctionLotsInput = {
   retentionLocked?: boolean
   lineupsLocked?: boolean
   tradeDeadlineMd?: number
+  autoPilotEnabled?: boolean
+  autoMatchIntervalMins?: number
+  autoMatchMode?: string
+  autoNextMatchAt?: Date | string | null
+  liveOverGapMs?: number
+  liveBallGapMs?: number
+  inningsBreakMs?: number
+  autoPrePingedFixtureId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamCreateNestedManyWithoutSeasonInput
@@ -1655,6 +1995,14 @@ export type LeagueSeasonUncheckedCreateWithoutAuctionLotsInput = {
   retentionLocked?: boolean
   lineupsLocked?: boolean
   tradeDeadlineMd?: number
+  autoPilotEnabled?: boolean
+  autoMatchIntervalMins?: number
+  autoMatchMode?: string
+  autoNextMatchAt?: Date | string | null
+  liveOverGapMs?: number
+  liveBallGapMs?: number
+  inningsBreakMs?: number
+  autoPrePingedFixtureId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamUncheckedCreateNestedManyWithoutSeasonInput
@@ -1705,6 +2053,14 @@ export type LeagueSeasonUpdateWithoutAuctionLotsInput = {
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
+  autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  inningsBreakMs?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPrePingedFixtureId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUpdateManyWithoutSeasonNestedInput
@@ -1739,6 +2095,14 @@ export type LeagueSeasonUncheckedUpdateWithoutAuctionLotsInput = {
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
+  autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  inningsBreakMs?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPrePingedFixtureId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUncheckedUpdateManyWithoutSeasonNestedInput
@@ -1773,6 +2137,14 @@ export type LeagueSeasonCreateWithoutFixturesInput = {
   retentionLocked?: boolean
   lineupsLocked?: boolean
   tradeDeadlineMd?: number
+  autoPilotEnabled?: boolean
+  autoMatchIntervalMins?: number
+  autoMatchMode?: string
+  autoNextMatchAt?: Date | string | null
+  liveOverGapMs?: number
+  liveBallGapMs?: number
+  inningsBreakMs?: number
+  autoPrePingedFixtureId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamCreateNestedManyWithoutSeasonInput
@@ -1807,6 +2179,14 @@ export type LeagueSeasonUncheckedCreateWithoutFixturesInput = {
   retentionLocked?: boolean
   lineupsLocked?: boolean
   tradeDeadlineMd?: number
+  autoPilotEnabled?: boolean
+  autoMatchIntervalMins?: number
+  autoMatchMode?: string
+  autoNextMatchAt?: Date | string | null
+  liveOverGapMs?: number
+  liveBallGapMs?: number
+  inningsBreakMs?: number
+  autoPrePingedFixtureId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamUncheckedCreateNestedManyWithoutSeasonInput
@@ -1857,6 +2237,14 @@ export type LeagueSeasonUpdateWithoutFixturesInput = {
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
+  autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  inningsBreakMs?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPrePingedFixtureId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUpdateManyWithoutSeasonNestedInput
@@ -1891,6 +2279,14 @@ export type LeagueSeasonUncheckedUpdateWithoutFixturesInput = {
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
+  autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  inningsBreakMs?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPrePingedFixtureId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUncheckedUpdateManyWithoutSeasonNestedInput
@@ -1925,6 +2321,14 @@ export type LeagueSeasonCreateWithoutPlayerStatsInput = {
   retentionLocked?: boolean
   lineupsLocked?: boolean
   tradeDeadlineMd?: number
+  autoPilotEnabled?: boolean
+  autoMatchIntervalMins?: number
+  autoMatchMode?: string
+  autoNextMatchAt?: Date | string | null
+  liveOverGapMs?: number
+  liveBallGapMs?: number
+  inningsBreakMs?: number
+  autoPrePingedFixtureId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamCreateNestedManyWithoutSeasonInput
@@ -1959,6 +2363,14 @@ export type LeagueSeasonUncheckedCreateWithoutPlayerStatsInput = {
   retentionLocked?: boolean
   lineupsLocked?: boolean
   tradeDeadlineMd?: number
+  autoPilotEnabled?: boolean
+  autoMatchIntervalMins?: number
+  autoMatchMode?: string
+  autoNextMatchAt?: Date | string | null
+  liveOverGapMs?: number
+  liveBallGapMs?: number
+  inningsBreakMs?: number
+  autoPrePingedFixtureId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamUncheckedCreateNestedManyWithoutSeasonInput
@@ -2009,6 +2421,14 @@ export type LeagueSeasonUpdateWithoutPlayerStatsInput = {
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
+  autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  inningsBreakMs?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPrePingedFixtureId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUpdateManyWithoutSeasonNestedInput
@@ -2043,6 +2463,14 @@ export type LeagueSeasonUncheckedUpdateWithoutPlayerStatsInput = {
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
+  autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  inningsBreakMs?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPrePingedFixtureId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUncheckedUpdateManyWithoutSeasonNestedInput
@@ -2077,6 +2505,14 @@ export type LeagueSeasonCreateWithoutFantasyEntriesInput = {
   retentionLocked?: boolean
   lineupsLocked?: boolean
   tradeDeadlineMd?: number
+  autoPilotEnabled?: boolean
+  autoMatchIntervalMins?: number
+  autoMatchMode?: string
+  autoNextMatchAt?: Date | string | null
+  liveOverGapMs?: number
+  liveBallGapMs?: number
+  inningsBreakMs?: number
+  autoPrePingedFixtureId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamCreateNestedManyWithoutSeasonInput
@@ -2111,6 +2547,14 @@ export type LeagueSeasonUncheckedCreateWithoutFantasyEntriesInput = {
   retentionLocked?: boolean
   lineupsLocked?: boolean
   tradeDeadlineMd?: number
+  autoPilotEnabled?: boolean
+  autoMatchIntervalMins?: number
+  autoMatchMode?: string
+  autoNextMatchAt?: Date | string | null
+  liveOverGapMs?: number
+  liveBallGapMs?: number
+  inningsBreakMs?: number
+  autoPrePingedFixtureId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamUncheckedCreateNestedManyWithoutSeasonInput
@@ -2161,6 +2605,14 @@ export type LeagueSeasonUpdateWithoutFantasyEntriesInput = {
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
+  autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  inningsBreakMs?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPrePingedFixtureId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUpdateManyWithoutSeasonNestedInput
@@ -2195,6 +2647,14 @@ export type LeagueSeasonUncheckedUpdateWithoutFantasyEntriesInput = {
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
+  autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  inningsBreakMs?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPrePingedFixtureId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUncheckedUpdateManyWithoutSeasonNestedInput
@@ -2229,6 +2689,14 @@ export type LeagueSeasonCreateWithoutPredictionsInput = {
   retentionLocked?: boolean
   lineupsLocked?: boolean
   tradeDeadlineMd?: number
+  autoPilotEnabled?: boolean
+  autoMatchIntervalMins?: number
+  autoMatchMode?: string
+  autoNextMatchAt?: Date | string | null
+  liveOverGapMs?: number
+  liveBallGapMs?: number
+  inningsBreakMs?: number
+  autoPrePingedFixtureId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamCreateNestedManyWithoutSeasonInput
@@ -2263,6 +2731,14 @@ export type LeagueSeasonUncheckedCreateWithoutPredictionsInput = {
   retentionLocked?: boolean
   lineupsLocked?: boolean
   tradeDeadlineMd?: number
+  autoPilotEnabled?: boolean
+  autoMatchIntervalMins?: number
+  autoMatchMode?: string
+  autoNextMatchAt?: Date | string | null
+  liveOverGapMs?: number
+  liveBallGapMs?: number
+  inningsBreakMs?: number
+  autoPrePingedFixtureId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamUncheckedCreateNestedManyWithoutSeasonInput
@@ -2313,6 +2789,14 @@ export type LeagueSeasonUpdateWithoutPredictionsInput = {
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
+  autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  inningsBreakMs?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPrePingedFixtureId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUpdateManyWithoutSeasonNestedInput
@@ -2347,6 +2831,14 @@ export type LeagueSeasonUncheckedUpdateWithoutPredictionsInput = {
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
+  autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  inningsBreakMs?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPrePingedFixtureId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUncheckedUpdateManyWithoutSeasonNestedInput
@@ -2381,6 +2873,14 @@ export type LeagueSeasonCreateWithoutUnsoldNominationsInput = {
   retentionLocked?: boolean
   lineupsLocked?: boolean
   tradeDeadlineMd?: number
+  autoPilotEnabled?: boolean
+  autoMatchIntervalMins?: number
+  autoMatchMode?: string
+  autoNextMatchAt?: Date | string | null
+  liveOverGapMs?: number
+  liveBallGapMs?: number
+  inningsBreakMs?: number
+  autoPrePingedFixtureId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamCreateNestedManyWithoutSeasonInput
@@ -2415,6 +2915,14 @@ export type LeagueSeasonUncheckedCreateWithoutUnsoldNominationsInput = {
   retentionLocked?: boolean
   lineupsLocked?: boolean
   tradeDeadlineMd?: number
+  autoPilotEnabled?: boolean
+  autoMatchIntervalMins?: number
+  autoMatchMode?: string
+  autoNextMatchAt?: Date | string | null
+  liveOverGapMs?: number
+  liveBallGapMs?: number
+  inningsBreakMs?: number
+  autoPrePingedFixtureId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamUncheckedCreateNestedManyWithoutSeasonInput
@@ -2465,6 +2973,14 @@ export type LeagueSeasonUpdateWithoutUnsoldNominationsInput = {
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
+  autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  inningsBreakMs?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPrePingedFixtureId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUpdateManyWithoutSeasonNestedInput
@@ -2499,6 +3015,14 @@ export type LeagueSeasonUncheckedUpdateWithoutUnsoldNominationsInput = {
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
+  autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  inningsBreakMs?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPrePingedFixtureId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUncheckedUpdateManyWithoutSeasonNestedInput
@@ -2533,6 +3057,14 @@ export type LeagueSeasonCreateWithoutTradesInput = {
   retentionLocked?: boolean
   lineupsLocked?: boolean
   tradeDeadlineMd?: number
+  autoPilotEnabled?: boolean
+  autoMatchIntervalMins?: number
+  autoMatchMode?: string
+  autoNextMatchAt?: Date | string | null
+  liveOverGapMs?: number
+  liveBallGapMs?: number
+  inningsBreakMs?: number
+  autoPrePingedFixtureId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamCreateNestedManyWithoutSeasonInput
@@ -2567,6 +3099,14 @@ export type LeagueSeasonUncheckedCreateWithoutTradesInput = {
   retentionLocked?: boolean
   lineupsLocked?: boolean
   tradeDeadlineMd?: number
+  autoPilotEnabled?: boolean
+  autoMatchIntervalMins?: number
+  autoMatchMode?: string
+  autoNextMatchAt?: Date | string | null
+  liveOverGapMs?: number
+  liveBallGapMs?: number
+  inningsBreakMs?: number
+  autoPrePingedFixtureId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamUncheckedCreateNestedManyWithoutSeasonInput
@@ -2617,6 +3157,14 @@ export type LeagueSeasonUpdateWithoutTradesInput = {
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
+  autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  inningsBreakMs?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPrePingedFixtureId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUpdateManyWithoutSeasonNestedInput
@@ -2651,6 +3199,14 @@ export type LeagueSeasonUncheckedUpdateWithoutTradesInput = {
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
+  autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
+  inningsBreakMs?: Prisma.IntFieldUpdateOperationsInput | number
+  autoPrePingedFixtureId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUncheckedUpdateManyWithoutSeasonNestedInput
@@ -2797,6 +3353,14 @@ export type LeagueSeasonSelect<ExtArgs extends runtime.Types.Extensions.Internal
   retentionLocked?: boolean
   lineupsLocked?: boolean
   tradeDeadlineMd?: boolean
+  autoPilotEnabled?: boolean
+  autoMatchIntervalMins?: boolean
+  autoMatchMode?: boolean
+  autoNextMatchAt?: boolean
+  liveOverGapMs?: boolean
+  liveBallGapMs?: boolean
+  inningsBreakMs?: boolean
+  autoPrePingedFixtureId?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   teams?: boolean | Prisma.LeagueSeason$teamsArgs<ExtArgs>
@@ -2833,6 +3397,14 @@ export type LeagueSeasonSelectCreateManyAndReturn<ExtArgs extends runtime.Types.
   retentionLocked?: boolean
   lineupsLocked?: boolean
   tradeDeadlineMd?: boolean
+  autoPilotEnabled?: boolean
+  autoMatchIntervalMins?: boolean
+  autoMatchMode?: boolean
+  autoNextMatchAt?: boolean
+  liveOverGapMs?: boolean
+  liveBallGapMs?: boolean
+  inningsBreakMs?: boolean
+  autoPrePingedFixtureId?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }, ExtArgs["result"]["leagueSeason"]>
@@ -2857,6 +3429,14 @@ export type LeagueSeasonSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.
   retentionLocked?: boolean
   lineupsLocked?: boolean
   tradeDeadlineMd?: boolean
+  autoPilotEnabled?: boolean
+  autoMatchIntervalMins?: boolean
+  autoMatchMode?: boolean
+  autoNextMatchAt?: boolean
+  liveOverGapMs?: boolean
+  liveBallGapMs?: boolean
+  inningsBreakMs?: boolean
+  autoPrePingedFixtureId?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }, ExtArgs["result"]["leagueSeason"]>
@@ -2881,11 +3461,19 @@ export type LeagueSeasonSelectScalar = {
   retentionLocked?: boolean
   lineupsLocked?: boolean
   tradeDeadlineMd?: boolean
+  autoPilotEnabled?: boolean
+  autoMatchIntervalMins?: boolean
+  autoMatchMode?: boolean
+  autoNextMatchAt?: boolean
+  liveOverGapMs?: boolean
+  liveBallGapMs?: boolean
+  inningsBreakMs?: boolean
+  autoPrePingedFixtureId?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }
 
-export type LeagueSeasonOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "guildId" | "seasonNumber" | "name" | "auctionType" | "megaAuctionEnabled" | "iconPicksEnabled" | "rtmEnabled" | "tradesEnabled" | "status" | "totalPurseLakhs" | "maxRetentions" | "maxOverseasRetentions" | "minSquadSize" | "maxSquadSize" | "maxOverseasSquad" | "retentionLocked" | "lineupsLocked" | "tradeDeadlineMd" | "createdAt" | "updatedAt", ExtArgs["result"]["leagueSeason"]>
+export type LeagueSeasonOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "guildId" | "seasonNumber" | "name" | "auctionType" | "megaAuctionEnabled" | "iconPicksEnabled" | "rtmEnabled" | "tradesEnabled" | "status" | "totalPurseLakhs" | "maxRetentions" | "maxOverseasRetentions" | "minSquadSize" | "maxSquadSize" | "maxOverseasSquad" | "retentionLocked" | "lineupsLocked" | "tradeDeadlineMd" | "autoPilotEnabled" | "autoMatchIntervalMins" | "autoMatchMode" | "autoNextMatchAt" | "liveOverGapMs" | "liveBallGapMs" | "inningsBreakMs" | "autoPrePingedFixtureId" | "createdAt" | "updatedAt", ExtArgs["result"]["leagueSeason"]>
 export type LeagueSeasonInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   teams?: boolean | Prisma.LeagueSeason$teamsArgs<ExtArgs>
   applications?: boolean | Prisma.LeagueSeason$applicationsArgs<ExtArgs>
@@ -2938,6 +3526,14 @@ export type $LeagueSeasonPayload<ExtArgs extends runtime.Types.Extensions.Intern
     retentionLocked: boolean
     lineupsLocked: boolean
     tradeDeadlineMd: number
+    autoPilotEnabled: boolean
+    autoMatchIntervalMins: number
+    autoMatchMode: string
+    autoNextMatchAt: Date | null
+    liveOverGapMs: number
+    liveBallGapMs: number
+    inningsBreakMs: number
+    autoPrePingedFixtureId: string | null
     createdAt: Date
     updatedAt: Date
   }, ExtArgs["result"]["leagueSeason"]>
@@ -3393,6 +3989,14 @@ export interface LeagueSeasonFieldRefs {
   readonly retentionLocked: Prisma.FieldRef<"LeagueSeason", 'Boolean'>
   readonly lineupsLocked: Prisma.FieldRef<"LeagueSeason", 'Boolean'>
   readonly tradeDeadlineMd: Prisma.FieldRef<"LeagueSeason", 'Int'>
+  readonly autoPilotEnabled: Prisma.FieldRef<"LeagueSeason", 'Boolean'>
+  readonly autoMatchIntervalMins: Prisma.FieldRef<"LeagueSeason", 'Int'>
+  readonly autoMatchMode: Prisma.FieldRef<"LeagueSeason", 'String'>
+  readonly autoNextMatchAt: Prisma.FieldRef<"LeagueSeason", 'DateTime'>
+  readonly liveOverGapMs: Prisma.FieldRef<"LeagueSeason", 'Int'>
+  readonly liveBallGapMs: Prisma.FieldRef<"LeagueSeason", 'Int'>
+  readonly inningsBreakMs: Prisma.FieldRef<"LeagueSeason", 'Int'>
+  readonly autoPrePingedFixtureId: Prisma.FieldRef<"LeagueSeason", 'String'>
   readonly createdAt: Prisma.FieldRef<"LeagueSeason", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"LeagueSeason", 'DateTime'>
 }

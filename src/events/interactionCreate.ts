@@ -164,6 +164,7 @@ import {
   cmdPredictPlace,
   cmdPredictWallet,
   cmdRecords,
+  cmdScheduleAutopilot,
   cmdScheduleBracket,
   cmdScheduleCalendar,
   cmdScheduleGenerate,
@@ -539,6 +540,16 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
             await cmdScheduleList(interaction, 'FIXTURES', { filter: 'MINE' });
           } else if (sub === 'calendar') {
             await cmdScheduleCalendar(interaction);
+          } else if (sub === 'autopilot') {
+            await cmdScheduleAutopilot(interaction, {
+              enabled: interaction.options.getBoolean('enabled') ?? undefined,
+              intervalMins: interaction.options.getInteger('interval_mins') ?? undefined,
+              mode: (interaction.options.getString('mode') as 'LIVE' | 'FAST' | null) ?? undefined,
+              overGapSec: interaction.options.getInteger('over_gap_sec') ?? undefined,
+              ballGapSec: interaction.options.getInteger('ball_gap_sec') ?? undefined,
+              breakSec: interaction.options.getInteger('innings_break_sec') ?? undefined,
+              runNow: interaction.options.getBoolean('run_now') ?? undefined,
+            });
           } else if (sub === 'setgroup') {
             await cmdScheduleSetGroup(
               interaction,
