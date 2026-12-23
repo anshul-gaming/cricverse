@@ -225,11 +225,28 @@ export async function onMessageCreate(message) {
                 else if (sub === 'release' || sub === 'remove' || sub === 'drop') {
                     await cmdIconRelease(message, args[1] || undefined);
                 }
-                else if (sub === 'toggle' || sub === 'enable' || sub === 'disable') {
-                    const val = sub === 'enable' ? true : sub === 'disable' ? false : args[1] ? args[1].toLowerCase() === 'on' || args[1].toLowerCase() === 'true' : undefined;
+                else if (sub === 'toggle' ||
+                    sub === 'enable' ||
+                    sub === 'disable' ||
+                    sub === 'unlock' ||
+                    sub === 'lock' ||
+                    sub === 'on' ||
+                    sub === 'off') {
+                    const arg1 = args[1]?.toLowerCase();
+                    const val = sub === 'enable' || sub === 'unlock' || sub === 'on'
+                        ? true
+                        : sub === 'disable' || sub === 'lock' || sub === 'off'
+                            ? false
+                            : arg1
+                                ? ['on', 'true', 'open', 'enable', 'unlock', '1', 'yes'].includes(arg1)
+                                    ? true
+                                    : ['off', 'false', 'close', 'disable', 'lock', '0', 'no'].includes(arg1)
+                                        ? false
+                                        : undefined
+                                : undefined;
                     await cmdIconToggle(message, val);
                 }
-                else if (sub === 'pick' || sub === 'claim' || sub === 'draft') {
+                else if (sub === 'pick' || sub === 'claim' || sub === 'draft' || sub === 'change' || sub === 'swap') {
                     await cmdIconPick(message, args.slice(1).join(' ') || undefined);
                 }
                 else if (FRANCHISE_MAP.has(sub.toUpperCase())) {

@@ -29,7 +29,7 @@ export async function cmdHelp(src) {
         name: '📝 Registration, Retentions & Icon Legends',
         value: '• `/register <team> [note]` (`-register mi`)\n' +
             '• `/teams` (`-teams`) — View all IPL franchises, managers & purses\n' +
-            '• `/icon list [team]` / `/icon pick <player>` / `/icon release` / `/icon board` (`-icon ...`) — Draft **1 calibrated 91–92 OVR Legend** from your team career history!\n' +
+            '• `/icon list [team]` / `/icon change <player>` / `/icon pick <player>` / `/icon release` / `/icon board` (`-icon ...`) — Draft or swap **1 calibrated 91–92 OVR Legend**! (Admins: `/icon toggle`)\n' +
             '• `/retainables [team]` (`-retainables mi`, `-eligible`) — See players you can retain & ₹ prices *(KTK & RPS pick from Unassigned Pools, 0 RTMs)*\n' +
             '• `/retain <player> [price]` (`-retain Rohit Sharma`) — Retain an eligible player\n' +
             '• `/release <player>` (`-release ...`) — Undo retention before lock\n' +
@@ -1852,6 +1852,7 @@ export async function cmdIconPick(src, playerQuery, teamOverride) {
         memberRoleIds: getSourceRoleIds(src),
         playerQuery: playerQuery.trim(),
         teamOverride,
+        channelId: src.channelId,
     });
     await replySource(src, { content: res.message, ephemeral: !res.success });
     if (res.success && res.trackerPayload) {
@@ -1874,6 +1875,7 @@ export async function cmdIconRelease(src, teamOverride) {
         isAdmin: isStaffOrAdmin(src, config.staffRoleId),
         memberRoleIds: getSourceRoleIds(src),
         teamOverride,
+        channelId: src.channelId,
     });
     await replySource(src, { content: res.message, ephemeral: !res.success });
     if (res.success && res.teamCode && res.playerName) {
@@ -1908,8 +1910,8 @@ export async function cmdIconToggle(src, enabled) {
         data: { iconPicksEnabled: nextVal },
     });
     await replySource(src, nextVal
-        ? '👑 **Franchise Icon Picks Enabled!** Every team can now draft 1 Icon Legend (91–92 OVR) using `/icon pick`.'
-        : '🔒 **Franchise Icon Picks Paused!** Existing Icon picks are preserved.');
+        ? '👑🔓 **Franchise Icon Picks & Changes UNLOCKED (ON)!**\nEvery franchise can now pick, release, or swap their 1 Icon Legend (`91–92 OVR`) via `/icon change <player>` / `-icon change <player>` (or `/icon pick`).\nRun `/icon toggle enabled:False` (`-icon toggle off`) when ready to lock!'
+        : '🔒 **Franchise Icon Picks & Changes LOCKED (OFF)!**\nAll existing Icon picks are preserved and managers can no longer pick, swap, or release Icons until toggled ON again.');
 }
 export async function cmdTradePropose(src, opts) {
     const guildId = getSourceGuildId(src);

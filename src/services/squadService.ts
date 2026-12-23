@@ -769,3 +769,40 @@ export async function resetTeamTacticsToDefault(teamId: string): Promise<TeamTac
   });
   return fresh;
 }
+
+/**
+ * Strips removed player IDs from a franchise's Playing XI, Impact Subs, leadership slots,
+ * and per-player/per-over/matchup tactical plans so roster releases, swaps, and trades never
+ * leave stale references behind.
+ */
+export function stripPlayersFromTeamPlanning(team: FranchiseTeam, leavingIds: Set<string>) {
+  const xi = parseJsonIdList(team.playingXiJson).filter((id) => !leavingIds.has(id));
+  const subs = parseJsonIdList(team.impactSubsJson).filter((id) => !leavingIds.has(id));
+  const tactics = parseTeamTactics(team.tacticsJson);
+
+  for (const pid of leavingIds) {
+    delete tactics.bowlerPlans[pid];
+    delete tactics.batterPlans[pid];
+  }
+  for (const [overKey, bowlerId] of Object.entries(tactics.overBowlerPlan)) {
+    if (leavingIds.has(bowlerId)) {
+      delete tactics.overBowlerPlan[overKey];
+    }
+  }
+  for (const mPlan of Object.values(tactics.matchupPlans)) {
+    if (mPlan.preferredBowlerId && leavingIds.has(mPlan.preferredBowlerId)) {
+      delete mPlan.preferredBowlerId;
+    }
+  }
+
+  return {
+    captainPlayerId: team.captainPlayerId && leavingIds.has(team.captainPlayerId) ? null : team.captainPlayerId,
+    viceCaptainPlayerId:
+      team.viceCaptainPlayerId && leavingIds.has(team.viceCaptainPlayerId) ? null : team.viceCaptainPlayerId,
+    wicketkeeperPlayerId:
+      team.wicketkeeperPlayerId && leavingIds.has(team.wicketkeeperPlayerId) ? null : team.wicketkeeperPlayerId,
+    playingXiJson: JSON.stringify(xi),
+    impactSubsJson: JSON.stringify(subs),
+    tacticsJson: JSON.stringify(tactics),
+  };
+}

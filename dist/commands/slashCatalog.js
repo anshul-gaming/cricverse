@@ -64,18 +64,23 @@ export function buildSlashCommands() {
             .addStringOption((o) => o.setName('team').setDescription('Optional specific franchise').setRequired(false).addChoices(...TEAM_CHOICES)))
             .addSubcommand((sc) => sc
             .setName('pick')
-            .setDescription('Draft your franchise Icon Legend (1 per team, 91–92 OVR)')
+            .setDescription('Draft or swap your franchise Icon Legend (1 per team, 91–92 OVR)')
             .addStringOption((o) => o.setName('player').setDescription('Icon Legend name (omit to view list)').setRequired(false))
             .addStringOption((o) => o.setName('team').setDescription('Admin override: franchise code').setRequired(false).addChoices(...TEAM_CHOICES)))
             .addSubcommand((sc) => sc
+            .setName('change')
+            .setDescription('Swap/change your franchise Icon Legend to another legend on your list')
+            .addStringOption((o) => o.setName('player').setDescription('New Icon Legend name (omit to view list)').setRequired(false))
+            .addStringOption((o) => o.setName('team').setDescription('Admin override: franchise code').setRequired(false).addChoices(...TEAM_CHOICES)))
+            .addSubcommand((sc) => sc
             .setName('release')
-            .setDescription('Release your drafted Icon Legend before lock so you can switch')
+            .setDescription('Release your drafted Icon Legend while Icon changes are toggled ON')
             .addStringOption((o) => o.setName('team').setDescription('Admin override: franchise code').setRequired(false).addChoices(...TEAM_CHOICES)))
             .addSubcommand((sc) => sc.setName('board').setDescription('View all 12 franchises’ drafted Icon Legends'))
             .addSubcommand((sc) => sc
             .setName('toggle')
-            .setDescription('Admin: enable or pause Franchise Icon Picks')
-            .addBooleanOption((o) => o.setName('enabled').setDescription('True to enable, false to pause').setRequired(false))),
+            .setDescription('Admin: toggle ON/OFF whether teams can pick, change, or release Icon Legends')
+            .addBooleanOption((o) => o.setName('enabled').setDescription('True = allow Icon picks/changes, False = lock Icons').setRequired(false))),
         new SlashCommandBuilder()
             .setName('player')
             .setDescription('Scout real IPL & international players and their 0-100 ratings')
