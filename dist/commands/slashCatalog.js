@@ -330,8 +330,17 @@ export function buildSlashCommands() {
             .addBooleanOption((o) => o.setName('reshuffle').setDescription('Draw fresh Group 1 & Group 2 assignments?').setRequired(false)))
             .addSubcommand((sc) => sc.setName('groups').setDescription('View Group 1 & Group 2 tables and playoff qualification path'))
             .addSubcommand((sc) => sc.setName('bracket').setDescription('View the 6-Team Page-Playoff Knockout Bracket graphic'))
-            .addSubcommand((sc) => sc.setName('list').setDescription('View upcoming fixtures (Golden Crown card)'))
-            .addSubcommand((sc) => sc.setName('results').setDescription('View recent match results (Golden Crown card)'))
+            .addSubcommand((sc) => sc.setName('mine').setDescription('View all scheduled & completed matches for your franchise'))
+            .addSubcommand((sc) => sc
+            .setName('list')
+            .setDescription('View fixtures by Matchday (default: current Matchday) or filter by team')
+            .addIntegerOption((o) => o.setName('matchday').setDescription('Specific matchday number (e.g. 1)').setRequired(false))
+            .addStringOption((o) => o.setName('team').setDescription('Filter full schedule for one franchise').setRequired(false).addChoices(...TEAM_CHOICES)))
+            .addSubcommand((sc) => sc
+            .setName('results')
+            .setDescription('View completed match results (optional matchday filter)')
+            .addIntegerOption((o) => o.setName('matchday').setDescription('Specific matchday number').setRequired(false)))
+            .addSubcommand((sc) => sc.setName('calendar').setDescription('[Head Admin/Owner] Refresh official #calendar season & stadium post'))
             .addSubcommand((sc) => sc.setName('playoffs').setDescription('[Head Admin/Owner] Seed & start 6-Team Group Playoffs (Q1, Elim 1 & 2)')),
         new SlashCommandBuilder()
             .setName('match')

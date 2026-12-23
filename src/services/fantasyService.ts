@@ -2,10 +2,21 @@ import { prisma } from '../database/prisma.js';
 import { findPlayerByQuery } from './playerService.js';
 
 export async function getActiveFantasyMatchday(seasonId: string): Promise<number> {
-  const completedCount = await prisma.matchFixture.count({
-    where: { seasonId, stage: 'LEAGUE', status: 'COMPLETED' },
+  const nextScheduled = await prisma.matchFixture.findFirst({
+    where: { seasonId, status: { in: ['SCHEDULED', 'LIVE'] } },
+    orderBy: [{ matchday: 'asc' }, { matchNumber: 'asc' }],
+    select: { matchday: true },
   });
-  return Math.floor(completedCount / 5) + 1;
+  if (nextScheduled?.matchday) return nextScheduled.matchday;
+
+  const latest = await prisma.matchFixture.findFirst({
+    where: { seasonId, status: 'COMPLETED' },
+    orderBy: [{ matchday: 'desc' }, { matchNumber: 'desc' }],
+    select: { matchday: true },
+  });
+  if (latest?.matchday) return latest.matchday;
+
+  return 1;
 }
 
 export async function pickFantasyFive(opts: {
@@ -80,9 +91,10 @@ export async function pickFantasyFive(opts: {
 export async function scoreFantasyAfterMatch(
   seasonId: string,
   matchNumber: number,
-  mvpByPlayerId: Map<string, number>
+  mvpByPlayerId: Map<string, number>,
+  matchdayOverride?: number
 ): Promise<void> {
-  const matchday = Math.floor((Math.max(1, matchNumber) - 1) / 5) + 1;
+  const matchday = matchdayOverride ?? Math.floor((Math.max(1, matchNumber) - 1) / 6) + 1;
   const entries = await prisma.fantasyEntry.findMany({
     where: { seasonId, matchday },
   });

@@ -17,6 +17,7 @@ model GuildConfig {
   auctionChannelId      String?
   auctionLogChannelId   String?
   tradeChannelId        String?
+  calendarChannelId     String?
   announcementChannelId String?
   matchChannelId        String?
   standingsChannelId    String?
@@ -135,6 +136,7 @@ model FranchiseTeam {
   activeBidderId       String?
   roleId               String?
   officeChannelId      String?
+  stadiumChannelId     String?
   totalPurseLakhs      Int                @default(9000)
   spentLakhs           Int                @default(0)
   rtmCardsLeft         Int                @default(5)
@@ -257,6 +259,7 @@ model MatchFixture {
   season       LeagueSeason  @relation(fields: [seasonId], references: [id], onDelete: Cascade)
   guildId      String
   matchNumber  Int
+  matchday     Int           @default(1)
   stage        String        @default("LEAGUE") // LEAGUE | QUALIFIER_1 | ELIMINATOR | QUALIFIER_2 | FINAL | FRIENDLY
   homeTeamId   String
   homeTeam     FranchiseTeam @relation("HomeTeamFixtures", fields: [homeTeamId], references: [id], onDelete: Cascade)
@@ -285,6 +288,7 @@ model MatchFixture {
 
   @@unique([seasonId, matchNumber])
   @@index([seasonId, status])
+  @@index([seasonId, matchday])
 }
 
 model SeasonPlayerStat {

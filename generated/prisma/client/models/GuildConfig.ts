@@ -34,6 +34,7 @@ export type GuildConfigMinAggregateOutputType = {
   auctionChannelId: string | null
   auctionLogChannelId: string | null
   tradeChannelId: string | null
+  calendarChannelId: string | null
   announcementChannelId: string | null
   matchChannelId: string | null
   standingsChannelId: string | null
@@ -56,6 +57,7 @@ export type GuildConfigMaxAggregateOutputType = {
   auctionChannelId: string | null
   auctionLogChannelId: string | null
   tradeChannelId: string | null
+  calendarChannelId: string | null
   announcementChannelId: string | null
   matchChannelId: string | null
   standingsChannelId: string | null
@@ -78,6 +80,7 @@ export type GuildConfigCountAggregateOutputType = {
   auctionChannelId: number
   auctionLogChannelId: number
   tradeChannelId: number
+  calendarChannelId: number
   announcementChannelId: number
   matchChannelId: number
   standingsChannelId: number
@@ -102,6 +105,7 @@ export type GuildConfigMinAggregateInputType = {
   auctionChannelId?: true
   auctionLogChannelId?: true
   tradeChannelId?: true
+  calendarChannelId?: true
   announcementChannelId?: true
   matchChannelId?: true
   standingsChannelId?: true
@@ -124,6 +128,7 @@ export type GuildConfigMaxAggregateInputType = {
   auctionChannelId?: true
   auctionLogChannelId?: true
   tradeChannelId?: true
+  calendarChannelId?: true
   announcementChannelId?: true
   matchChannelId?: true
   standingsChannelId?: true
@@ -146,6 +151,7 @@ export type GuildConfigCountAggregateInputType = {
   auctionChannelId?: true
   auctionLogChannelId?: true
   tradeChannelId?: true
+  calendarChannelId?: true
   announcementChannelId?: true
   matchChannelId?: true
   standingsChannelId?: true
@@ -241,6 +247,7 @@ export type GuildConfigGroupByOutputType = {
   auctionChannelId: string | null
   auctionLogChannelId: string | null
   tradeChannelId: string | null
+  calendarChannelId: string | null
   announcementChannelId: string | null
   matchChannelId: string | null
   standingsChannelId: string | null
@@ -284,6 +291,7 @@ export type GuildConfigWhereInput = {
   auctionChannelId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   auctionLogChannelId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   tradeChannelId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
+  calendarChannelId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   announcementChannelId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   matchChannelId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   standingsChannelId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
@@ -306,6 +314,7 @@ export type GuildConfigOrderByWithRelationInput = {
   auctionChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
   auctionLogChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
   tradeChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
+  calendarChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
   announcementChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
   matchChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
   standingsChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -331,6 +340,7 @@ export type GuildConfigWhereUniqueInput = Prisma.AtLeast<{
   auctionChannelId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   auctionLogChannelId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   tradeChannelId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
+  calendarChannelId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   announcementChannelId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   matchChannelId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   standingsChannelId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
@@ -353,6 +363,7 @@ export type GuildConfigOrderByWithAggregationInput = {
   auctionChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
   auctionLogChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
   tradeChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
+  calendarChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
   announcementChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
   matchChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
   standingsChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -381,6 +392,7 @@ export type GuildConfigScalarWhereWithAggregatesInput = {
   auctionChannelId?: Prisma.StringNullableWithAggregatesFilter<"GuildConfig"> | string | null
   auctionLogChannelId?: Prisma.StringNullableWithAggregatesFilter<"GuildConfig"> | string | null
   tradeChannelId?: Prisma.StringNullableWithAggregatesFilter<"GuildConfig"> | string | null
+  calendarChannelId?: Prisma.StringNullableWithAggregatesFilter<"GuildConfig"> | string | null
   announcementChannelId?: Prisma.StringNullableWithAggregatesFilter<"GuildConfig"> | string | null
   matchChannelId?: Prisma.StringNullableWithAggregatesFilter<"GuildConfig"> | string | null
   standingsChannelId?: Prisma.StringNullableWithAggregatesFilter<"GuildConfig"> | string | null
@@ -403,6 +415,7 @@ export type GuildConfigCreateInput = {
   auctionChannelId?: string | null
   auctionLogChannelId?: string | null
   tradeChannelId?: string | null
+  calendarChannelId?: string | null
   announcementChannelId?: string | null
   matchChannelId?: string | null
   standingsChannelId?: string | null
@@ -425,6 +438,7 @@ export type GuildConfigUncheckedCreateInput = {
   auctionChannelId?: string | null
   auctionLogChannelId?: string | null
   tradeChannelId?: string | null
+  calendarChannelId?: string | null
   announcementChannelId?: string | null
   matchChannelId?: string | null
   standingsChannelId?: string | null
@@ -447,6 +461,7 @@ export type GuildConfigUpdateInput = {
   auctionChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   auctionLogChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   tradeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calendarChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   announcementChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   matchChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   standingsChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -469,6 +484,7 @@ export type GuildConfigUncheckedUpdateInput = {
   auctionChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   auctionLogChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   tradeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calendarChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   announcementChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   matchChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   standingsChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -491,6 +507,7 @@ export type GuildConfigCreateManyInput = {
   auctionChannelId?: string | null
   auctionLogChannelId?: string | null
   tradeChannelId?: string | null
+  calendarChannelId?: string | null
   announcementChannelId?: string | null
   matchChannelId?: string | null
   standingsChannelId?: string | null
@@ -513,6 +530,7 @@ export type GuildConfigUpdateManyMutationInput = {
   auctionChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   auctionLogChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   tradeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calendarChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   announcementChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   matchChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   standingsChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -535,6 +553,7 @@ export type GuildConfigUncheckedUpdateManyInput = {
   auctionChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   auctionLogChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   tradeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calendarChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   announcementChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   matchChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   standingsChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -557,6 +576,7 @@ export type GuildConfigCountOrderByAggregateInput = {
   auctionChannelId?: Prisma.SortOrder
   auctionLogChannelId?: Prisma.SortOrder
   tradeChannelId?: Prisma.SortOrder
+  calendarChannelId?: Prisma.SortOrder
   announcementChannelId?: Prisma.SortOrder
   matchChannelId?: Prisma.SortOrder
   standingsChannelId?: Prisma.SortOrder
@@ -579,6 +599,7 @@ export type GuildConfigMaxOrderByAggregateInput = {
   auctionChannelId?: Prisma.SortOrder
   auctionLogChannelId?: Prisma.SortOrder
   tradeChannelId?: Prisma.SortOrder
+  calendarChannelId?: Prisma.SortOrder
   announcementChannelId?: Prisma.SortOrder
   matchChannelId?: Prisma.SortOrder
   standingsChannelId?: Prisma.SortOrder
@@ -601,6 +622,7 @@ export type GuildConfigMinOrderByAggregateInput = {
   auctionChannelId?: Prisma.SortOrder
   auctionLogChannelId?: Prisma.SortOrder
   tradeChannelId?: Prisma.SortOrder
+  calendarChannelId?: Prisma.SortOrder
   announcementChannelId?: Prisma.SortOrder
   matchChannelId?: Prisma.SortOrder
   standingsChannelId?: Prisma.SortOrder
@@ -641,6 +663,7 @@ export type GuildConfigSelect<ExtArgs extends runtime.Types.Extensions.InternalA
   auctionChannelId?: boolean
   auctionLogChannelId?: boolean
   tradeChannelId?: boolean
+  calendarChannelId?: boolean
   announcementChannelId?: boolean
   matchChannelId?: boolean
   standingsChannelId?: boolean
@@ -663,6 +686,7 @@ export type GuildConfigSelectCreateManyAndReturn<ExtArgs extends runtime.Types.E
   auctionChannelId?: boolean
   auctionLogChannelId?: boolean
   tradeChannelId?: boolean
+  calendarChannelId?: boolean
   announcementChannelId?: boolean
   matchChannelId?: boolean
   standingsChannelId?: boolean
@@ -685,6 +709,7 @@ export type GuildConfigSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.E
   auctionChannelId?: boolean
   auctionLogChannelId?: boolean
   tradeChannelId?: boolean
+  calendarChannelId?: boolean
   announcementChannelId?: boolean
   matchChannelId?: boolean
   standingsChannelId?: boolean
@@ -707,6 +732,7 @@ export type GuildConfigSelectScalar = {
   auctionChannelId?: boolean
   auctionLogChannelId?: boolean
   tradeChannelId?: boolean
+  calendarChannelId?: boolean
   announcementChannelId?: boolean
   matchChannelId?: boolean
   standingsChannelId?: boolean
@@ -719,7 +745,7 @@ export type GuildConfigSelectScalar = {
   updatedAt?: boolean
 }
 
-export type GuildConfigOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"guildId" | "guildName" | "activeSeasonId" | "registrationOpen" | "autoApproveApps" | "registrationChannelId" | "auctionChannelId" | "auctionLogChannelId" | "tradeChannelId" | "announcementChannelId" | "matchChannelId" | "standingsChannelId" | "coachRoleId" | "bidderRoleId" | "advisorRoleId" | "staffRoleId" | "slashSignature" | "createdAt" | "updatedAt", ExtArgs["result"]["guildConfig"]>
+export type GuildConfigOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"guildId" | "guildName" | "activeSeasonId" | "registrationOpen" | "autoApproveApps" | "registrationChannelId" | "auctionChannelId" | "auctionLogChannelId" | "tradeChannelId" | "calendarChannelId" | "announcementChannelId" | "matchChannelId" | "standingsChannelId" | "coachRoleId" | "bidderRoleId" | "advisorRoleId" | "staffRoleId" | "slashSignature" | "createdAt" | "updatedAt", ExtArgs["result"]["guildConfig"]>
 
 export type $GuildConfigPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "GuildConfig"
@@ -734,6 +760,7 @@ export type $GuildConfigPayload<ExtArgs extends runtime.Types.Extensions.Interna
     auctionChannelId: string | null
     auctionLogChannelId: string | null
     tradeChannelId: string | null
+    calendarChannelId: string | null
     announcementChannelId: string | null
     matchChannelId: string | null
     standingsChannelId: string | null
@@ -1176,6 +1203,7 @@ export interface GuildConfigFieldRefs {
   readonly auctionChannelId: Prisma.FieldRef<"GuildConfig", 'String'>
   readonly auctionLogChannelId: Prisma.FieldRef<"GuildConfig", 'String'>
   readonly tradeChannelId: Prisma.FieldRef<"GuildConfig", 'String'>
+  readonly calendarChannelId: Prisma.FieldRef<"GuildConfig", 'String'>
   readonly announcementChannelId: Prisma.FieldRef<"GuildConfig", 'String'>
   readonly matchChannelId: Prisma.FieldRef<"GuildConfig", 'String'>
   readonly standingsChannelId: Prisma.FieldRef<"GuildConfig", 'String'>

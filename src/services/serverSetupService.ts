@@ -13,7 +13,7 @@ import {
   type TextChannel,
 } from 'discord.js';
 import { prisma } from '../database/prisma.js';
-import { IPL_FRANCHISES } from '../config/teams.js';
+import { IPL_FRANCHISES, STADIUM_CHANNEL_SLUGS } from '../config/teams.js';
 import { getOrCreateActiveSeason } from './seasonService.js';
 import { findServerOnboardingRoles, syncAllSeasonBidders } from './registrationService.js';
 import { buildTradeHubBoardEmbed } from './tradeService.js';
@@ -524,6 +524,8 @@ export async function syncEftpServerStructure(opts: {
   await enforceUnverifiedDeny(auctionCat);
   const matchCat = await ensureCategory(guild, '🏏 IPL SEASON & MATCHDAY', 'ipl season');
   await enforceUnverifiedDeny(matchCat);
+  const stadiumCat = await ensureCategory(guild, '🏟️ IPL STADIUMS', 'ipl stadiums');
+  await enforceUnverifiedDeny(stadiumCat);
   const warRoomCat = await ensureCategory(guild, '🔒 TEAM WAR ROOMS', 'team war rooms', [
     { id: guild.id, deny: [PermissionFlagsBits.ViewChannel] },
     ...(unverifiedRole
@@ -755,13 +757,19 @@ export async function syncEftpServerStructure(opts: {
     name: '『🏟️』match-arena',
     slugMatch: ['match-arena', 'match'],
     parentId: matchCat.id,
-    topic: 'Live ball-by-ball IPL sims, IRL Playing XI graphics, 2D GIF highlights, Strategic Timeouts & DRS!',
+    topic: 'Live matchday hub, friendly exhibitions, 2D GIF highlights, Strategic Timeouts & DRS!',
+  });
+  const calendarCh = await ensureTextChannel(guild, {
+    name: '『📅』calendar',
+    slugMatch: ['calendar', 'season-calendar'],
+    parentId: matchCat.id,
+    topic: 'Official CricVerse Season Matchday Calendar, Group Draw & Playoff Schedule.',
   });
   const fixturesCh = await ensureTextChannel(guild, {
     name: '『🗓️』fixtures-and-results',
     slugMatch: 'fixtures-and-results',
     parentId: matchCat.id,
-    topic: 'Upcoming schedule & matchday results (/schedule list, /schedule results).',
+    topic: 'Upcoming matchday schedule & official results feed (/schedule list, -fixtures 1, -fixtures mine).',
   });
   const standings = await ensureTextChannel(guild, {
     name: '『🏆』points-table-and-caps',
@@ -777,10 +785,17 @@ export async function syncEftpServerStructure(opts: {
   });
   await Promise.all([
     enforceUnverifiedDeny(matchArena),
+    enforceUnverifiedDeny(calendarCh),
     enforceUnverifiedDeny(fixturesCh),
     enforceUnverifiedDeny(standings),
     enforceUnverifiedDeny(fantasyCh),
   ]);
+  await calendarCh.permissionOverwrites.edit(guild.id, { SendMessages: false }).catch(() => {});
+  if (botId) {
+    await calendarCh.permissionOverwrites
+      .edit(botId, { ViewChannel: true, SendMessages: true, EmbedLinks: true, AttachFiles: true, ManageMessages: true })
+      .catch(() => {});
+  }
 
   // COMMUNITY channels
   const generalCh = await ensureTextChannel(guild, {
@@ -893,6 +908,35 @@ export async function syncEftpServerStructure(opts: {
     }
     warRooms.push({ code: team.code, channelId: ch.id, roleId: teamRole.id });
 
+    // 3b. Ensure dedicated Franchise Home Stadium channel under 🏟️ IPL STADIUMS
+    const stSlug = STADIUM_CHANNEL_SLUGS[team.code] || `${team.code.toLowerCase()}-stadium`;
+    const stChName = `🏟️┆${stSlug}`;
+    const existingSt = team.stadiumChannelId
+      ? (guild.channels.cache.get(team.stadiumChannelId) as TextChannel | undefined)
+      : undefined;
+    let stCh =
+      existingSt ||
+      (guild.channels.cache.find(
+        (c) => c.type === ChannelType.GuildText && normalizeChannelSlug(c.name) === stSlug
+      ) as TextChannel | undefined);
+    const stTopic = `${team.emoji} ${team.name} Home Ground — ${team.homeVenue} (${team.homePitchType}) • Live matches broadcast here!`;
+    if (stCh) {
+      if (stCh.parentId !== stadiumCat.id) await stCh.setParent(stadiumCat.id, { lockPermissions: false }).catch(() => {});
+      if (stCh.name !== stChName) await stCh.setName(stChName).catch(() => {});
+      if (stCh.topic !== stTopic) await stCh.setTopic(stTopic).catch(() => {});
+    } else {
+      stCh = await guild.channels.create({
+        name: stChName,
+        type: ChannelType.GuildText,
+        parent: stadiumCat.id,
+        topic: stTopic,
+      });
+    }
+    await enforceUnverifiedDeny(stCh);
+    if (team.stadiumChannelId !== stCh.id) {
+      await prisma.franchiseTeam.update({ where: { id: team.id }, data: { stadiumChannelId: stCh.id } });
+    }
+
     // Post War Room Starter Guide if empty
     const existingMsgs = await ch.messages.fetch({ limit: 5 }).catch(() => null);
     if (!existingMsgs || existingMsgs.size === 0) {
@@ -924,6 +968,7 @@ export async function syncEftpServerStructure(opts: {
       auctionChannelId: auction.id,
       auctionLogChannelId: auctionTracker.id,
       tradeChannelId: tradesCh.id,
+      calendarChannelId: calendarCh.id,
       matchChannelId: matchArena.id,
       standingsChannelId: standings.id,
       coachRoleId: coachRole?.id ?? null,

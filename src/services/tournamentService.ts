@@ -1,4 +1,12 @@
-import { AttachmentBuilder, EmbedBuilder, type Client, type TextBasedChannel } from 'discord.js';
+import {
+  ActionRowBuilder,
+  AttachmentBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  EmbedBuilder,
+  type Client,
+  type TextBasedChannel,
+} from 'discord.js';
 import { prisma } from '../database/prisma.js';
 import { FIELD_PRESET_MAP, BOWLING_LINE_MAP, type FieldPresetKey } from '../config/fieldPresets.js';
 import { PITCH_DESCRIPTIONS } from '../config/constants.js';
@@ -158,7 +166,7 @@ export async function generateSeasonSchedule(
   const byId = new Map(teams.map((t) => [t.id, t]));
 
   const useGroupedFormat = mode === 'GROUP_IPL' && teams.length >= 6;
-  const scheduledEntries: Array<{ homeId: string; awayId: string; stage: string }> = [];
+  const scheduledEntries: Array<{ homeId: string; awayId: string; stage: string; matchday: number }> = [];
 
   if (useGroupedFormat) {
     const existingG1 = teams.filter((t) => t.leagueGroup === 'G1');
@@ -186,27 +194,30 @@ export async function generateSeasonSchedule(
     const g2Leg1 = buildCircleRoundRobinPairs(group2.map((t) => t.id));
     const intraRounds = Math.max(g1Leg1.length, g2Leg1.length);
 
-    // Phase 1: Intra-group Leg 1 (interleaved round-by-round across Group 1 & Group 2)
+    // Phase 1: Intra-group Leg 1 (Matchday 1..5, 6 matches/day)
     for (let r = 0; r < intraRounds; r++) {
-      for (const [h, a] of g1Leg1[r] || []) scheduledEntries.push({ homeId: h, awayId: a, stage: 'LEAGUE_G1' });
-      for (const [h, a] of g2Leg1[r] || []) scheduledEntries.push({ homeId: h, awayId: a, stage: 'LEAGUE_G2' });
+      const md = r + 1;
+      for (const [h, a] of g1Leg1[r] || []) scheduledEntries.push({ homeId: h, awayId: a, stage: 'LEAGUE_G1', matchday: md });
+      for (const [h, a] of g2Leg1[r] || []) scheduledEntries.push({ homeId: h, awayId: a, stage: 'LEAGUE_G2', matchday: md });
     }
 
-    // Phase 2: Cross-group (Group 1 vs Group 2 once each)
+    // Phase 2: Cross-group (Matchday 6..11, 6 matches/day)
     const crossRounds = buildCrossGroupRounds(
       group1.map((t) => t.id),
       group2.map((t) => t.id)
     );
-    for (const roundPairs of crossRounds) {
+    crossRounds.forEach((roundPairs, crIdx) => {
+      const md = intraRounds + crIdx + 1;
       for (const [h, a] of roundPairs) {
-        scheduledEntries.push({ homeId: h, awayId: a, stage: 'LEAGUE_CROSS' });
+        scheduledEntries.push({ homeId: h, awayId: a, stage: 'LEAGUE_CROSS', matchday: md });
       }
-    }
+    });
 
-    // Phase 3: Intra-group Leg 2 (reversed venues from Leg 1)
+    // Phase 3: Intra-group Leg 2 (Matchday 12..16, 6 matches/day — reversed venues)
     for (let r = 0; r < intraRounds; r++) {
-      for (const [h, a] of g1Leg1[r] || []) scheduledEntries.push({ homeId: a, awayId: h, stage: 'LEAGUE_G1' });
-      for (const [h, a] of g2Leg1[r] || []) scheduledEntries.push({ homeId: a, awayId: h, stage: 'LEAGUE_G2' });
+      const md = intraRounds + crossRounds.length + r + 1;
+      for (const [h, a] of g1Leg1[r] || []) scheduledEntries.push({ homeId: a, awayId: h, stage: 'LEAGUE_G1', matchday: md });
+      for (const [h, a] of g2Leg1[r] || []) scheduledEntries.push({ homeId: a, awayId: h, stage: 'LEAGUE_G2', matchday: md });
     }
 
     await prisma.matchFixture.createMany({
@@ -216,6 +227,7 @@ export async function generateSeasonSchedule(
           seasonId,
           guildId,
           matchNumber: idx + 1,
+          matchday: m.matchday,
           stage: m.stage,
           homeTeamId: m.homeId,
           awayTeamId: m.awayId,
@@ -240,23 +252,24 @@ export async function generateSeasonSchedule(
       success: true,
       matchCount: scheduledEntries.length,
       message:
-        `📅 Generated **${scheduledEntries.length} Group-Stage Matches** (**${perTeamMatches} matches/team**: 2× Own Group + 1× Opposite Group)!\n\n` +
+        `📅 Generated **${scheduledEntries.length} Group-Stage Matches** across **${intraRounds * 2 + crossRounds.length} Matchdays** (**${perTeamMatches} matches/team**: 2× Own Group + 1× Opposite Group)!\n\n` +
         `🔹 **Group 1 (${group1.length}):** ${g1Label}\n` +
         `🔸 **Group 2 (${group2.length}):** ${g2Label}\n` +
-        `🏆 *Top 3 from each group advance to the 6-Team Page-Playoffs (\`/schedule bracket\`)!*`,
+        `🏆 *Top 3 from each group advance to the 6-Team Page-Playoffs (\`/schedule bracket\`)!*\n` +
+        `📌 View Matchdays anytime with \`-fixtures 1\` or \`-fixtures mine\`!`,
     };
   }
 
   // Fallback Single or Double Round-Robin
   await prisma.franchiseTeam.updateMany({ where: { seasonId }, data: { leagueGroup: null } });
   const rounds = buildCircleRoundRobinPairs(teams.map((t) => t.id));
-  for (const r of rounds) {
-    for (const [h, a] of r) scheduledEntries.push({ homeId: h, awayId: a, stage: 'LEAGUE' });
-  }
+  rounds.forEach((r, idx) => {
+    for (const [h, a] of r) scheduledEntries.push({ homeId: h, awayId: a, stage: 'LEAGUE', matchday: idx + 1 });
+  });
   if (mode === 'DOUBLE') {
-    for (const r of rounds) {
-      for (const [h, a] of r) scheduledEntries.push({ homeId: a, awayId: h, stage: 'LEAGUE' });
-    }
+    rounds.forEach((r, idx) => {
+      for (const [h, a] of r) scheduledEntries.push({ homeId: a, awayId: h, stage: 'LEAGUE', matchday: rounds.length + idx + 1 });
+    });
   }
 
   await prisma.matchFixture.createMany({
@@ -266,6 +279,7 @@ export async function generateSeasonSchedule(
         seasonId,
         guildId,
         matchNumber: idx + 1,
+        matchday: m.matchday,
         stage: m.stage,
         homeTeamId: m.homeId,
         awayTeamId: m.awayId,
@@ -302,9 +316,10 @@ export async function generatePlayoffsForSeason(seasonId: string, guildId: strin
 
   const maxMatch = await prisma.matchFixture.aggregate({
     where: { seasonId },
-    _max: { matchNumber: true },
+    _max: { matchNumber: true, matchday: true },
   });
   const baseNo = maxMatch._max.matchNumber ?? 0;
+  const playoffDay = (maxMatch._max.matchday ?? 0) + 1;
 
   const grouped = await getGroupedStandings(seasonId);
   if (grouped.hasGroups && grouped.group1.length >= 3 && grouped.group2.length >= 3) {
@@ -317,6 +332,7 @@ export async function generatePlayoffsForSeason(seasonId: string, guildId: strin
           seasonId,
           guildId,
           matchNumber: baseNo + 1,
+          matchday: playoffDay,
           stage: 'QUALIFIER_1',
           homeTeamId: a.teamId,
           awayTeamId: g.teamId,
@@ -329,6 +345,7 @@ export async function generatePlayoffsForSeason(seasonId: string, guildId: strin
           seasonId,
           guildId,
           matchNumber: baseNo + 2,
+          matchday: playoffDay,
           stage: 'ELIMINATOR_1',
           homeTeamId: b.teamId,
           awayTeamId: i.teamId,
@@ -341,6 +358,7 @@ export async function generatePlayoffsForSeason(seasonId: string, guildId: strin
           seasonId,
           guildId,
           matchNumber: baseNo + 3,
+          matchday: playoffDay,
           stage: 'ELIMINATOR_2',
           homeTeamId: h.teamId,
           awayTeamId: c.teamId,
@@ -382,6 +400,7 @@ export async function generatePlayoffsForSeason(seasonId: string, guildId: strin
         seasonId,
         guildId,
         matchNumber: baseNo + 1,
+        matchday: playoffDay,
         stage: 'QUALIFIER_1',
         homeTeamId: t1.teamId,
         awayTeamId: t2.teamId,
@@ -394,6 +413,7 @@ export async function generatePlayoffsForSeason(seasonId: string, guildId: strin
         seasonId,
         guildId,
         matchNumber: baseNo + 2,
+        matchday: playoffDay,
         stage: 'ELIMINATOR',
         homeTeamId: t3.teamId,
         awayTeamId: t4.teamId,
@@ -488,6 +508,7 @@ async function persistMatchOutcome(opts: {
   seasonId: string;
   fixtureId?: string;
   matchNumber?: number;
+  matchday?: number;
   stage: string;
   homeTeam: TeamInput;
   awayTeam: TeamInput;
@@ -712,7 +733,7 @@ async function persistMatchOutcome(opts: {
   // Auto-score Fantasy 5 & settle Match Predictions on official matches
   if (isOfficialLeagueOrPlayoff) {
     if (opts.matchNumber) {
-      await scoreFantasyAfterMatch(opts.seasonId, opts.matchNumber, sim.mvpByPlayerId).catch(() => {});
+      await scoreFantasyAfterMatch(opts.seasonId, opts.matchNumber, sim.mvpByPlayerId, opts.matchday).catch(() => {});
     }
     if (opts.fixtureId) {
       await settlePredictionsForMatch(opts.fixtureId, sim.winnerTeamCode, sim.potmPlayerId).catch(() => {});
@@ -741,6 +762,7 @@ export async function advancePlayoffBracketIfReady(seasonId: string): Promise<vo
   const fin = playoffs.find((f) => f.stage === 'FINAL');
 
   let maxNo = Math.max(...playoffs.map((p) => p.matchNumber));
+  let maxMd = Math.max(...playoffs.map((p) => p.matchday));
 
   // Step 1 (6-team bracket): Winner(ELIM 1) vs Winner(ELIM 2) -> ELIMINATOR_SF
   if (
@@ -751,11 +773,13 @@ export async function advancePlayoffBracketIfReady(seasonId: string): Promise<vo
     elim2.winnerTeamId
   ) {
     maxNo += 1;
+    maxMd = Math.max(maxMd, elim1.matchday + 1, elim2.matchday + 1);
     elimSf = await prisma.matchFixture.create({
       data: {
         seasonId,
         guildId: elim1.guildId,
         matchNumber: maxNo,
+        matchday: maxMd,
         stage: 'ELIMINATOR_SF',
         homeTeamId: elim1.winnerTeamId,
         awayTeamId: elim2.winnerTeamId,
@@ -778,11 +802,13 @@ export async function advancePlayoffBracketIfReady(seasonId: string): Promise<vo
   ) {
     const q1Loser = q1.winnerTeamId === q1.homeTeamId ? q1.awayTeamId : q1.homeTeamId;
     maxNo += 1;
+    maxMd = Math.max(maxMd + 1, q1.matchday + 1, elimDecider.matchday + 1);
     q2 = await prisma.matchFixture.create({
       data: {
         seasonId,
         guildId: q1.guildId,
         matchNumber: maxNo,
+        matchday: maxMd,
         stage: 'QUALIFIER_2',
         homeTeamId: q1Loser,
         awayTeamId: elimDecider.winnerTeamId,
@@ -797,11 +823,13 @@ export async function advancePlayoffBracketIfReady(seasonId: string): Promise<vo
   // Step 3: Winner(Q1) vs Winner(Q2) -> GRAND FINAL
   if (q1?.status === 'COMPLETED' && q2?.status === 'COMPLETED' && !fin && q1.winnerTeamId && q2.winnerTeamId) {
     maxNo += 1;
+    maxMd = Math.max(maxMd + 1, q1.matchday + 1, q2.matchday + 1);
     await prisma.matchFixture.create({
       data: {
         seasonId,
         guildId: q1.guildId,
         matchNumber: maxNo,
+        matchday: maxMd,
         stage: 'FINAL',
         homeTeamId: q1.winnerTeamId,
         awayTeamId: q2.winnerTeamId,
@@ -1498,6 +1526,227 @@ export async function runLiveInteractiveMatch(opts: {
   }
 }
 
+async function resolveBroadcastStadiumChannel(opts: {
+  client: Client;
+  seasonId: string;
+  guildId: string;
+  homeTeam: TeamInput & { stadiumChannelId?: string | null; roleId?: string | null };
+  venue: string;
+  fallbackChannelId?: string;
+}): Promise<{ channel: (TextBasedChannel & { send: Function }) | null; channelId: string | null }> {
+  const venueLow = opts.venue.toLowerCase();
+  const venueTeam = await prisma.franchiseTeam
+    .findFirst({
+      where: { seasonId: opts.seasonId, stadiumChannelId: { not: null } },
+      orderBy: { code: 'asc' },
+    })
+    .catch(() => null);
+
+  let resolvedChannelId: string | null = null;
+  if (opts.homeTeam.stadiumChannelId && opts.homeTeam.homeVenue.toLowerCase() === venueLow) {
+    resolvedChannelId = opts.homeTeam.stadiumChannelId;
+  } else {
+    const allTeams = await prisma.franchiseTeam.findMany({
+      where: { seasonId: opts.seasonId, stadiumChannelId: { not: null } },
+      select: { homeVenue: true, stadiumChannelId: true },
+    });
+    const host = allTeams.find((t) => {
+      const hv = t.homeVenue.toLowerCase();
+      return hv === venueLow || venueLow.includes(hv.split(',')[0]) || hv.includes(venueLow.split(',')[0]);
+    });
+    resolvedChannelId = host?.stadiumChannelId || opts.homeTeam.stadiumChannelId || venueTeam?.stadiumChannelId || null;
+  }
+
+  if (!resolvedChannelId) {
+    const cfg = await prisma.guildConfig
+      .findUnique({ where: { guildId: opts.guildId }, select: { matchChannelId: true } })
+      .catch(() => null);
+    resolvedChannelId = cfg?.matchChannelId || opts.fallbackChannelId || null;
+  }
+
+  if (!resolvedChannelId) return { channel: null, channelId: null };
+  const fetched = (await opts.client.channels.fetch(resolvedChannelId).catch(() => null)) as
+    | (TextBasedChannel & { send: Function })
+    | null;
+  if (fetched && 'send' in fetched) return { channel: fetched, channelId: resolvedChannelId };
+
+  if (opts.fallbackChannelId && opts.fallbackChannelId !== resolvedChannelId) {
+    const fb = (await opts.client.channels.fetch(opts.fallbackChannelId).catch(() => null)) as
+      | (TextBasedChannel & { send: Function })
+      | null;
+    if (fb && 'send' in fb) return { channel: fb, channelId: opts.fallbackChannelId };
+  }
+  return { channel: null, channelId: null };
+}
+
+export async function resolveActiveMatchday(seasonId: string): Promise<number> {
+  const nextPending = await prisma.matchFixture.findFirst({
+    where: { seasonId, status: { in: ['SCHEDULED', 'LIVE'] } },
+    orderBy: [{ matchday: 'asc' }, { matchNumber: 'asc' }],
+    select: { matchday: true },
+  });
+  if (nextPending?.matchday) return nextPending.matchday;
+  const latest = await prisma.matchFixture.findFirst({
+    where: { seasonId },
+    orderBy: [{ matchday: 'desc' }, { matchNumber: 'desc' }],
+    select: { matchday: true },
+  });
+  return latest?.matchday || 1;
+}
+
+export async function publishSeasonCalendarToChannel(
+  client: Client,
+  guildId: string,
+  seasonId: string
+): Promise<{ ok: boolean; channelId?: string }> {
+  const [cfg, season, teams, fixtures] = await Promise.all([
+    prisma.guildConfig.findUnique({ where: { guildId }, select: { calendarChannelId: true } }),
+    prisma.leagueSeason.findUnique({ where: { id: seasonId } }),
+    prisma.franchiseTeam.findMany({ where: { seasonId }, orderBy: [{ leagueGroup: 'asc' }, { code: 'asc' }] }),
+    prisma.matchFixture.findMany({
+      where: { seasonId },
+      include: { homeTeam: true, awayTeam: true },
+      orderBy: [{ matchday: 'asc' }, { matchNumber: 'asc' }],
+    }),
+  ]);
+  if (!season) return { ok: false };
+
+  let calChannelId = cfg?.calendarChannelId || null;
+  if (!calChannelId) {
+    const guild = await client.guilds.fetch(guildId).catch(() => null);
+    const matched = guild?.channels.cache.find(
+      (c) => c.isTextBased() && c.name.toLowerCase().replace(/[^a-z]/g, '').includes('calendar')
+    );
+    calChannelId = matched?.id || null;
+  }
+  if (!calChannelId) return { ok: false };
+
+  const calCh = (await client.channels.fetch(calChannelId).catch(() => null)) as any;
+  if (!calCh || !('send' in calCh)) return { ok: false };
+
+  const botId = client.user?.id;
+  if (botId && calCh.messages?.fetch) {
+    const oldMsgs = await calCh.messages.fetch({ limit: 25 }).catch(() => null);
+    if (oldMsgs) {
+      for (const m of oldMsgs.values()) {
+        if (m.author.id === botId) await m.delete().catch(() => {});
+      }
+    }
+  }
+
+  const g1 = teams.filter((t) => t.leagueGroup === 'G1');
+  const g2 = teams.filter((t) => t.leagueGroup === 'G2');
+  const groupedDesc =
+    g1.length > 0 && g2.length > 0
+      ? `🔹 **Group 1:** ${g1.map((t) => `${t.emoji}${t.code}`).join(' • ')}\n` +
+        `🔸 **Group 2:** ${g2.map((t) => `${t.emoji}${t.code}`).join(' • ')}\n` +
+        `*Format: 2× Own Group + 1× Opposite Group = 16 matches/team • Top 3/group reach Page-Playoffs!*\n\n`
+      : '';
+
+  const stadiumLines = teams
+    .map((t) => `${t.emoji} **${t.code}:** ${t.stadiumChannelId ? `<#${t.stadiumChannelId}>` : t.homeVenue}`)
+    .join('\n');
+
+  const mdNumbers = Array.from(new Set(fixtures.map((f) => f.matchday))).sort((a, b) => a - b);
+  const activeMd = await resolveActiveMatchday(seasonId);
+  const mdFixtures = fixtures.filter((f) => f.matchday === activeMd);
+
+  const mdOverviewLines = mdNumbers.slice(0, 20).map((md) => {
+    const list = fixtures.filter((f) => f.matchday === md);
+    const doneCount = list.filter((f) => f.status === 'COMPLETED').length;
+    const stageTags = Array.from(new Set(list.map((f) => formatFixtureStageLabel(f.stage)))).join('/');
+    const icon = doneCount === list.length ? '✅' : md === activeMd ? '🟢' : '🗓️';
+    return `${icon} **MD ${String(md).padStart(2, '0')}** [${stageTags}]: ${doneCount}/${list.length} played — \`-fixtures ${md}\``;
+  });
+
+  const calEmbed = new EmbedBuilder()
+    .setColor('#38BDF8')
+    .setTitle(`📅 ${season.name} — Official Season Calendar & Stadiums`)
+    .setDescription(
+      groupedDesc +
+        `**Quick Commands:** \`-fixtures <md>\` • \`-fixtures mine\` • \`/schedule bracket\` • \`/standings\``
+    )
+    .addFields(
+      {
+        name: `🗓️ Season Matchdays (${fixtures.length} Matches)`,
+        value: mdOverviewLines.join('\n').slice(0, 1020) || '*No fixtures generated yet (`/schedule generate`).*',
+      },
+      {
+        name: '🏟️ Official Home Stadium Channels (Where Matches Broadcast Live)',
+        value: stadiumLines.slice(0, 1020) || '*Run `/setup` to generate stadium channels.*',
+      }
+    )
+    .setTimestamp();
+
+  const mdLines = mdFixtures.map((f) => {
+    const stTag = f.homeTeam.stadiumChannelId ? `<#${f.homeTeam.stadiumChannelId}>` : f.venue;
+    const score =
+      f.status === 'COMPLETED'
+        ? `✅ ${f.homeTeam.code} ${f.homeRuns}/${f.homeWickets} vs ${f.awayTeam.code} ${f.awayRuns}/${f.awayWickets} (*${f.winMargin}*)`
+        : `${f.homeTeam.emoji} **${f.homeTeam.code}** vs ${f.awayTeam.emoji} **${f.awayTeam.code}**`;
+    return `**#${f.matchNumber}** [${formatFixtureStageLabel(f.stage)}] ${score} • 🏟️ ${stTag}`;
+  });
+
+  const activeEmbed = new EmbedBuilder()
+    .setColor('#F59E0B')
+    .setTitle(`🟢 Matchday ${activeMd} Spotlight — ${season.name}`)
+    .setDescription(mdLines.join('\n').slice(0, 4000) || '*No fixtures on this Matchday yet.*');
+
+  const navRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`schedbtn:md:${seasonId}:${Math.max(1, activeMd - 1)}`)
+      .setLabel('◀ Prev MD')
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(activeMd <= 1),
+    new ButtonBuilder()
+      .setCustomId(`schedbtn:md:${seasonId}:${activeMd + 1}`)
+      .setLabel('Next MD ▶')
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(mdNumbers.length === 0 || activeMd >= mdNumbers[mdNumbers.length - 1]),
+    new ButtonBuilder()
+      .setCustomId(`schedbtn:mine:${seasonId}`)
+      .setLabel('My Team Schedule')
+      .setEmoji('📍')
+      .setStyle(ButtonStyle.Primary),
+    new ButtonBuilder()
+      .setCustomId(`schedbtn:bracket:${seasonId}`)
+      .setLabel('Playoff Bracket')
+      .setEmoji('🏆')
+      .setStyle(ButtonStyle.Success)
+  );
+
+  await calCh.send({ embeds: [calEmbed, activeEmbed], components: [navRow] }).catch(() => {});
+  return { ok: true, channelId: calChannelId };
+}
+
+async function postOfficialResultSummaryFeed(opts: {
+  client: Client;
+  guildId: string;
+  seasonId: string;
+  stadiumChannelId: string | null;
+  matchNumber?: number;
+  matchday?: number;
+  stage: string;
+  embed: EmbedBuilder;
+}): Promise<void> {
+  const guild = await opts.client.guilds.fetch(opts.guildId).catch(() => null);
+  if (!guild) return;
+  const resultsCh = guild.channels.cache.find(
+    (c) =>
+      c.isTextBased() &&
+      ['fixtures-and-results', 'results', 'match-results'].includes(
+        c.name.toLowerCase().replace(/[^a-z0-9-]+/g, '').replace(/^-+|-+$/g, '')
+      )
+  );
+  if (resultsCh && 'send' in resultsCh && resultsCh.id !== opts.stadiumChannelId) {
+    const note =
+      opts.matchNumber && opts.stadiumChannelId
+        ? `📢 **Official Result — Match #${opts.matchNumber}${opts.matchday ? ` (MD ${opts.matchday})` : ''}** • Broadcasted at <#${opts.stadiumChannelId}>`
+        : undefined;
+    await (resultsCh as any).send({ content: note, embeds: [opts.embed] }).catch(() => {});
+  }
+}
+
 export async function runScheduledOrFriendlyMatch(opts: {
   client: Client;
   seasonId: string;
@@ -1507,7 +1756,13 @@ export async function runScheduledOrFriendlyMatch(opts: {
   pitchOverride?: PitchType;
   liveMode: boolean;
   channelId?: string;
-}): Promise<{ success: boolean; message: string; embed?: EmbedBuilder; sim?: SimulatedMatchResult }> {
+}): Promise<{
+  success: boolean;
+  message: string;
+  embed?: EmbedBuilder;
+  sim?: SimulatedMatchResult;
+  stadiumChannelId?: string | null;
+}> {
   let fixture = opts.fixtureId
     ? await prisma.matchFixture.findUnique({ where: { id: opts.fixtureId } })
     : null;
@@ -1515,15 +1770,15 @@ export async function runScheduledOrFriendlyMatch(opts: {
   if (!opts.fixtureId && !opts.homeCode) {
     fixture = await prisma.matchFixture.findFirst({
       where: { seasonId: opts.seasonId, status: 'SCHEDULED' },
-      orderBy: { matchNumber: 'asc' },
+      orderBy: [{ matchday: 'asc' }, { matchNumber: 'asc' }],
     });
   }
 
   let homeCode = opts.homeCode ? resolveTeamCode(opts.homeCode) : null;
   let awayCode = opts.awayCode ? resolveTeamCode(opts.awayCode) : null;
 
-  let homeTeam: TeamInput | null = null;
-  let awayTeam: TeamInput | null = null;
+  let homeTeam: (TeamInput & { stadiumChannelId?: string | null; roleId?: string | null }) | null = null;
+  let awayTeam: (TeamInput & { stadiumChannelId?: string | null; roleId?: string | null }) | null = null;
 
   if (fixture) {
     if (fixture.status === 'COMPLETED') {
@@ -1567,36 +1822,88 @@ export async function runScheduledOrFriendlyMatch(opts: {
   const venue = fixture?.venue || homeTeam.homeVenue;
   const resolvedPitch = opts.pitchOverride ?? ((fixture?.pitchType as PitchType) || (homeTeam.homePitchType as PitchType));
   const isNeutral = Boolean(fixture && !isLeagueStage(fixture.stage));
+  const season = await prisma.leagueSeason.findUnique({
+    where: { id: opts.seasonId },
+    select: { name: true, guildId: true },
+  }).catch(() => null);
+  const guildId = fixture?.guildId || season?.guildId || '';
 
-  if (opts.liveMode && opts.channelId) {
-    const ch = (await opts.client.channels.fetch(opts.channelId).catch(() => null)) as (TextBasedChannel & { send: Function }) | null;
-    if (ch && 'send' in ch) {
-      const season = await prisma.leagueSeason.findUnique({ where: { id: opts.seasonId }, select: { name: true } }).catch(() => null);
-      const { finalEmbed, sim } = await runLiveInteractiveMatch({
-        channel: ch,
-        matchLabel,
-        seasonName: season?.name || 'SEASON 1',
-        matchNumber: fixture?.matchNumber ?? 1,
-        homeTeam,
-        awayTeam,
-        venue,
-        pitchType: resolvedPitch,
-        dewActive: fixture?.dewActive,
-        isNeutralVenue: isNeutral,
-      });
-
-      await persistMatchOutcome({
+  const stadiumTarget = guildId
+    ? await resolveBroadcastStadiumChannel({
+        client: opts.client,
         seasonId: opts.seasonId,
-        fixtureId: fixture?.id,
-        matchNumber: fixture?.matchNumber,
-        stage,
+        guildId,
         homeTeam,
-        awayTeam,
-        sim,
-      });
+        venue,
+        fallbackChannelId: opts.channelId,
+      })
+    : { channel: null, channelId: opts.channelId || null };
 
-      return { success: true, message: '✅ Live interactive broadcast completed!', embed: finalEmbed, sim };
+  const targetChannel = stadiumTarget.channel;
+  const targetChannelId = stadiumTarget.channelId;
+
+  const kickoffMentions = [
+    homeTeam.roleId ? `<@&${homeTeam.roleId}>` : `**${homeTeam.code}**`,
+    awayTeam.roleId ? `<@&${awayTeam.roleId}>` : `**${awayTeam.code}**`,
+  ].join(' vs ');
+
+  if (opts.liveMode && targetChannel) {
+    await targetChannel
+      .send({
+        content: `🏟️ **MATCHDAY LIVE AT ${venue.toUpperCase()}!** — ${kickoffMentions}`,
+        allowedMentions: {
+          roles: [homeTeam.roleId, awayTeam.roleId].filter((r): r is string => Boolean(r)),
+        },
+      })
+      .catch(() => {});
+
+    const { finalEmbed, sim } = await runLiveInteractiveMatch({
+      channel: targetChannel,
+      matchLabel,
+      seasonName: season?.name || 'SEASON 1',
+      matchNumber: fixture?.matchNumber ?? 1,
+      homeTeam,
+      awayTeam,
+      venue,
+      pitchType: resolvedPitch,
+      dewActive: fixture?.dewActive,
+      isNeutralVenue: isNeutral,
+    });
+
+    await persistMatchOutcome({
+      seasonId: opts.seasonId,
+      fixtureId: fixture?.id,
+      matchNumber: fixture?.matchNumber,
+      matchday: fixture?.matchday,
+      stage,
+      homeTeam,
+      awayTeam,
+      sim,
+    });
+
+    if (guildId && stage !== 'FRIENDLY') {
+      await postOfficialResultSummaryFeed({
+        client: opts.client,
+        guildId,
+        seasonId: opts.seasonId,
+        stadiumChannelId: targetChannelId,
+        matchNumber: fixture?.matchNumber,
+        matchday: fixture?.matchday,
+        stage,
+        embed: finalEmbed,
+      });
+      await publishSeasonCalendarToChannel(opts.client, guildId, opts.seasonId).catch(() => {});
     }
+
+    return {
+      success: true,
+      message: targetChannelId
+        ? `✅ Live over-by-over broadcast completed inside <#${targetChannelId}>!`
+        : '✅ Live interactive broadcast completed!',
+      embed: finalEmbed,
+      sim,
+      stadiumChannelId: targetChannelId,
+    };
   }
 
   const sim = simulateT20Match({
@@ -1611,6 +1918,7 @@ export async function runScheduledOrFriendlyMatch(opts: {
     seasonId: opts.seasonId,
     fixtureId: fixture?.id,
     matchNumber: fixture?.matchNumber,
+    matchday: fixture?.matchday,
     stage,
     homeTeam,
     awayTeam,
@@ -1618,7 +1926,38 @@ export async function runScheduledOrFriendlyMatch(opts: {
   });
 
   const finalEmbed = buildMatchResultEmbed({ matchLabel, homeTeam, awayTeam, venue, sim });
-  return { success: true, message: '✅ Match simulated!', embed: finalEmbed, sim };
+  if (targetChannel && targetChannelId && targetChannelId !== opts.channelId) {
+    await targetChannel
+      .send({
+        content: `🏟️ **${matchLabel}** • ${kickoffMentions}`,
+        embeds: [finalEmbed],
+        allowedMentions: {
+          roles: [homeTeam.roleId, awayTeam.roleId].filter((r): r is string => Boolean(r)),
+        },
+      })
+      .catch(() => {});
+  }
+  if (guildId && stage !== 'FRIENDLY') {
+    await postOfficialResultSummaryFeed({
+      client: opts.client,
+      guildId,
+      seasonId: opts.seasonId,
+      stadiumChannelId: targetChannelId,
+      matchNumber: fixture?.matchNumber,
+      matchday: fixture?.matchday,
+      stage,
+      embed: finalEmbed,
+    });
+    await publishSeasonCalendarToChannel(opts.client, guildId, opts.seasonId).catch(() => {});
+  }
+
+  return {
+    success: true,
+    message: targetChannelId ? `✅ Match simulated & posted in <#${targetChannelId}>!` : '✅ Match simulated!',
+    embed: finalEmbed,
+    sim,
+    stadiumChannelId: targetChannelId,
+  };
 }
 
 export async function getSeasonStandings(seasonId: string) {

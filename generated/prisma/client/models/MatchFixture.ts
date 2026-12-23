@@ -28,6 +28,7 @@ export type AggregateMatchFixture = {
 
 export type MatchFixtureAvgAggregateOutputType = {
   matchNumber: number | null
+  matchday: number | null
   homeRuns: number | null
   homeWickets: number | null
   awayRuns: number | null
@@ -36,6 +37,7 @@ export type MatchFixtureAvgAggregateOutputType = {
 
 export type MatchFixtureSumAggregateOutputType = {
   matchNumber: number | null
+  matchday: number | null
   homeRuns: number | null
   homeWickets: number | null
   awayRuns: number | null
@@ -47,6 +49,7 @@ export type MatchFixtureMinAggregateOutputType = {
   seasonId: string | null
   guildId: string | null
   matchNumber: number | null
+  matchday: number | null
   stage: string | null
   homeTeamId: string | null
   awayTeamId: string | null
@@ -77,6 +80,7 @@ export type MatchFixtureMaxAggregateOutputType = {
   seasonId: string | null
   guildId: string | null
   matchNumber: number | null
+  matchday: number | null
   stage: string | null
   homeTeamId: string | null
   awayTeamId: string | null
@@ -107,6 +111,7 @@ export type MatchFixtureCountAggregateOutputType = {
   seasonId: number
   guildId: number
   matchNumber: number
+  matchday: number
   stage: number
   homeTeamId: number
   awayTeamId: number
@@ -136,6 +141,7 @@ export type MatchFixtureCountAggregateOutputType = {
 
 export type MatchFixtureAvgAggregateInputType = {
   matchNumber?: true
+  matchday?: true
   homeRuns?: true
   homeWickets?: true
   awayRuns?: true
@@ -144,6 +150,7 @@ export type MatchFixtureAvgAggregateInputType = {
 
 export type MatchFixtureSumAggregateInputType = {
   matchNumber?: true
+  matchday?: true
   homeRuns?: true
   homeWickets?: true
   awayRuns?: true
@@ -155,6 +162,7 @@ export type MatchFixtureMinAggregateInputType = {
   seasonId?: true
   guildId?: true
   matchNumber?: true
+  matchday?: true
   stage?: true
   homeTeamId?: true
   awayTeamId?: true
@@ -185,6 +193,7 @@ export type MatchFixtureMaxAggregateInputType = {
   seasonId?: true
   guildId?: true
   matchNumber?: true
+  matchday?: true
   stage?: true
   homeTeamId?: true
   awayTeamId?: true
@@ -215,6 +224,7 @@ export type MatchFixtureCountAggregateInputType = {
   seasonId?: true
   guildId?: true
   matchNumber?: true
+  matchday?: true
   stage?: true
   homeTeamId?: true
   awayTeamId?: true
@@ -332,6 +342,7 @@ export type MatchFixtureGroupByOutputType = {
   seasonId: string
   guildId: string
   matchNumber: number
+  matchday: number
   stage: string
   homeTeamId: string
   awayTeamId: string
@@ -385,6 +396,7 @@ export type MatchFixtureWhereInput = {
   seasonId?: Prisma.StringFilter<"MatchFixture"> | string
   guildId?: Prisma.StringFilter<"MatchFixture"> | string
   matchNumber?: Prisma.IntFilter<"MatchFixture"> | number
+  matchday?: Prisma.IntFilter<"MatchFixture"> | number
   stage?: Prisma.StringFilter<"MatchFixture"> | string
   homeTeamId?: Prisma.StringFilter<"MatchFixture"> | string
   awayTeamId?: Prisma.StringFilter<"MatchFixture"> | string
@@ -418,6 +430,7 @@ export type MatchFixtureOrderByWithRelationInput = {
   seasonId?: Prisma.SortOrder
   guildId?: Prisma.SortOrder
   matchNumber?: Prisma.SortOrder
+  matchday?: Prisma.SortOrder
   stage?: Prisma.SortOrder
   homeTeamId?: Prisma.SortOrder
   awayTeamId?: Prisma.SortOrder
@@ -455,6 +468,7 @@ export type MatchFixtureWhereUniqueInput = Prisma.AtLeast<{
   seasonId?: Prisma.StringFilter<"MatchFixture"> | string
   guildId?: Prisma.StringFilter<"MatchFixture"> | string
   matchNumber?: Prisma.IntFilter<"MatchFixture"> | number
+  matchday?: Prisma.IntFilter<"MatchFixture"> | number
   stage?: Prisma.StringFilter<"MatchFixture"> | string
   homeTeamId?: Prisma.StringFilter<"MatchFixture"> | string
   awayTeamId?: Prisma.StringFilter<"MatchFixture"> | string
@@ -488,6 +502,7 @@ export type MatchFixtureOrderByWithAggregationInput = {
   seasonId?: Prisma.SortOrder
   guildId?: Prisma.SortOrder
   matchNumber?: Prisma.SortOrder
+  matchday?: Prisma.SortOrder
   stage?: Prisma.SortOrder
   homeTeamId?: Prisma.SortOrder
   awayTeamId?: Prisma.SortOrder
@@ -526,6 +541,7 @@ export type MatchFixtureScalarWhereWithAggregatesInput = {
   seasonId?: Prisma.StringWithAggregatesFilter<"MatchFixture"> | string
   guildId?: Prisma.StringWithAggregatesFilter<"MatchFixture"> | string
   matchNumber?: Prisma.IntWithAggregatesFilter<"MatchFixture"> | number
+  matchday?: Prisma.IntWithAggregatesFilter<"MatchFixture"> | number
   stage?: Prisma.StringWithAggregatesFilter<"MatchFixture"> | string
   homeTeamId?: Prisma.StringWithAggregatesFilter<"MatchFixture"> | string
   awayTeamId?: Prisma.StringWithAggregatesFilter<"MatchFixture"> | string
@@ -555,6 +571,7 @@ export type MatchFixtureCreateInput = {
   id?: string
   guildId: string
   matchNumber: number
+  matchday?: number
   stage?: string
   venue: string
   pitchType: string
@@ -586,6 +603,7 @@ export type MatchFixtureUncheckedCreateInput = {
   seasonId: string
   guildId: string
   matchNumber: number
+  matchday?: number
   stage?: string
   homeTeamId: string
   awayTeamId: string
@@ -615,6 +633,7 @@ export type MatchFixtureUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
   matchNumber?: Prisma.IntFieldUpdateOperationsInput | number
+  matchday?: Prisma.IntFieldUpdateOperationsInput | number
   stage?: Prisma.StringFieldUpdateOperationsInput | string
   venue?: Prisma.StringFieldUpdateOperationsInput | string
   pitchType?: Prisma.StringFieldUpdateOperationsInput | string
@@ -646,6 +665,7 @@ export type MatchFixtureUncheckedUpdateInput = {
   seasonId?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
   matchNumber?: Prisma.IntFieldUpdateOperationsInput | number
+  matchday?: Prisma.IntFieldUpdateOperationsInput | number
   stage?: Prisma.StringFieldUpdateOperationsInput | string
   homeTeamId?: Prisma.StringFieldUpdateOperationsInput | string
   awayTeamId?: Prisma.StringFieldUpdateOperationsInput | string
@@ -676,6 +696,7 @@ export type MatchFixtureCreateManyInput = {
   seasonId: string
   guildId: string
   matchNumber: number
+  matchday?: number
   stage?: string
   homeTeamId: string
   awayTeamId: string
@@ -705,6 +726,7 @@ export type MatchFixtureUpdateManyMutationInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
   matchNumber?: Prisma.IntFieldUpdateOperationsInput | number
+  matchday?: Prisma.IntFieldUpdateOperationsInput | number
   stage?: Prisma.StringFieldUpdateOperationsInput | string
   venue?: Prisma.StringFieldUpdateOperationsInput | string
   pitchType?: Prisma.StringFieldUpdateOperationsInput | string
@@ -733,6 +755,7 @@ export type MatchFixtureUncheckedUpdateManyInput = {
   seasonId?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
   matchNumber?: Prisma.IntFieldUpdateOperationsInput | number
+  matchday?: Prisma.IntFieldUpdateOperationsInput | number
   stage?: Prisma.StringFieldUpdateOperationsInput | string
   homeTeamId?: Prisma.StringFieldUpdateOperationsInput | string
   awayTeamId?: Prisma.StringFieldUpdateOperationsInput | string
@@ -778,6 +801,7 @@ export type MatchFixtureCountOrderByAggregateInput = {
   seasonId?: Prisma.SortOrder
   guildId?: Prisma.SortOrder
   matchNumber?: Prisma.SortOrder
+  matchday?: Prisma.SortOrder
   stage?: Prisma.SortOrder
   homeTeamId?: Prisma.SortOrder
   awayTeamId?: Prisma.SortOrder
@@ -805,6 +829,7 @@ export type MatchFixtureCountOrderByAggregateInput = {
 
 export type MatchFixtureAvgOrderByAggregateInput = {
   matchNumber?: Prisma.SortOrder
+  matchday?: Prisma.SortOrder
   homeRuns?: Prisma.SortOrder
   homeWickets?: Prisma.SortOrder
   awayRuns?: Prisma.SortOrder
@@ -816,6 +841,7 @@ export type MatchFixtureMaxOrderByAggregateInput = {
   seasonId?: Prisma.SortOrder
   guildId?: Prisma.SortOrder
   matchNumber?: Prisma.SortOrder
+  matchday?: Prisma.SortOrder
   stage?: Prisma.SortOrder
   homeTeamId?: Prisma.SortOrder
   awayTeamId?: Prisma.SortOrder
@@ -846,6 +872,7 @@ export type MatchFixtureMinOrderByAggregateInput = {
   seasonId?: Prisma.SortOrder
   guildId?: Prisma.SortOrder
   matchNumber?: Prisma.SortOrder
+  matchday?: Prisma.SortOrder
   stage?: Prisma.SortOrder
   homeTeamId?: Prisma.SortOrder
   awayTeamId?: Prisma.SortOrder
@@ -873,6 +900,7 @@ export type MatchFixtureMinOrderByAggregateInput = {
 
 export type MatchFixtureSumOrderByAggregateInput = {
   matchNumber?: Prisma.SortOrder
+  matchday?: Prisma.SortOrder
   homeRuns?: Prisma.SortOrder
   homeWickets?: Prisma.SortOrder
   awayRuns?: Prisma.SortOrder
@@ -1009,6 +1037,7 @@ export type MatchFixtureCreateWithoutSeasonInput = {
   id?: string
   guildId: string
   matchNumber: number
+  matchday?: number
   stage?: string
   venue: string
   pitchType: string
@@ -1038,6 +1067,7 @@ export type MatchFixtureUncheckedCreateWithoutSeasonInput = {
   id?: string
   guildId: string
   matchNumber: number
+  matchday?: number
   stage?: string
   homeTeamId: string
   awayTeamId: string
@@ -1097,6 +1127,7 @@ export type MatchFixtureScalarWhereInput = {
   seasonId?: Prisma.StringFilter<"MatchFixture"> | string
   guildId?: Prisma.StringFilter<"MatchFixture"> | string
   matchNumber?: Prisma.IntFilter<"MatchFixture"> | number
+  matchday?: Prisma.IntFilter<"MatchFixture"> | number
   stage?: Prisma.StringFilter<"MatchFixture"> | string
   homeTeamId?: Prisma.StringFilter<"MatchFixture"> | string
   awayTeamId?: Prisma.StringFilter<"MatchFixture"> | string
@@ -1126,6 +1157,7 @@ export type MatchFixtureCreateWithoutHomeTeamInput = {
   id?: string
   guildId: string
   matchNumber: number
+  matchday?: number
   stage?: string
   venue: string
   pitchType: string
@@ -1156,6 +1188,7 @@ export type MatchFixtureUncheckedCreateWithoutHomeTeamInput = {
   seasonId: string
   guildId: string
   matchNumber: number
+  matchday?: number
   stage?: string
   awayTeamId: string
   venue: string
@@ -1194,6 +1227,7 @@ export type MatchFixtureCreateWithoutAwayTeamInput = {
   id?: string
   guildId: string
   matchNumber: number
+  matchday?: number
   stage?: string
   venue: string
   pitchType: string
@@ -1224,6 +1258,7 @@ export type MatchFixtureUncheckedCreateWithoutAwayTeamInput = {
   seasonId: string
   guildId: string
   matchNumber: number
+  matchday?: number
   stage?: string
   homeTeamId: string
   venue: string
@@ -1294,6 +1329,7 @@ export type MatchFixtureCreateManySeasonInput = {
   id?: string
   guildId: string
   matchNumber: number
+  matchday?: number
   stage?: string
   homeTeamId: string
   awayTeamId: string
@@ -1323,6 +1359,7 @@ export type MatchFixtureUpdateWithoutSeasonInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
   matchNumber?: Prisma.IntFieldUpdateOperationsInput | number
+  matchday?: Prisma.IntFieldUpdateOperationsInput | number
   stage?: Prisma.StringFieldUpdateOperationsInput | string
   venue?: Prisma.StringFieldUpdateOperationsInput | string
   pitchType?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1352,6 +1389,7 @@ export type MatchFixtureUncheckedUpdateWithoutSeasonInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
   matchNumber?: Prisma.IntFieldUpdateOperationsInput | number
+  matchday?: Prisma.IntFieldUpdateOperationsInput | number
   stage?: Prisma.StringFieldUpdateOperationsInput | string
   homeTeamId?: Prisma.StringFieldUpdateOperationsInput | string
   awayTeamId?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1381,6 +1419,7 @@ export type MatchFixtureUncheckedUpdateManyWithoutSeasonInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
   matchNumber?: Prisma.IntFieldUpdateOperationsInput | number
+  matchday?: Prisma.IntFieldUpdateOperationsInput | number
   stage?: Prisma.StringFieldUpdateOperationsInput | string
   homeTeamId?: Prisma.StringFieldUpdateOperationsInput | string
   awayTeamId?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1411,6 +1450,7 @@ export type MatchFixtureCreateManyHomeTeamInput = {
   seasonId: string
   guildId: string
   matchNumber: number
+  matchday?: number
   stage?: string
   awayTeamId: string
   venue: string
@@ -1440,6 +1480,7 @@ export type MatchFixtureCreateManyAwayTeamInput = {
   seasonId: string
   guildId: string
   matchNumber: number
+  matchday?: number
   stage?: string
   homeTeamId: string
   venue: string
@@ -1468,6 +1509,7 @@ export type MatchFixtureUpdateWithoutHomeTeamInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
   matchNumber?: Prisma.IntFieldUpdateOperationsInput | number
+  matchday?: Prisma.IntFieldUpdateOperationsInput | number
   stage?: Prisma.StringFieldUpdateOperationsInput | string
   venue?: Prisma.StringFieldUpdateOperationsInput | string
   pitchType?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1498,6 +1540,7 @@ export type MatchFixtureUncheckedUpdateWithoutHomeTeamInput = {
   seasonId?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
   matchNumber?: Prisma.IntFieldUpdateOperationsInput | number
+  matchday?: Prisma.IntFieldUpdateOperationsInput | number
   stage?: Prisma.StringFieldUpdateOperationsInput | string
   awayTeamId?: Prisma.StringFieldUpdateOperationsInput | string
   venue?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1527,6 +1570,7 @@ export type MatchFixtureUncheckedUpdateManyWithoutHomeTeamInput = {
   seasonId?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
   matchNumber?: Prisma.IntFieldUpdateOperationsInput | number
+  matchday?: Prisma.IntFieldUpdateOperationsInput | number
   stage?: Prisma.StringFieldUpdateOperationsInput | string
   awayTeamId?: Prisma.StringFieldUpdateOperationsInput | string
   venue?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1555,6 +1599,7 @@ export type MatchFixtureUpdateWithoutAwayTeamInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
   matchNumber?: Prisma.IntFieldUpdateOperationsInput | number
+  matchday?: Prisma.IntFieldUpdateOperationsInput | number
   stage?: Prisma.StringFieldUpdateOperationsInput | string
   venue?: Prisma.StringFieldUpdateOperationsInput | string
   pitchType?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1585,6 +1630,7 @@ export type MatchFixtureUncheckedUpdateWithoutAwayTeamInput = {
   seasonId?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
   matchNumber?: Prisma.IntFieldUpdateOperationsInput | number
+  matchday?: Prisma.IntFieldUpdateOperationsInput | number
   stage?: Prisma.StringFieldUpdateOperationsInput | string
   homeTeamId?: Prisma.StringFieldUpdateOperationsInput | string
   venue?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1614,6 +1660,7 @@ export type MatchFixtureUncheckedUpdateManyWithoutAwayTeamInput = {
   seasonId?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
   matchNumber?: Prisma.IntFieldUpdateOperationsInput | number
+  matchday?: Prisma.IntFieldUpdateOperationsInput | number
   stage?: Prisma.StringFieldUpdateOperationsInput | string
   homeTeamId?: Prisma.StringFieldUpdateOperationsInput | string
   venue?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1645,6 +1692,7 @@ export type MatchFixtureSelect<ExtArgs extends runtime.Types.Extensions.Internal
   seasonId?: boolean
   guildId?: boolean
   matchNumber?: boolean
+  matchday?: boolean
   stage?: boolean
   homeTeamId?: boolean
   awayTeamId?: boolean
@@ -1678,6 +1726,7 @@ export type MatchFixtureSelectCreateManyAndReturn<ExtArgs extends runtime.Types.
   seasonId?: boolean
   guildId?: boolean
   matchNumber?: boolean
+  matchday?: boolean
   stage?: boolean
   homeTeamId?: boolean
   awayTeamId?: boolean
@@ -1711,6 +1760,7 @@ export type MatchFixtureSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.
   seasonId?: boolean
   guildId?: boolean
   matchNumber?: boolean
+  matchday?: boolean
   stage?: boolean
   homeTeamId?: boolean
   awayTeamId?: boolean
@@ -1744,6 +1794,7 @@ export type MatchFixtureSelectScalar = {
   seasonId?: boolean
   guildId?: boolean
   matchNumber?: boolean
+  matchday?: boolean
   stage?: boolean
   homeTeamId?: boolean
   awayTeamId?: boolean
@@ -1769,7 +1820,7 @@ export type MatchFixtureSelectScalar = {
   createdAt?: boolean
 }
 
-export type MatchFixtureOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "seasonId" | "guildId" | "matchNumber" | "stage" | "homeTeamId" | "awayTeamId" | "venue" | "pitchType" | "weather" | "dewActive" | "status" | "tossWinnerId" | "tossDecision" | "winnerTeamId" | "winMargin" | "potmPlayerId" | "homeRuns" | "homeWickets" | "homeOvers" | "awayRuns" | "awayWickets" | "awayOvers" | "scorecardJson" | "messageId" | "playedAt" | "createdAt", ExtArgs["result"]["matchFixture"]>
+export type MatchFixtureOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "seasonId" | "guildId" | "matchNumber" | "matchday" | "stage" | "homeTeamId" | "awayTeamId" | "venue" | "pitchType" | "weather" | "dewActive" | "status" | "tossWinnerId" | "tossDecision" | "winnerTeamId" | "winMargin" | "potmPlayerId" | "homeRuns" | "homeWickets" | "homeOvers" | "awayRuns" | "awayWickets" | "awayOvers" | "scorecardJson" | "messageId" | "playedAt" | "createdAt", ExtArgs["result"]["matchFixture"]>
 export type MatchFixtureInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   season?: boolean | Prisma.LeagueSeasonDefaultArgs<ExtArgs>
   homeTeam?: boolean | Prisma.FranchiseTeamDefaultArgs<ExtArgs>
@@ -1798,6 +1849,7 @@ export type $MatchFixturePayload<ExtArgs extends runtime.Types.Extensions.Intern
     seasonId: string
     guildId: string
     matchNumber: number
+    matchday: number
     stage: string
     homeTeamId: string
     awayTeamId: string
@@ -2251,6 +2303,7 @@ export interface MatchFixtureFieldRefs {
   readonly seasonId: Prisma.FieldRef<"MatchFixture", 'String'>
   readonly guildId: Prisma.FieldRef<"MatchFixture", 'String'>
   readonly matchNumber: Prisma.FieldRef<"MatchFixture", 'Int'>
+  readonly matchday: Prisma.FieldRef<"MatchFixture", 'Int'>
   readonly stage: Prisma.FieldRef<"MatchFixture", 'String'>
   readonly homeTeamId: Prisma.FieldRef<"MatchFixture", 'String'>
   readonly awayTeamId: Prisma.FieldRef<"MatchFixture", 'String'>

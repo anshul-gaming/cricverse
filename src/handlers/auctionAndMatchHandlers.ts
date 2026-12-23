@@ -32,6 +32,7 @@ import { getOrCreateActiveSeason } from '../services/seasonService.js';
 import {
   applyAuctionRoomPermissions,
   isMemberAdvisor,
+  resolveUserTeam,
   switchTeamActiveBidder,
   syncAllSeasonBidders,
 } from '../services/registrationService.js';
@@ -76,6 +77,8 @@ import {
   getSeasonLeaderboards,
   getSeasonPlayoffBracketSnapshot,
   getSeasonStandings,
+  publishSeasonCalendarToChannel,
+  resolveActiveMatchday,
   runScheduledOrFriendlyMatch,
   type ScheduleFormatMode,
 } from '../services/tournamentService.js';
@@ -614,7 +617,34 @@ export async function cmdScheduleGenerate(
   }
   const { season } = await getOrCreateActiveSeason(guildId);
   const res = await generateSeasonSchedule(season.id, guildId, format, { reshuffleGroups });
+  if (res.success) {
+    const cal = await publishSeasonCalendarToChannel(src.client, guildId, season.id).catch(() => ({ ok: false }));
+    await replySource(
+      src,
+      res.message + (cal.ok && 'channelId' in cal && cal.channelId ? `\n📅 Synced full calendar to <#${cal.channelId}>!` : '')
+    );
+    return;
+  }
   await replySource(src, res.message);
+}
+
+export async function cmdScheduleCalendar(src: CommandSource): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  if (!isHeadAdminOrOwner(src)) {
+    await replySource(src, { content: MATCH_LOCKED_MSG, ephemeral: true });
+    return;
+  }
+  const { season } = await getOrCreateActiveSeason(guildId);
+  const cal = await publishSeasonCalendarToChannel(src.client, guildId, season.id);
+  if (!cal.ok || !cal.channelId) {
+    await replySource(
+      src,
+      '❌ No `#calendar` channel found yet! Run `/setup` first so CricVerse creates `#calendar` & all 12 Stadium channels.'
+    );
+    return;
+  }
+  await replySource(src, `📅 Updated Season Calendar & Active Matchday board in <#${cal.channelId}>!`);
 }
 
 export async function cmdScheduleGroups(src: CommandSource): Promise<void> {
@@ -777,35 +807,60 @@ export async function cmdScheduleBracket(src: CommandSource): Promise<void> {
   await replySource(src, { embeds: [embed], files: [att] });
 }
 
-export async function cmdScheduleList(src: CommandSource, mode: 'FIXTURES' | 'RESULTS' = 'FIXTURES'): Promise<void> {
-  const guildId = getSourceGuildId(src);
-  if (!guildId) return;
-  await deferIfSlash(src, false);
-  const { season } = await getOrCreateActiveSeason(guildId);
-
-  const [upcoming, completed] = await Promise.all([
+export async function buildMatchdaySchedulePayload(seasonId: string, requestedMd?: number) {
+  const [season, allFixtures] = await Promise.all([
+    prisma.leagueSeason.findUnique({ where: { id: seasonId } }),
     prisma.matchFixture.findMany({
-      where: { seasonId: season.id, status: 'SCHEDULED' },
+      where: { seasonId },
       include: { homeTeam: true, awayTeam: true },
-      orderBy: { matchNumber: 'asc' },
-      take: 10,
-    }),
-    prisma.matchFixture.findMany({
-      where: { seasonId: season.id, status: 'COMPLETED' },
-      include: { homeTeam: true, awayTeam: true },
-      orderBy: { matchNumber: 'desc' },
-      take: 10,
+      orderBy: [{ matchday: 'asc' }, { matchNumber: 'asc' }],
     }),
   ]);
+  const seasonName = season?.name || 'Season 1';
+  if (allFixtures.length === 0) {
+    return {
+      embeds: [
+        new EmbedBuilder()
+          .setColor('#38BDF8')
+          .setTitle(`📅 IPL Schedule — ${seasonName}`)
+          .setDescription('*No league fixtures generated yet. Head Admin / Owner can run `/schedule generate`.*'),
+      ],
+      components: [],
+      files: [] as AttachmentBuilder[],
+    };
+  }
 
-  const targetList = mode === 'RESULTS' ? completed : upcoming;
+  const mdNumbers = Array.from(new Set(allFixtures.map((f) => f.matchday))).sort((a, b) => a - b);
+  const activeMd = await resolveActiveMatchday(seasonId);
+  const targetMd =
+    requestedMd && mdNumbers.includes(requestedMd)
+      ? requestedMd
+      : requestedMd
+      ? Math.min(Math.max(1, requestedMd), mdNumbers[mdNumbers.length - 1])
+      : activeMd;
+  const mdIdx = mdNumbers.indexOf(targetMd);
+  const prevMd = mdIdx > 0 ? mdNumbers[mdIdx - 1] : null;
+  const nextMd = mdIdx >= 0 && mdIdx < mdNumbers.length - 1 ? mdNumbers[mdIdx + 1] : null;
+
+  const list = allFixtures.filter((f) => f.matchday === targetMd);
+  const lines = list.map((f) => {
+    const stTag = f.homeTeam.stadiumChannelId ? `<#${f.homeTeam.stadiumChannelId}>` : `*${f.venue}*`;
+    const statusText =
+      f.status === 'COMPLETED'
+        ? `✅ ${f.homeTeam.code} ${f.homeRuns}/${f.homeWickets} vs ${f.awayTeam.code} ${f.awayRuns}/${f.awayWickets} — *${f.winMargin}*`
+        : `${f.homeTeam.emoji} **${f.homeTeam.code}** vs ${f.awayTeam.emoji} **${f.awayTeam.code}**`;
+    return `**#${f.matchNumber}** [${formatFixtureStageLabel(f.stage)}] ${statusText} • 🏟️ ${stTag}`;
+  });
+
+  const allCompleted = list.length > 0 && list.every((f) => f.status === 'COMPLETED');
+  const cardMode: 'FIXTURES' | 'RESULTS' = allCompleted ? 'RESULTS' : 'FIXTURES';
   const png =
-    targetList.length > 0
+    list.length > 0
       ? await renderIplFixturesOrResultsCard(
-          season.name,
-          mode === 'RESULTS' ? 'OFFICIAL MATCH RESULTS' : 'UPCOMING IPL FIXTURES',
-          mode,
-          targetList.map((f) => ({
+          seasonName,
+          `MATCHDAY ${targetMd} ${cardMode}`,
+          cardMode,
+          list.map((f) => ({
             matchNumber: f.matchNumber,
             stage: formatFixtureStageLabel(f.stage),
             status: f.status,
@@ -825,39 +880,188 @@ export async function cmdScheduleList(src: CommandSource, mode: 'FIXTURES' | 'RE
         ).catch(() => null)
       : null;
 
-  const upText =
-    upcoming.length > 0
-      ? upcoming
-          .slice(0, 8)
-          .map(
-            (f) =>
-              `**#${f.matchNumber}** [${formatFixtureStageLabel(f.stage)}] ${f.homeTeam.emoji} **${f.homeTeam.code}** vs ${f.awayTeam.emoji} **${f.awayTeam.code}** — *${f.venue}*`
-          )
-          .join('\n')
-      : '*No upcoming fixtures scheduled.*';
+  const embed = new EmbedBuilder()
+    .setColor(allCompleted ? '#22C55E' : '#38BDF8')
+    .setTitle(`📅 Matchday ${targetMd} of ${mdNumbers[mdNumbers.length - 1]} — ${seasonName}`)
+    .setDescription(lines.join('\n').slice(0, 4000))
+    .setFooter({ text: `Active Matchday: ${activeMd} • Use -fixtures <md> or -fixtures mine` });
+
+  const navRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`schedbtn:md:${seasonId}:${prevMd ?? targetMd}`)
+      .setLabel('◀ Prev MD')
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(prevMd === null),
+    new ButtonBuilder()
+      .setCustomId(`schedbtn:md:${seasonId}:${nextMd ?? targetMd}`)
+      .setLabel('Next MD ▶')
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(nextMd === null),
+    new ButtonBuilder()
+      .setCustomId(`schedbtn:mine:${seasonId}`)
+      .setLabel('My Team Schedule')
+      .setEmoji('📍')
+      .setStyle(ButtonStyle.Primary),
+    new ButtonBuilder()
+      .setCustomId(`schedbtn:bracket:${seasonId}`)
+      .setLabel('Playoff Bracket')
+      .setEmoji('🏆')
+      .setStyle(ButtonStyle.Success)
+  );
+
+  const files: AttachmentBuilder[] = [];
+  if (png) {
+    const fname = `ipl_md_${targetMd}.png`;
+    files.push(new AttachmentBuilder(png, { name: fname }));
+    embed.setImage(`attachment://${fname}`);
+  }
+  return { embeds: [embed], components: [navRow], files };
+}
+
+export async function buildTeamFixturesPayload(seasonId: string, teamId: string) {
+  const [team, fixtures] = await Promise.all([
+    prisma.franchiseTeam.findUnique({ where: { id: teamId } }),
+    prisma.matchFixture.findMany({
+      where: {
+        seasonId,
+        OR: [{ homeTeamId: teamId }, { awayTeamId: teamId }],
+      },
+      include: { homeTeam: true, awayTeam: true },
+      orderBy: [{ matchday: 'asc' }, { matchNumber: 'asc' }],
+    }),
+  ]);
+  if (!team) {
+    return { content: '❌ Franchise not found.', embeds: [], components: [], files: [] as AttachmentBuilder[] };
+  }
+
+  const lines = fixtures.map((f) => {
+    const isHome = f.homeTeamId === team.id;
+    const opp = isHome ? f.awayTeam : f.homeTeam;
+    const haTag = isHome ? '🏠 HOME' : '✈️ AWAY';
+    const stTag = f.homeTeam.stadiumChannelId ? `<#${f.homeTeam.stadiumChannelId}>` : f.venue.split(',')[0];
+    if (f.status === 'COMPLETED') {
+      const won = f.winnerTeamId === team.id;
+      return `${won ? '🟢' : '🔴'} **MD ${String(f.matchday).padStart(2, '0')}** (#${f.matchNumber}) ${haTag} vs ${opp.emoji}**${opp.code}** — ${f.homeTeam.code} ${f.homeRuns}/${f.homeWickets} vs ${f.awayTeam.code} ${f.awayRuns}/${f.awayWickets} (*${f.winMargin}*)`;
+    }
+    return `🗓️ **MD ${String(f.matchday).padStart(2, '0')}** (#${f.matchNumber} • ${formatFixtureStageLabel(f.stage)}) ${haTag} vs ${opp.emoji}**${opp.code}** • 🏟️ ${stTag}`;
+  });
+
+  const played = fixtures.filter((f) => f.status === 'COMPLETED').length;
+  const homeTotal = fixtures.filter((f) => f.homeTeamId === team.id).length;
+  const embed = new EmbedBuilder()
+    .setColor(team.colorHex as `#${string}`)
+    .setTitle(`📍 ${team.emoji} ${team.name} — Season Schedule (${fixtures.length} Matches)`)
+    .setDescription(
+      `**Group:** ${team.leagueGroup === 'G1' ? '🔹 Group 1' : team.leagueGroup === 'G2' ? '🔸 Group 2' : 'Single League'} • ` +
+        `**Home/Away:** ${homeTotal}H / ${fixtures.length - homeTotal}A • **Played:** ${played}/${fixtures.length}\n\n` +
+        (lines.join('\n').slice(0, 3850) || '*No matches scheduled yet.*')
+    )
+    .setFooter({ text: 'Use -fixtures <matchday> to inspect full Matchday boards' });
+
+  return { embeds: [embed], components: [], files: [] as AttachmentBuilder[] };
+}
+
+export async function cmdScheduleList(
+  src: CommandSource,
+  mode: 'FIXTURES' | 'RESULTS' = 'FIXTURES',
+  opts: { matchday?: number; filter?: string } = {}
+): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  await deferIfSlash(src, false);
+  const { season } = await getOrCreateActiveSeason(guildId);
+
+  if (opts.filter) {
+    const low = opts.filter.trim().toLowerCase();
+    if (low === 'mine' || low === 'my' || low === 'me') {
+      const user = getSourceUser(src);
+      const roleIds =
+        src.member && 'roles' in src.member && src.member.roles && 'cache' in (src.member.roles as any)
+          ? Array.from((src.member.roles as any).cache.keys())
+          : [];
+      const myTeam = await resolveUserTeam(season.id, user.id, roleIds as string[]);
+      if (!myTeam) {
+        await replySource(src, {
+          content: '❌ You are not managing or co-managing an IPL franchise in this season yet (`-fixtures <team>` e.g. `-fixtures mi`).',
+          ephemeral: true,
+        });
+        return;
+      }
+      const teamPayload = await buildTeamFixturesPayload(season.id, myTeam.id);
+      await replySource(src, teamPayload);
+      return;
+    }
+
+    const code = resolveTeamCode(opts.filter);
+    if (code) {
+      const targetTeam = await prisma.franchiseTeam.findUnique({
+        where: { seasonId_code: { seasonId: season.id, code } },
+      });
+      if (targetTeam) {
+        const teamPayload = await buildTeamFixturesPayload(season.id, targetTeam.id);
+        await replySource(src, teamPayload);
+        return;
+      }
+    }
+  }
+
+  if (mode === 'FIXTURES') {
+    const mdPayload = await buildMatchdaySchedulePayload(season.id, opts.matchday);
+    await replySource(src, mdPayload);
+    return;
+  }
+
+  const completed = await prisma.matchFixture.findMany({
+    where: { seasonId: season.id, status: 'COMPLETED', ...(opts.matchday ? { matchday: opts.matchday } : {}) },
+    include: { homeTeam: true, awayTeam: true },
+    orderBy: [{ matchNumber: 'desc' }],
+    take: 10,
+  });
+
+  const png =
+    completed.length > 0
+      ? await renderIplFixturesOrResultsCard(
+          season.name,
+          opts.matchday ? `MATCHDAY ${opts.matchday} RESULTS` : 'OFFICIAL MATCH RESULTS',
+          'RESULTS',
+          completed.map((f) => ({
+            matchNumber: f.matchNumber,
+            stage: formatFixtureStageLabel(f.stage),
+            status: f.status,
+            homeCode: f.homeTeam.code,
+            homeName: f.homeTeam.name,
+            homeLogoUrl: f.homeTeam.logoUrl,
+            homeRuns: f.homeRuns,
+            homeWickets: f.homeWickets,
+            awayCode: f.awayTeam.code,
+            awayName: f.awayTeam.name,
+            awayLogoUrl: f.awayTeam.logoUrl,
+            awayRuns: f.awayRuns,
+            awayWickets: f.awayWickets,
+            venue: f.venue,
+            winMargin: f.winMargin,
+          }))
+        ).catch(() => null)
+      : null;
 
   const doneText =
     completed.length > 0
       ? completed
-          .slice(0, 6)
           .map(
             (f) =>
-              `**#${f.matchNumber}** ${f.homeTeam.code} ${f.homeRuns}/${f.homeWickets} vs ${f.awayTeam.code} ${f.awayRuns}/${f.awayWickets} — *${f.winMargin}*`
+              `**#${f.matchNumber}** (MD ${f.matchday}) ${f.homeTeam.code} ${f.homeRuns}/${f.homeWickets} vs ${f.awayTeam.code} ${f.awayRuns}/${f.awayWickets} — *${f.winMargin}*`
           )
           .join('\n')
       : '*No matches completed yet.*';
 
   const embed = new EmbedBuilder()
-    .setColor('#38BDF8')
-    .setTitle(`📅 IPL ${mode === 'RESULTS' ? 'Results' : 'Schedule'} — ${season.name}`)
-    .addFields(
-      { name: '⏭️ Upcoming Fixtures', value: upText },
-      { name: '✅ Recent Results', value: doneText }
-    );
+    .setColor('#22C55E')
+    .setTitle(`✅ IPL ${opts.matchday ? `Matchday ${opts.matchday} ` : ''}Results — ${season.name}`)
+    .setDescription(doneText);
 
   if (png) {
-    const att = new AttachmentBuilder(png, { name: `ipl_${mode.toLowerCase()}.png` });
-    embed.setImage(`attachment://ipl_${mode.toLowerCase()}.png`);
+    const att = new AttachmentBuilder(png, { name: 'ipl_results.png' });
+    embed.setImage('attachment://ipl_results.png');
     await replySource(src, { embeds: [embed], files: [att] });
   } else {
     await replySource(src, { embeds: [embed] });
@@ -873,6 +1077,9 @@ export async function cmdSchedulePlayoffs(src: CommandSource): Promise<void> {
   }
   const { season } = await getOrCreateActiveSeason(guildId);
   const res = await generatePlayoffsForSeason(season.id, guildId);
+  if (res.success) {
+    await publishSeasonCalendarToChannel(src.client, guildId, season.id).catch(() => {});
+  }
   await replySource(src, res.message);
 }
 
@@ -916,9 +1123,20 @@ export async function cmdMatchSim(
     return;
   }
   if (liveMode) {
-    await replySource(src, '✅ Live over-by-over match broadcast finished!');
+    await replySource(
+      src,
+      res.stadiumChannelId && res.stadiumChannelId !== src.channelId
+        ? `✅ Live match broadcasted inside <#${res.stadiumChannelId}>!`
+        : '✅ Live over-by-over match broadcast finished!'
+    );
   } else {
-    await replySource(src, { embeds: [res.embed] });
+    await replySource(src, {
+      content:
+        res.stadiumChannelId && res.stadiumChannelId !== src.channelId
+          ? `🏟️ Official match result also posted in <#${res.stadiumChannelId}>`
+          : undefined,
+      embeds: [res.embed],
+    });
   }
 }
 
@@ -955,9 +1173,20 @@ export async function cmdMatchFriendly(
     return;
   }
   if (liveMode) {
-    await replySource(src, '✅ Live over-by-over exhibition broadcast finished!');
+    await replySource(
+      src,
+      res.stadiumChannelId && res.stadiumChannelId !== src.channelId
+        ? `✅ Live exhibition broadcast completed inside <#${res.stadiumChannelId}>!`
+        : '✅ Live over-by-over exhibition broadcast finished!'
+    );
   } else {
-    await replySource(src, { embeds: [res.embed] });
+    await replySource(src, {
+      content:
+        res.stadiumChannelId && res.stadiumChannelId !== src.channelId
+          ? `🏟️ Friendly posted in <#${res.stadiumChannelId}>`
+          : undefined,
+      embeds: [res.embed],
+    });
   }
 }
 

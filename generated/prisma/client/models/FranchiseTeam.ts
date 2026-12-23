@@ -77,6 +77,7 @@ export type FranchiseTeamMinAggregateOutputType = {
   activeBidderId: string | null
   roleId: string | null
   officeChannelId: string | null
+  stadiumChannelId: string | null
   totalPurseLakhs: number | null
   spentLakhs: number | null
   rtmCardsLeft: number | null
@@ -120,6 +121,7 @@ export type FranchiseTeamMaxAggregateOutputType = {
   activeBidderId: string | null
   roleId: string | null
   officeChannelId: string | null
+  stadiumChannelId: string | null
   totalPurseLakhs: number | null
   spentLakhs: number | null
   rtmCardsLeft: number | null
@@ -163,6 +165,7 @@ export type FranchiseTeamCountAggregateOutputType = {
   activeBidderId: number
   roleId: number
   officeChannelId: number
+  stadiumChannelId: number
   totalPurseLakhs: number
   spentLakhs: number
   rtmCardsLeft: number
@@ -240,6 +243,7 @@ export type FranchiseTeamMinAggregateInputType = {
   activeBidderId?: true
   roleId?: true
   officeChannelId?: true
+  stadiumChannelId?: true
   totalPurseLakhs?: true
   spentLakhs?: true
   rtmCardsLeft?: true
@@ -283,6 +287,7 @@ export type FranchiseTeamMaxAggregateInputType = {
   activeBidderId?: true
   roleId?: true
   officeChannelId?: true
+  stadiumChannelId?: true
   totalPurseLakhs?: true
   spentLakhs?: true
   rtmCardsLeft?: true
@@ -326,6 +331,7 @@ export type FranchiseTeamCountAggregateInputType = {
   activeBidderId?: true
   roleId?: true
   officeChannelId?: true
+  stadiumChannelId?: true
   totalPurseLakhs?: true
   spentLakhs?: true
   rtmCardsLeft?: true
@@ -456,6 +462,7 @@ export type FranchiseTeamGroupByOutputType = {
   activeBidderId: string | null
   roleId: string | null
   officeChannelId: string | null
+  stadiumChannelId: string | null
   totalPurseLakhs: number
   spentLakhs: number
   rtmCardsLeft: number
@@ -522,6 +529,7 @@ export type FranchiseTeamWhereInput = {
   activeBidderId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
   roleId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
   officeChannelId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
+  stadiumChannelId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
   totalPurseLakhs?: Prisma.IntFilter<"FranchiseTeam"> | number
   spentLakhs?: Prisma.IntFilter<"FranchiseTeam"> | number
   rtmCardsLeft?: Prisma.IntFilter<"FranchiseTeam"> | number
@@ -574,6 +582,7 @@ export type FranchiseTeamOrderByWithRelationInput = {
   activeBidderId?: Prisma.SortOrderInput | Prisma.SortOrder
   roleId?: Prisma.SortOrderInput | Prisma.SortOrder
   officeChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
+  stadiumChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
   totalPurseLakhs?: Prisma.SortOrder
   spentLakhs?: Prisma.SortOrder
   rtmCardsLeft?: Prisma.SortOrder
@@ -630,6 +639,7 @@ export type FranchiseTeamWhereUniqueInput = Prisma.AtLeast<{
   activeBidderId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
   roleId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
   officeChannelId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
+  stadiumChannelId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
   totalPurseLakhs?: Prisma.IntFilter<"FranchiseTeam"> | number
   spentLakhs?: Prisma.IntFilter<"FranchiseTeam"> | number
   rtmCardsLeft?: Prisma.IntFilter<"FranchiseTeam"> | number
@@ -682,6 +692,7 @@ export type FranchiseTeamOrderByWithAggregationInput = {
   activeBidderId?: Prisma.SortOrderInput | Prisma.SortOrder
   roleId?: Prisma.SortOrderInput | Prisma.SortOrder
   officeChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
+  stadiumChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
   totalPurseLakhs?: Prisma.SortOrder
   spentLakhs?: Prisma.SortOrder
   rtmCardsLeft?: Prisma.SortOrder
@@ -733,6 +744,7 @@ export type FranchiseTeamScalarWhereWithAggregatesInput = {
   activeBidderId?: Prisma.StringNullableWithAggregatesFilter<"FranchiseTeam"> | string | null
   roleId?: Prisma.StringNullableWithAggregatesFilter<"FranchiseTeam"> | string | null
   officeChannelId?: Prisma.StringNullableWithAggregatesFilter<"FranchiseTeam"> | string | null
+  stadiumChannelId?: Prisma.StringNullableWithAggregatesFilter<"FranchiseTeam"> | string | null
   totalPurseLakhs?: Prisma.IntWithAggregatesFilter<"FranchiseTeam"> | number
   spentLakhs?: Prisma.IntWithAggregatesFilter<"FranchiseTeam"> | number
   rtmCardsLeft?: Prisma.IntWithAggregatesFilter<"FranchiseTeam"> | number
@@ -775,6 +787,7 @@ export type FranchiseTeamCreateInput = {
   activeBidderId?: string | null
   roleId?: string | null
   officeChannelId?: string | null
+  stadiumChannelId?: string | null
   totalPurseLakhs?: number
   spentLakhs?: number
   rtmCardsLeft?: number
@@ -827,6 +840,7 @@ export type FranchiseTeamUncheckedCreateInput = {
   activeBidderId?: string | null
   roleId?: string | null
   officeChannelId?: string | null
+  stadiumChannelId?: string | null
   totalPurseLakhs?: number
   spentLakhs?: number
   rtmCardsLeft?: number
@@ -877,6 +891,7 @@ export type FranchiseTeamUpdateInput = {
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   totalPurseLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   spentLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   rtmCardsLeft?: Prisma.IntFieldUpdateOperationsInput | number
@@ -929,6 +944,7 @@ export type FranchiseTeamUncheckedUpdateInput = {
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   totalPurseLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   spentLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   rtmCardsLeft?: Prisma.IntFieldUpdateOperationsInput | number
@@ -980,6 +996,7 @@ export type FranchiseTeamCreateManyInput = {
   activeBidderId?: string | null
   roleId?: string | null
   officeChannelId?: string | null
+  stadiumChannelId?: string | null
   totalPurseLakhs?: number
   spentLakhs?: number
   rtmCardsLeft?: number
@@ -1022,6 +1039,7 @@ export type FranchiseTeamUpdateManyMutationInput = {
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   totalPurseLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   spentLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   rtmCardsLeft?: Prisma.IntFieldUpdateOperationsInput | number
@@ -1065,6 +1083,7 @@ export type FranchiseTeamUncheckedUpdateManyInput = {
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   totalPurseLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   spentLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   rtmCardsLeft?: Prisma.IntFieldUpdateOperationsInput | number
@@ -1123,6 +1142,7 @@ export type FranchiseTeamCountOrderByAggregateInput = {
   activeBidderId?: Prisma.SortOrder
   roleId?: Prisma.SortOrder
   officeChannelId?: Prisma.SortOrder
+  stadiumChannelId?: Prisma.SortOrder
   totalPurseLakhs?: Prisma.SortOrder
   spentLakhs?: Prisma.SortOrder
   rtmCardsLeft?: Prisma.SortOrder
@@ -1182,6 +1202,7 @@ export type FranchiseTeamMaxOrderByAggregateInput = {
   activeBidderId?: Prisma.SortOrder
   roleId?: Prisma.SortOrder
   officeChannelId?: Prisma.SortOrder
+  stadiumChannelId?: Prisma.SortOrder
   totalPurseLakhs?: Prisma.SortOrder
   spentLakhs?: Prisma.SortOrder
   rtmCardsLeft?: Prisma.SortOrder
@@ -1225,6 +1246,7 @@ export type FranchiseTeamMinOrderByAggregateInput = {
   activeBidderId?: Prisma.SortOrder
   roleId?: Prisma.SortOrder
   officeChannelId?: Prisma.SortOrder
+  stadiumChannelId?: Prisma.SortOrder
   totalPurseLakhs?: Prisma.SortOrder
   spentLakhs?: Prisma.SortOrder
   rtmCardsLeft?: Prisma.SortOrder
@@ -1449,6 +1471,7 @@ export type FranchiseTeamCreateWithoutSeasonInput = {
   activeBidderId?: string | null
   roleId?: string | null
   officeChannelId?: string | null
+  stadiumChannelId?: string | null
   totalPurseLakhs?: number
   spentLakhs?: number
   rtmCardsLeft?: number
@@ -1499,6 +1522,7 @@ export type FranchiseTeamUncheckedCreateWithoutSeasonInput = {
   activeBidderId?: string | null
   roleId?: string | null
   officeChannelId?: string | null
+  stadiumChannelId?: string | null
   totalPurseLakhs?: number
   spentLakhs?: number
   rtmCardsLeft?: number
@@ -1579,6 +1603,7 @@ export type FranchiseTeamScalarWhereInput = {
   activeBidderId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
   roleId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
   officeChannelId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
+  stadiumChannelId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
   totalPurseLakhs?: Prisma.IntFilter<"FranchiseTeam"> | number
   spentLakhs?: Prisma.IntFilter<"FranchiseTeam"> | number
   rtmCardsLeft?: Prisma.IntFilter<"FranchiseTeam"> | number
@@ -1621,6 +1646,7 @@ export type FranchiseTeamCreateWithoutRosterInput = {
   activeBidderId?: string | null
   roleId?: string | null
   officeChannelId?: string | null
+  stadiumChannelId?: string | null
   totalPurseLakhs?: number
   spentLakhs?: number
   rtmCardsLeft?: number
@@ -1672,6 +1698,7 @@ export type FranchiseTeamUncheckedCreateWithoutRosterInput = {
   activeBidderId?: string | null
   roleId?: string | null
   officeChannelId?: string | null
+  stadiumChannelId?: string | null
   totalPurseLakhs?: number
   spentLakhs?: number
   rtmCardsLeft?: number
@@ -1737,6 +1764,7 @@ export type FranchiseTeamUpdateWithoutRosterInput = {
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   totalPurseLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   spentLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   rtmCardsLeft?: Prisma.IntFieldUpdateOperationsInput | number
@@ -1788,6 +1816,7 @@ export type FranchiseTeamUncheckedUpdateWithoutRosterInput = {
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   totalPurseLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   spentLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   rtmCardsLeft?: Prisma.IntFieldUpdateOperationsInput | number
@@ -1837,6 +1866,7 @@ export type FranchiseTeamCreateWithoutHighestBidsInput = {
   activeBidderId?: string | null
   roleId?: string | null
   officeChannelId?: string | null
+  stadiumChannelId?: string | null
   totalPurseLakhs?: number
   spentLakhs?: number
   rtmCardsLeft?: number
@@ -1888,6 +1918,7 @@ export type FranchiseTeamUncheckedCreateWithoutHighestBidsInput = {
   activeBidderId?: string | null
   roleId?: string | null
   officeChannelId?: string | null
+  stadiumChannelId?: string | null
   totalPurseLakhs?: number
   spentLakhs?: number
   rtmCardsLeft?: number
@@ -1953,6 +1984,7 @@ export type FranchiseTeamUpdateWithoutHighestBidsInput = {
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   totalPurseLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   spentLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   rtmCardsLeft?: Prisma.IntFieldUpdateOperationsInput | number
@@ -2004,6 +2036,7 @@ export type FranchiseTeamUncheckedUpdateWithoutHighestBidsInput = {
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   totalPurseLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   spentLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   rtmCardsLeft?: Prisma.IntFieldUpdateOperationsInput | number
@@ -2053,6 +2086,7 @@ export type FranchiseTeamCreateWithoutHomeFixturesInput = {
   activeBidderId?: string | null
   roleId?: string | null
   officeChannelId?: string | null
+  stadiumChannelId?: string | null
   totalPurseLakhs?: number
   spentLakhs?: number
   rtmCardsLeft?: number
@@ -2104,6 +2138,7 @@ export type FranchiseTeamUncheckedCreateWithoutHomeFixturesInput = {
   activeBidderId?: string | null
   roleId?: string | null
   officeChannelId?: string | null
+  stadiumChannelId?: string | null
   totalPurseLakhs?: number
   spentLakhs?: number
   rtmCardsLeft?: number
@@ -2158,6 +2193,7 @@ export type FranchiseTeamCreateWithoutAwayFixturesInput = {
   activeBidderId?: string | null
   roleId?: string | null
   officeChannelId?: string | null
+  stadiumChannelId?: string | null
   totalPurseLakhs?: number
   spentLakhs?: number
   rtmCardsLeft?: number
@@ -2209,6 +2245,7 @@ export type FranchiseTeamUncheckedCreateWithoutAwayFixturesInput = {
   activeBidderId?: string | null
   roleId?: string | null
   officeChannelId?: string | null
+  stadiumChannelId?: string | null
   totalPurseLakhs?: number
   spentLakhs?: number
   rtmCardsLeft?: number
@@ -2274,6 +2311,7 @@ export type FranchiseTeamUpdateWithoutHomeFixturesInput = {
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   totalPurseLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   spentLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   rtmCardsLeft?: Prisma.IntFieldUpdateOperationsInput | number
@@ -2325,6 +2363,7 @@ export type FranchiseTeamUncheckedUpdateWithoutHomeFixturesInput = {
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   totalPurseLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   spentLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   rtmCardsLeft?: Prisma.IntFieldUpdateOperationsInput | number
@@ -2385,6 +2424,7 @@ export type FranchiseTeamUpdateWithoutAwayFixturesInput = {
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   totalPurseLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   spentLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   rtmCardsLeft?: Prisma.IntFieldUpdateOperationsInput | number
@@ -2436,6 +2476,7 @@ export type FranchiseTeamUncheckedUpdateWithoutAwayFixturesInput = {
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   totalPurseLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   spentLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   rtmCardsLeft?: Prisma.IntFieldUpdateOperationsInput | number
@@ -2485,6 +2526,7 @@ export type FranchiseTeamCreateWithoutPlayerStatsInput = {
   activeBidderId?: string | null
   roleId?: string | null
   officeChannelId?: string | null
+  stadiumChannelId?: string | null
   totalPurseLakhs?: number
   spentLakhs?: number
   rtmCardsLeft?: number
@@ -2536,6 +2578,7 @@ export type FranchiseTeamUncheckedCreateWithoutPlayerStatsInput = {
   activeBidderId?: string | null
   roleId?: string | null
   officeChannelId?: string | null
+  stadiumChannelId?: string | null
   totalPurseLakhs?: number
   spentLakhs?: number
   rtmCardsLeft?: number
@@ -2601,6 +2644,7 @@ export type FranchiseTeamUpdateWithoutPlayerStatsInput = {
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   totalPurseLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   spentLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   rtmCardsLeft?: Prisma.IntFieldUpdateOperationsInput | number
@@ -2652,6 +2696,7 @@ export type FranchiseTeamUncheckedUpdateWithoutPlayerStatsInput = {
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   totalPurseLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   spentLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   rtmCardsLeft?: Prisma.IntFieldUpdateOperationsInput | number
@@ -2701,6 +2746,7 @@ export type FranchiseTeamCreateWithoutUnsoldNominationsInput = {
   activeBidderId?: string | null
   roleId?: string | null
   officeChannelId?: string | null
+  stadiumChannelId?: string | null
   totalPurseLakhs?: number
   spentLakhs?: number
   rtmCardsLeft?: number
@@ -2752,6 +2798,7 @@ export type FranchiseTeamUncheckedCreateWithoutUnsoldNominationsInput = {
   activeBidderId?: string | null
   roleId?: string | null
   officeChannelId?: string | null
+  stadiumChannelId?: string | null
   totalPurseLakhs?: number
   spentLakhs?: number
   rtmCardsLeft?: number
@@ -2817,6 +2864,7 @@ export type FranchiseTeamUpdateWithoutUnsoldNominationsInput = {
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   totalPurseLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   spentLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   rtmCardsLeft?: Prisma.IntFieldUpdateOperationsInput | number
@@ -2868,6 +2916,7 @@ export type FranchiseTeamUncheckedUpdateWithoutUnsoldNominationsInput = {
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   totalPurseLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   spentLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   rtmCardsLeft?: Prisma.IntFieldUpdateOperationsInput | number
@@ -2917,6 +2966,7 @@ export type FranchiseTeamCreateWithoutProposedTradesInput = {
   activeBidderId?: string | null
   roleId?: string | null
   officeChannelId?: string | null
+  stadiumChannelId?: string | null
   totalPurseLakhs?: number
   spentLakhs?: number
   rtmCardsLeft?: number
@@ -2968,6 +3018,7 @@ export type FranchiseTeamUncheckedCreateWithoutProposedTradesInput = {
   activeBidderId?: string | null
   roleId?: string | null
   officeChannelId?: string | null
+  stadiumChannelId?: string | null
   totalPurseLakhs?: number
   spentLakhs?: number
   rtmCardsLeft?: number
@@ -3022,6 +3073,7 @@ export type FranchiseTeamCreateWithoutReceivedTradesInput = {
   activeBidderId?: string | null
   roleId?: string | null
   officeChannelId?: string | null
+  stadiumChannelId?: string | null
   totalPurseLakhs?: number
   spentLakhs?: number
   rtmCardsLeft?: number
@@ -3073,6 +3125,7 @@ export type FranchiseTeamUncheckedCreateWithoutReceivedTradesInput = {
   activeBidderId?: string | null
   roleId?: string | null
   officeChannelId?: string | null
+  stadiumChannelId?: string | null
   totalPurseLakhs?: number
   spentLakhs?: number
   rtmCardsLeft?: number
@@ -3138,6 +3191,7 @@ export type FranchiseTeamUpdateWithoutProposedTradesInput = {
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   totalPurseLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   spentLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   rtmCardsLeft?: Prisma.IntFieldUpdateOperationsInput | number
@@ -3189,6 +3243,7 @@ export type FranchiseTeamUncheckedUpdateWithoutProposedTradesInput = {
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   totalPurseLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   spentLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   rtmCardsLeft?: Prisma.IntFieldUpdateOperationsInput | number
@@ -3249,6 +3304,7 @@ export type FranchiseTeamUpdateWithoutReceivedTradesInput = {
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   totalPurseLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   spentLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   rtmCardsLeft?: Prisma.IntFieldUpdateOperationsInput | number
@@ -3300,6 +3356,7 @@ export type FranchiseTeamUncheckedUpdateWithoutReceivedTradesInput = {
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   totalPurseLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   spentLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   rtmCardsLeft?: Prisma.IntFieldUpdateOperationsInput | number
@@ -3349,6 +3406,7 @@ export type FranchiseTeamCreateManySeasonInput = {
   activeBidderId?: string | null
   roleId?: string | null
   officeChannelId?: string | null
+  stadiumChannelId?: string | null
   totalPurseLakhs?: number
   spentLakhs?: number
   rtmCardsLeft?: number
@@ -3391,6 +3449,7 @@ export type FranchiseTeamUpdateWithoutSeasonInput = {
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   totalPurseLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   spentLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   rtmCardsLeft?: Prisma.IntFieldUpdateOperationsInput | number
@@ -3441,6 +3500,7 @@ export type FranchiseTeamUncheckedUpdateWithoutSeasonInput = {
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   totalPurseLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   spentLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   rtmCardsLeft?: Prisma.IntFieldUpdateOperationsInput | number
@@ -3491,6 +3551,7 @@ export type FranchiseTeamUncheckedUpdateManyWithoutSeasonInput = {
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   totalPurseLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   spentLakhs?: Prisma.IntFieldUpdateOperationsInput | number
   rtmCardsLeft?: Prisma.IntFieldUpdateOperationsInput | number
@@ -3628,6 +3689,7 @@ export type FranchiseTeamSelect<ExtArgs extends runtime.Types.Extensions.Interna
   activeBidderId?: boolean
   roleId?: boolean
   officeChannelId?: boolean
+  stadiumChannelId?: boolean
   totalPurseLakhs?: boolean
   spentLakhs?: boolean
   rtmCardsLeft?: boolean
@@ -3681,6 +3743,7 @@ export type FranchiseTeamSelectCreateManyAndReturn<ExtArgs extends runtime.Types
   activeBidderId?: boolean
   roleId?: boolean
   officeChannelId?: boolean
+  stadiumChannelId?: boolean
   totalPurseLakhs?: boolean
   spentLakhs?: boolean
   rtmCardsLeft?: boolean
@@ -3725,6 +3788,7 @@ export type FranchiseTeamSelectUpdateManyAndReturn<ExtArgs extends runtime.Types
   activeBidderId?: boolean
   roleId?: boolean
   officeChannelId?: boolean
+  stadiumChannelId?: boolean
   totalPurseLakhs?: boolean
   spentLakhs?: boolean
   rtmCardsLeft?: boolean
@@ -3769,6 +3833,7 @@ export type FranchiseTeamSelectScalar = {
   activeBidderId?: boolean
   roleId?: boolean
   officeChannelId?: boolean
+  stadiumChannelId?: boolean
   totalPurseLakhs?: boolean
   spentLakhs?: boolean
   rtmCardsLeft?: boolean
@@ -3793,7 +3858,7 @@ export type FranchiseTeamSelectScalar = {
   updatedAt?: boolean
 }
 
-export type FranchiseTeamOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "seasonId" | "guildId" | "code" | "name" | "shortName" | "emoji" | "colorHex" | "logoUrl" | "homeVenue" | "homePitchType" | "leagueGroup" | "managerId" | "assistantId" | "coManagersJson" | "activeBidderId" | "roleId" | "officeChannelId" | "totalPurseLakhs" | "spentLakhs" | "rtmCardsLeft" | "captainPlayerId" | "viceCaptainPlayerId" | "wicketkeeperPlayerId" | "playingXiJson" | "impactSubsJson" | "tacticsJson" | "played" | "won" | "lost" | "tied" | "noResult" | "points" | "runsScored" | "ballsFaced" | "runsConceded" | "ballsBowled" | "formJson" | "createdAt" | "updatedAt", ExtArgs["result"]["franchiseTeam"]>
+export type FranchiseTeamOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "seasonId" | "guildId" | "code" | "name" | "shortName" | "emoji" | "colorHex" | "logoUrl" | "homeVenue" | "homePitchType" | "leagueGroup" | "managerId" | "assistantId" | "coManagersJson" | "activeBidderId" | "roleId" | "officeChannelId" | "stadiumChannelId" | "totalPurseLakhs" | "spentLakhs" | "rtmCardsLeft" | "captainPlayerId" | "viceCaptainPlayerId" | "wicketkeeperPlayerId" | "playingXiJson" | "impactSubsJson" | "tacticsJson" | "played" | "won" | "lost" | "tied" | "noResult" | "points" | "runsScored" | "ballsFaced" | "runsConceded" | "ballsBowled" | "formJson" | "createdAt" | "updatedAt", ExtArgs["result"]["franchiseTeam"]>
 export type FranchiseTeamInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   season?: boolean | Prisma.LeagueSeasonDefaultArgs<ExtArgs>
   roster?: boolean | Prisma.FranchiseTeam$rosterArgs<ExtArgs>
@@ -3845,6 +3910,7 @@ export type $FranchiseTeamPayload<ExtArgs extends runtime.Types.Extensions.Inter
     activeBidderId: string | null
     roleId: string | null
     officeChannelId: string | null
+    stadiumChannelId: string | null
     totalPurseLakhs: number
     spentLakhs: number
     rtmCardsLeft: number
@@ -4317,6 +4383,7 @@ export interface FranchiseTeamFieldRefs {
   readonly activeBidderId: Prisma.FieldRef<"FranchiseTeam", 'String'>
   readonly roleId: Prisma.FieldRef<"FranchiseTeam", 'String'>
   readonly officeChannelId: Prisma.FieldRef<"FranchiseTeam", 'String'>
+  readonly stadiumChannelId: Prisma.FieldRef<"FranchiseTeam", 'String'>
   readonly totalPurseLakhs: Prisma.FieldRef<"FranchiseTeam", 'Int'>
   readonly spentLakhs: Prisma.FieldRef<"FranchiseTeam", 'Int'>
   readonly rtmCardsLeft: Prisma.FieldRef<"FranchiseTeam", 'Int'>

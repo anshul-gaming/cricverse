@@ -144,6 +144,20 @@ export const IPL_FRANCHISES = [
         titlesCount: 0,
     },
 ];
+export const STADIUM_CHANNEL_SLUGS = {
+    MI: 'wankhede-mumbai',
+    CSK: 'chepauk-chennai',
+    RCB: 'chinnaswamy-bengaluru',
+    KKR: 'eden-gardens-kolkata',
+    SRH: 'uppal-hyderabad',
+    DC: 'arun-jaitley-delhi',
+    RR: 'sawai-mansingh-jaipur',
+    PBKS: 'mullanpur-punjab',
+    LSG: 'ekana-lucknow',
+    GT: 'narendra-modi-ahmedabad',
+    KTK: 'jln-kochi',
+    RPS: 'mca-pune',
+};
 export const FRANCHISE_MAP = new Map(IPL_FRANCHISES.map((f) => [f.code, f]));
 export function resolveTeamCode(input) {
     const norm = input.trim().toUpperCase();
