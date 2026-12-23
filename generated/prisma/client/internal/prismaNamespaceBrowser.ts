@@ -262,6 +262,7 @@ export const AuctionStateScalarFieldEnum = {
   currentLotId: 'currentLotId',
   currentSet: 'currentSet',
   autoTimerSeconds: 'autoTimerSeconds',
+  pickedOnlyMode: 'pickedOnlyMode',
   startedByUserId: 'startedByUserId',
   updatedAt: 'updatedAt'
 } as const
@@ -284,6 +285,7 @@ export const AuctionLotScalarFieldEnum = {
   channelId: 'channelId',
   endsAt: 'endsAt',
   bidHistoryJson: 'bidHistoryJson',
+  nominatedByJson: 'nominatedByJson',
   soldAt: 'soldAt',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'

@@ -198,10 +198,9 @@ function validatePostTradeConstraints(opts: {
     };
   }
 
-  const giveValLakhs = giveRows.reduce((s, r) => s + r.priceLakhs, 0);
-  const getValLakhs = getRows.reduce((s, r) => s + r.priceLakhs, 0);
-  const proposerSpendDelta = getValLakhs - giveValLakhs + cashDeltaLakhs;
-  const targetSpendDelta = -proposerSpendDelta;
+  const cashDelta = cashDeltaLakhs;
+  const proposerSpendDelta = cashDelta;
+  const targetSpendDelta = -cashDelta;
 
   const proposerNewSpent = proposer.spentLakhs + proposerSpendDelta;
   const targetNewSpent = target.spentLakhs + targetSpendDelta;
@@ -290,24 +289,17 @@ function formatTradeSideLines(rows: RosterWithPlayer[]): string {
 function formatCashImpactLine(
   proposerCode: string,
   targetCode: string,
-  proposerSpendDelta: number,
+  _proposerSpendDelta: number,
   cashDeltaLakhs: number
 ): string {
-  const parts: string[] = [];
   if (cashDeltaLakhs > 0) {
-    parts.push(`Extra Fee: **${proposerCode}** pays **+${formatLakhs(cashDeltaLakhs)}** to **${targetCode}**`);
-  } else if (cashDeltaLakhs < 0) {
-    parts.push(`Extra Fee: **${targetCode}** pays **+${formatLakhs(Math.abs(cashDeltaLakhs))}** to **${proposerCode}**`);
+    return `Purse Transfer: **${proposerCode} -${formatLakhs(cashDeltaLakhs)}** → **${targetCode} +${formatLakhs(cashDeltaLakhs)}**`;
   }
-
-  if (proposerSpendDelta > 0) {
-    parts.push(`Net Purse: **${proposerCode} -${formatLakhs(proposerSpendDelta)}** | **${targetCode} +${formatLakhs(proposerSpendDelta)}**`);
-  } else if (proposerSpendDelta < 0) {
-    parts.push(`Net Purse: **${proposerCode} +${formatLakhs(Math.abs(proposerSpendDelta))}** | **${targetCode} -${formatLakhs(Math.abs(proposerSpendDelta))}**`);
-  } else {
-    parts.push(`Net Purse Change: **₹0** *(Even swap)*`);
+  if (cashDeltaLakhs < 0) {
+    const abs = Math.abs(cashDeltaLakhs);
+    return `Purse Transfer: **${targetCode} -${formatLakhs(abs)}** → **${proposerCode} +${formatLakhs(abs)}**`;
   }
-  return parts.join('\n');
+  return `Purse Transfer: **₹0** *(Pure player swap — no money transferred)*`;
 }
 
 export function buildTradeOfferEmbedAndButtons(opts: {
@@ -679,8 +671,6 @@ export async function respondToPlayerTrade(opts: {
       data: { status: newStatus, respondedByUserId: opts.actorUserId, resolvedAt: new Date() },
     });
 
-    const giveVal = giveRows.reduce((s, r) => s + r.priceLakhs, 0);
-    const getVal = getRows.reduce((s, r) => s + r.priceLakhs, 0);
     const payload = buildTradeOfferEmbedAndButtons({
       tradeId: trade.id,
       status: newStatus,
@@ -689,7 +679,7 @@ export async function respondToPlayerTrade(opts: {
       giveRows,
       getRows,
       cashDeltaLakhs: trade.cashDeltaLakhs,
-      proposerSpendDelta: getVal - giveVal + trade.cashDeltaLakhs,
+      proposerSpendDelta: trade.cashDeltaLakhs,
       note: trade.note,
       proposerUserId: trade.proposerUserId,
       respondedByUserId: opts.actorUserId,
@@ -1018,7 +1008,7 @@ export function buildTradeHubBoardEmbed(tradeChannelId?: string | null): EmbedBu
       {
         name: '⚖️ League Trade Rules',
         value:
-          '• **Contract + Cash Accounting:** Both teams automatically absorb the received players\' ₹ contract prices (`±` any extra `cash` fee), keeping total league purse balanced!\n' +
+          '• **Cash Accounting:** Player-for-player swaps keep both purses unchanged (`₹0` transferred) unless you specify an explicit `cash:` fee.\n' +
           '• **Caps Enforced:** Max **25** squad, max **8 Overseas**, minimum **15** floor once filled, plus `₹20L/slot` empty-slot reserve protection.\n' +
           '• **👑 Franchise Icons Protected:** Icon Legends (`acquiredVia: ICON`) cannot be traded.',
       }

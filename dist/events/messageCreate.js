@@ -6,7 +6,7 @@ import { handleCricVerseGitPull, handleCricVerseGitPullBack } from '../services/
 import { isAuctionHallChannel, isOwnerUser } from '../utils/discordHelpers.js';
 import { logger } from '../utils/logger.js';
 import { cmdCoManagerAssign, cmdCoManagerLeave, cmdCoManagerPanel, cmdCoManagerRemove, cmdCoManagerWork, cmdHelp, cmdIconBoard, cmdIconList, cmdIconPick, cmdIconRelease, cmdIconToggle, cmdLineupAuto, cmdLineupLeadership, cmdLineupSet, cmdLineupView, cmdPlayerSearch, cmdPlayerView, cmdRegister, cmdRelease, cmdRetain, cmdRetainables, cmdRetentionsList, cmdSetup, cmdSquad, cmdTactics, cmdTeamInfo, cmdTeams, cmdTradeList, cmdTradePropose, cmdTradeRespond, } from '../handlers/leagueHandlers.js';
-import { cmdAuctionBidder, cmdAuctionContinue, cmdAuctionHelper, cmdAuctionNext, cmdAuctionNominate, cmdAuctionPause, cmdAuctionPools, cmdAuctionRoomLock, cmdAuctionSneakPeek, cmdAuctionSold, cmdAuctionStart, cmdAuctionStatus, cmdAuctionStop, cmdAuctionTimer, cmdAuctionUnsold, cmdBid, cmdCaps, cmdFantasyLb, cmdFantasyMy, cmdFantasyPick, cmdMatchFriendly, cmdMatchScorecard, cmdMatchSim, cmdOdds, cmdPredictPlace, cmdPredictWallet, cmdScheduleGenerate, cmdScheduleList, cmdSchedulePlayoffs, cmdStandings, } from '../handlers/auctionAndMatchHandlers.js';
+import { cmdAuctionBidder, cmdAuctionContinue, cmdAuctionHelper, cmdAuctionNext, cmdAuctionNominate, cmdAuctionPause, cmdAuctionPick, cmdAuctionPoolMode, cmdAuctionPools, cmdAuctionRoomLock, cmdAuctionSneakPeek, cmdAuctionSold, cmdAuctionStart, cmdAuctionStatus, cmdAuctionStop, cmdAuctionTimer, cmdAuctionUnsold, cmdBid, cmdCaps, cmdFantasyLb, cmdFantasyMy, cmdFantasyPick, cmdMatchFriendly, cmdMatchScorecard, cmdMatchSim, cmdOdds, cmdPredictPlace, cmdPredictWallet, cmdScheduleGenerate, cmdScheduleList, cmdSchedulePlayoffs, cmdStandings, } from '../handlers/auctionAndMatchHandlers.js';
 import { cmdAdminAdvisor, cmdAdminAssign, cmdAdminAssistant, cmdAdminAutoFillSquads, cmdAdminLoadEftp, cmdAdminLockRetentions, cmdAdminMegaAuction, cmdAdminNewSeason, cmdAdminPurse, cmdAdminRegistration, cmdAdminResetAuction, cmdAdminSack, cmdAdminSetLogo, cmdAdminStimulus, cmdAdminTrades, } from '../handlers/adminHandlers.js';
 const PREFIX = '-';
 const AUCTION_CHAT_BID_REGEX = /^₹?\s*(\d+(?:\.\d+)?)\s*(?:cr|crores?|l|lakhs?)?$/i;
@@ -315,6 +315,19 @@ export async function onMessageCreate(message) {
                 else if (sub === 'nominate' || sub === 'nom' || sub === 'reauction') {
                     await cmdAuctionNominate(message, args.join(' ') || undefined);
                 }
+                else if (sub === 'pick' || sub === 'poolpick' || sub === 'shortlist') {
+                    const first = args[0];
+                    const asSet = first ? resolveAuctionSetKey(first) : null;
+                    if (asSet) {
+                        await cmdAuctionPick(message, { poolArg: asSet, playerArg: args.slice(1).join(' ') || undefined });
+                    }
+                    else {
+                        await cmdAuctionPick(message, { playerArg: args.join(' ') || undefined });
+                    }
+                }
+                else if (sub === 'poolmode' || sub === 'filter') {
+                    await cmdAuctionPoolMode(message, args[0] || undefined);
+                }
                 else if (sub === 'timer') {
                     const sec = Number(args[0]);
                     if (!Number.isFinite(sec)) {
@@ -346,6 +359,22 @@ export async function onMessageCreate(message) {
             case 'nominate':
             case 'nom':
                 await cmdAuctionNominate(message, args.join(' ') || undefined);
+                return;
+            case 'pick':
+            case 'poolpick':
+            case 'shortlist': {
+                const first = args[0];
+                const asSet = first ? resolveAuctionSetKey(first) : null;
+                if (asSet) {
+                    await cmdAuctionPick(message, { poolArg: asSet, playerArg: args.slice(1).join(' ') || undefined });
+                }
+                else {
+                    await cmdAuctionPick(message, { playerArg: args.join(' ') || undefined });
+                }
+                return;
+            }
+            case 'poolmode':
+                await cmdAuctionPoolMode(message, args[0] || undefined);
                 return;
             case 'sneakpeek':
                 await cmdAuctionSneakPeek(message, args.join(' ') || undefined);

@@ -374,13 +374,21 @@ export async function buildAuctionHelperMessagePayload(
   opts?: { tab?: AuctionHelperTab; playerFocus?: CricketPlayer | null }
 ) {
   const tab: AuctionHelperTab = opts?.playerFocus ? 'ACTIVE_LOT' : opts?.tab || 'OVERVIEW';
-  const analysis = await analyzeTeamAuctionState(seasonId, teamId);
+  const needCandidates = tab === 'TARGETS' || tab === 'BARGAINS';
+  const [analysis, activeLot] = await Promise.all([
+    analyzeTeamAuctionState(seasonId, teamId),
+    prisma.auctionLot.findFirst({
+      where: { seasonId, status: { in: ['ACTIVE', 'RTM_WINDOW'] } },
+      include: { player: true, highestTeam: true },
+    }),
+  ]);
   const { team, season } = analysis;
 
-  const activeLot = await prisma.auctionLot.findFirst({
-    where: { seasonId, status: { in: ['ACTIVE', 'RTM_WINDOW'] } },
-    include: { player: true, highestTeam: true },
-  });
+  const candPromise = needCandidates
+    ? getSmartCandidatePoolPlayers(seasonId, team.code, {
+        maxBasePriceLakhs: tab === 'BARGAINS' ? 75 : undefined,
+      })
+    : null;
 
   const navRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
@@ -454,9 +462,7 @@ export async function buildAuctionHelperMessagePayload(
 
   if (tab === 'TARGETS' || tab === 'BARGAINS') {
     const isBargain = tab === 'BARGAINS';
-    const cand = await getSmartCandidatePoolPlayers(seasonId, team.code, {
-      maxBasePriceLakhs: isBargain ? 75 : undefined,
-    });
+    const cand = (await candPromise)!;
     const scored = cand.items
       .map((entry) => ({
         entry,
@@ -491,8 +497,10 @@ export async function buildAuctionHelperMessagePayload(
           : `🎯 Top AI Gap Targets (${cand.sourceLabel}) — ${team.emoji} ${team.code}`
       )
       .setDescription(
-        `• **Remaining Purse:** **${formatLakhs(analysis.remainingPurseLakhs)}** | **Max Single Bid:** **${formatLakhs(analysis.maxSingleBidLakhs)}** (keeps ₹${DEFAULT_MIN_RESERVE_PER_EMPTY_SLOT_LAKHS}L/slot reserve to ${season.minSquadSize})\n\n` +
+        (
+          `• **Remaining Purse:** **${formatLakhs(analysis.remainingPurseLakhs)}** | **Max Single Bid:** **${formatLakhs(analysis.maxSingleBidLakhs)}** (keeps ₹${DEFAULT_MIN_RESERVE_PER_EMPTY_SLOT_LAKHS}L/slot reserve to ${season.minSquadSize})\n\n` +
           (lines.length > 0 ? lines.join('\n') : '*No eligible targets available under current overseas/squad filters.*')
+        ).slice(0, 3950)
       );
 
     const pickEvalRow =

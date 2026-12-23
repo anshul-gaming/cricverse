@@ -218,31 +218,33 @@ model AuctionState {
   currentLotId     String?
   currentSet       String       @default("MARQUEE_1")
   autoTimerSeconds Int          @default(25)
+  pickedOnlyMode   Boolean      @default(true)
   startedByUserId  String?
   updatedAt        DateTime     @updatedAt
 }
 
 model AuctionLot {
-  id             String         @id @default(cuid())
-  seasonId       String
-  season         LeagueSeason   @relation(fields: [seasonId], references: [id], onDelete: Cascade)
-  playerId       String
-  player         CricketPlayer  @relation(fields: [playerId], references: [id], onDelete: Cascade)
-  auctionSet     String
-  basePriceLakhs Int
-  currentBidLakhs Int           @default(0)
-  highestTeamId  String?
-  highestTeam    FranchiseTeam? @relation("HighestBidderTeam", fields: [highestTeamId], references: [id], onDelete: SetNull)
-  previousTeamId String?
-  status         String         @default("QUEUED") // QUEUED | ACTIVE | RTM_WINDOW | SOLD | UNSOLD
-  bidCount       Int            @default(0)
-  messageId      String?
-  channelId      String?
-  endsAt         DateTime?
-  bidHistoryJson String         @default("[]")
-  soldAt         DateTime?
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
+  id              String         @id @default(cuid())
+  seasonId        String
+  season          LeagueSeason   @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  playerId        String
+  player          CricketPlayer  @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  auctionSet      String
+  basePriceLakhs  Int
+  currentBidLakhs Int            @default(0)
+  highestTeamId   String?
+  highestTeam     FranchiseTeam? @relation("HighestBidderTeam", fields: [highestTeamId], references: [id], onDelete: SetNull)
+  previousTeamId  String?
+  status          String         @default("QUEUED") // QUEUED | ACTIVE | RTM_WINDOW | SOLD | UNSOLD
+  bidCount        Int            @default(0)
+  messageId       String?
+  channelId       String?
+  endsAt          DateTime?
+  bidHistoryJson  String         @default("[]")
+  nominatedByJson String         @default("[]")
+  soldAt          DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
 
   @@unique([seasonId, playerId])
   @@index([seasonId, status, auctionSet])

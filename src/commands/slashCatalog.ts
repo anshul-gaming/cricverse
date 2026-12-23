@@ -171,9 +171,19 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
       .addSubcommand((sc) =>
         sc
           .setName('start')
-          .setDescription('Start continuous number-bidding auction (auto-advances set by set)')
+          .setDescription('Start continuous number-bidding auction (defaults to Manager-Picked players per pool)')
           .addStringOption((o) =>
             o.setName('set').setDescription('Optional specific auction set').setRequired(false).addChoices(...SET_CHOICES)
+          )
+          .addStringOption((o) =>
+            o
+              .setName('mode')
+              .setDescription('Auction only manager-picked players or full pool')
+              .setRequired(false)
+              .addChoices(
+                { name: 'Picked Players Only (Default)', value: 'picked' },
+                { name: 'All Pool Players', value: 'all' }
+              )
           )
       )
       .addSubcommand((sc) => sc.setName('stop').setDescription('Stop continuous auction loop & pause current lot'))
@@ -265,6 +275,38 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
           )
           .addStringOption((o) =>
             o.setName('team').setDescription('Admin override: team code').setRequired(false).addChoices(...TEAM_CHOICES)
+          )
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('pick')
+          .setDescription('Pick players you want from each pool so ONLY picked players appear in auction')
+          .addStringOption((o) =>
+            o.setName('pool').setDescription('Optional pool to open').setRequired(false).addChoices(...SET_CHOICES)
+          )
+          .addStringOption((o) =>
+            o.setName('player').setDescription('Or type a player name (or "board" / "clear")').setRequired(false)
+          )
+          .addBooleanOption((o) =>
+            o.setName('remove').setDescription('Remove this player from your pool picks').setRequired(false)
+          )
+          .addStringOption((o) =>
+            o.setName('team').setDescription('Admin override: team code').setRequired(false).addChoices(...TEAM_CHOICES)
+          )
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('poolmode')
+          .setDescription('Switch whether pools run only manager-picked players or all players (Admin)')
+          .addStringOption((o) =>
+            o
+              .setName('mode')
+              .setDescription('Select pool filtering mode')
+              .setRequired(false)
+              .addChoices(
+                { name: 'Picked Players Only (Skip Unwanted)', value: 'picked' },
+                { name: 'All Players', value: 'all' }
+              )
           )
       )
       .addSubcommand((sc) =>

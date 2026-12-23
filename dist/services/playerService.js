@@ -2,11 +2,10 @@ import { prisma } from '../database/prisma.js';
 import { ICON_AUCTION_SET } from '../config/constants.js';
 import { ALL_REAL_PLAYERS } from '../data/playersCatalog.js';
 let seededOnce = false;
+let cachedSeededCount = 0;
 export async function ensurePlayerCatalogSeeded() {
-    if (seededOnce) {
-        const count = await prisma.cricketPlayer.count();
-        if (count >= ALL_REAL_PLAYERS.length)
-            return count;
+    if (seededOnce && cachedSeededCount >= ALL_REAL_PLAYERS.length) {
+        return cachedSeededCount;
     }
     // Single query checks both missing slugs and metadata deltas on boot
     const existingFull = await prisma.cricketPlayer.findMany({
@@ -84,7 +83,8 @@ export async function ensurePlayerCatalogSeeded() {
         },
     });
     seededOnce = true;
-    return await prisma.cricketPlayer.count();
+    cachedSeededCount = await prisma.cricketPlayer.count();
+    return cachedSeededCount;
 }
 export async function findPlayerByQuery(query) {
     const trimmed = query.trim();

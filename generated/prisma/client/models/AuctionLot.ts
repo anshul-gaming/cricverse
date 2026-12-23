@@ -53,6 +53,7 @@ export type AuctionLotMinAggregateOutputType = {
   channelId: string | null
   endsAt: Date | null
   bidHistoryJson: string | null
+  nominatedByJson: string | null
   soldAt: Date | null
   createdAt: Date | null
   updatedAt: Date | null
@@ -73,6 +74,7 @@ export type AuctionLotMaxAggregateOutputType = {
   channelId: string | null
   endsAt: Date | null
   bidHistoryJson: string | null
+  nominatedByJson: string | null
   soldAt: Date | null
   createdAt: Date | null
   updatedAt: Date | null
@@ -93,6 +95,7 @@ export type AuctionLotCountAggregateOutputType = {
   channelId: number
   endsAt: number
   bidHistoryJson: number
+  nominatedByJson: number
   soldAt: number
   createdAt: number
   updatedAt: number
@@ -127,6 +130,7 @@ export type AuctionLotMinAggregateInputType = {
   channelId?: true
   endsAt?: true
   bidHistoryJson?: true
+  nominatedByJson?: true
   soldAt?: true
   createdAt?: true
   updatedAt?: true
@@ -147,6 +151,7 @@ export type AuctionLotMaxAggregateInputType = {
   channelId?: true
   endsAt?: true
   bidHistoryJson?: true
+  nominatedByJson?: true
   soldAt?: true
   createdAt?: true
   updatedAt?: true
@@ -167,6 +172,7 @@ export type AuctionLotCountAggregateInputType = {
   channelId?: true
   endsAt?: true
   bidHistoryJson?: true
+  nominatedByJson?: true
   soldAt?: true
   createdAt?: true
   updatedAt?: true
@@ -274,6 +280,7 @@ export type AuctionLotGroupByOutputType = {
   channelId: string | null
   endsAt: Date | null
   bidHistoryJson: string
+  nominatedByJson: string
   soldAt: Date | null
   createdAt: Date
   updatedAt: Date
@@ -317,6 +324,7 @@ export type AuctionLotWhereInput = {
   channelId?: Prisma.StringNullableFilter<"AuctionLot"> | string | null
   endsAt?: Prisma.DateTimeNullableFilter<"AuctionLot"> | Date | string | null
   bidHistoryJson?: Prisma.StringFilter<"AuctionLot"> | string
+  nominatedByJson?: Prisma.StringFilter<"AuctionLot"> | string
   soldAt?: Prisma.DateTimeNullableFilter<"AuctionLot"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"AuctionLot"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"AuctionLot"> | Date | string
@@ -340,6 +348,7 @@ export type AuctionLotOrderByWithRelationInput = {
   channelId?: Prisma.SortOrderInput | Prisma.SortOrder
   endsAt?: Prisma.SortOrderInput | Prisma.SortOrder
   bidHistoryJson?: Prisma.SortOrder
+  nominatedByJson?: Prisma.SortOrder
   soldAt?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
@@ -367,6 +376,7 @@ export type AuctionLotWhereUniqueInput = Prisma.AtLeast<{
   channelId?: Prisma.StringNullableFilter<"AuctionLot"> | string | null
   endsAt?: Prisma.DateTimeNullableFilter<"AuctionLot"> | Date | string | null
   bidHistoryJson?: Prisma.StringFilter<"AuctionLot"> | string
+  nominatedByJson?: Prisma.StringFilter<"AuctionLot"> | string
   soldAt?: Prisma.DateTimeNullableFilter<"AuctionLot"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"AuctionLot"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"AuctionLot"> | Date | string
@@ -390,6 +400,7 @@ export type AuctionLotOrderByWithAggregationInput = {
   channelId?: Prisma.SortOrderInput | Prisma.SortOrder
   endsAt?: Prisma.SortOrderInput | Prisma.SortOrder
   bidHistoryJson?: Prisma.SortOrder
+  nominatedByJson?: Prisma.SortOrder
   soldAt?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
@@ -418,6 +429,7 @@ export type AuctionLotScalarWhereWithAggregatesInput = {
   channelId?: Prisma.StringNullableWithAggregatesFilter<"AuctionLot"> | string | null
   endsAt?: Prisma.DateTimeNullableWithAggregatesFilter<"AuctionLot"> | Date | string | null
   bidHistoryJson?: Prisma.StringWithAggregatesFilter<"AuctionLot"> | string
+  nominatedByJson?: Prisma.StringWithAggregatesFilter<"AuctionLot"> | string
   soldAt?: Prisma.DateTimeNullableWithAggregatesFilter<"AuctionLot"> | Date | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"AuctionLot"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"AuctionLot"> | Date | string
@@ -435,6 +447,7 @@ export type AuctionLotCreateInput = {
   channelId?: string | null
   endsAt?: Date | string | null
   bidHistoryJson?: string
+  nominatedByJson?: string
   soldAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -458,6 +471,7 @@ export type AuctionLotUncheckedCreateInput = {
   channelId?: string | null
   endsAt?: Date | string | null
   bidHistoryJson?: string
+  nominatedByJson?: string
   soldAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -475,6 +489,7 @@ export type AuctionLotUpdateInput = {
   channelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   endsAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   bidHistoryJson?: Prisma.StringFieldUpdateOperationsInput | string
+  nominatedByJson?: Prisma.StringFieldUpdateOperationsInput | string
   soldAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -498,6 +513,7 @@ export type AuctionLotUncheckedUpdateInput = {
   channelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   endsAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   bidHistoryJson?: Prisma.StringFieldUpdateOperationsInput | string
+  nominatedByJson?: Prisma.StringFieldUpdateOperationsInput | string
   soldAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -518,6 +534,7 @@ export type AuctionLotCreateManyInput = {
   channelId?: string | null
   endsAt?: Date | string | null
   bidHistoryJson?: string
+  nominatedByJson?: string
   soldAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -535,6 +552,7 @@ export type AuctionLotUpdateManyMutationInput = {
   channelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   endsAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   bidHistoryJson?: Prisma.StringFieldUpdateOperationsInput | string
+  nominatedByJson?: Prisma.StringFieldUpdateOperationsInput | string
   soldAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -555,6 +573,7 @@ export type AuctionLotUncheckedUpdateManyInput = {
   channelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   endsAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   bidHistoryJson?: Prisma.StringFieldUpdateOperationsInput | string
+  nominatedByJson?: Prisma.StringFieldUpdateOperationsInput | string
   soldAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -590,6 +609,7 @@ export type AuctionLotCountOrderByAggregateInput = {
   channelId?: Prisma.SortOrder
   endsAt?: Prisma.SortOrder
   bidHistoryJson?: Prisma.SortOrder
+  nominatedByJson?: Prisma.SortOrder
   soldAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
@@ -616,6 +636,7 @@ export type AuctionLotMaxOrderByAggregateInput = {
   channelId?: Prisma.SortOrder
   endsAt?: Prisma.SortOrder
   bidHistoryJson?: Prisma.SortOrder
+  nominatedByJson?: Prisma.SortOrder
   soldAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
@@ -636,6 +657,7 @@ export type AuctionLotMinOrderByAggregateInput = {
   channelId?: Prisma.SortOrder
   endsAt?: Prisma.SortOrder
   bidHistoryJson?: Prisma.SortOrder
+  nominatedByJson?: Prisma.SortOrder
   soldAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
@@ -789,6 +811,7 @@ export type AuctionLotCreateWithoutSeasonInput = {
   channelId?: string | null
   endsAt?: Date | string | null
   bidHistoryJson?: string
+  nominatedByJson?: string
   soldAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -810,6 +833,7 @@ export type AuctionLotUncheckedCreateWithoutSeasonInput = {
   channelId?: string | null
   endsAt?: Date | string | null
   bidHistoryJson?: string
+  nominatedByJson?: string
   soldAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -859,6 +883,7 @@ export type AuctionLotScalarWhereInput = {
   channelId?: Prisma.StringNullableFilter<"AuctionLot"> | string | null
   endsAt?: Prisma.DateTimeNullableFilter<"AuctionLot"> | Date | string | null
   bidHistoryJson?: Prisma.StringFilter<"AuctionLot"> | string
+  nominatedByJson?: Prisma.StringFilter<"AuctionLot"> | string
   soldAt?: Prisma.DateTimeNullableFilter<"AuctionLot"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"AuctionLot"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"AuctionLot"> | Date | string
@@ -876,6 +901,7 @@ export type AuctionLotCreateWithoutPlayerInput = {
   channelId?: string | null
   endsAt?: Date | string | null
   bidHistoryJson?: string
+  nominatedByJson?: string
   soldAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -897,6 +923,7 @@ export type AuctionLotUncheckedCreateWithoutPlayerInput = {
   channelId?: string | null
   endsAt?: Date | string | null
   bidHistoryJson?: string
+  nominatedByJson?: string
   soldAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -940,6 +967,7 @@ export type AuctionLotCreateWithoutHighestTeamInput = {
   channelId?: string | null
   endsAt?: Date | string | null
   bidHistoryJson?: string
+  nominatedByJson?: string
   soldAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -961,6 +989,7 @@ export type AuctionLotUncheckedCreateWithoutHighestTeamInput = {
   channelId?: string | null
   endsAt?: Date | string | null
   bidHistoryJson?: string
+  nominatedByJson?: string
   soldAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -1006,6 +1035,7 @@ export type AuctionLotCreateManySeasonInput = {
   channelId?: string | null
   endsAt?: Date | string | null
   bidHistoryJson?: string
+  nominatedByJson?: string
   soldAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -1023,6 +1053,7 @@ export type AuctionLotUpdateWithoutSeasonInput = {
   channelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   endsAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   bidHistoryJson?: Prisma.StringFieldUpdateOperationsInput | string
+  nominatedByJson?: Prisma.StringFieldUpdateOperationsInput | string
   soldAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1044,6 +1075,7 @@ export type AuctionLotUncheckedUpdateWithoutSeasonInput = {
   channelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   endsAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   bidHistoryJson?: Prisma.StringFieldUpdateOperationsInput | string
+  nominatedByJson?: Prisma.StringFieldUpdateOperationsInput | string
   soldAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1063,6 +1095,7 @@ export type AuctionLotUncheckedUpdateManyWithoutSeasonInput = {
   channelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   endsAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   bidHistoryJson?: Prisma.StringFieldUpdateOperationsInput | string
+  nominatedByJson?: Prisma.StringFieldUpdateOperationsInput | string
   soldAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1082,6 +1115,7 @@ export type AuctionLotCreateManyPlayerInput = {
   channelId?: string | null
   endsAt?: Date | string | null
   bidHistoryJson?: string
+  nominatedByJson?: string
   soldAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -1099,6 +1133,7 @@ export type AuctionLotUpdateWithoutPlayerInput = {
   channelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   endsAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   bidHistoryJson?: Prisma.StringFieldUpdateOperationsInput | string
+  nominatedByJson?: Prisma.StringFieldUpdateOperationsInput | string
   soldAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1120,6 +1155,7 @@ export type AuctionLotUncheckedUpdateWithoutPlayerInput = {
   channelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   endsAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   bidHistoryJson?: Prisma.StringFieldUpdateOperationsInput | string
+  nominatedByJson?: Prisma.StringFieldUpdateOperationsInput | string
   soldAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1139,6 +1175,7 @@ export type AuctionLotUncheckedUpdateManyWithoutPlayerInput = {
   channelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   endsAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   bidHistoryJson?: Prisma.StringFieldUpdateOperationsInput | string
+  nominatedByJson?: Prisma.StringFieldUpdateOperationsInput | string
   soldAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1158,6 +1195,7 @@ export type AuctionLotCreateManyHighestTeamInput = {
   channelId?: string | null
   endsAt?: Date | string | null
   bidHistoryJson?: string
+  nominatedByJson?: string
   soldAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -1175,6 +1213,7 @@ export type AuctionLotUpdateWithoutHighestTeamInput = {
   channelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   endsAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   bidHistoryJson?: Prisma.StringFieldUpdateOperationsInput | string
+  nominatedByJson?: Prisma.StringFieldUpdateOperationsInput | string
   soldAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1196,6 +1235,7 @@ export type AuctionLotUncheckedUpdateWithoutHighestTeamInput = {
   channelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   endsAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   bidHistoryJson?: Prisma.StringFieldUpdateOperationsInput | string
+  nominatedByJson?: Prisma.StringFieldUpdateOperationsInput | string
   soldAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1215,6 +1255,7 @@ export type AuctionLotUncheckedUpdateManyWithoutHighestTeamInput = {
   channelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   endsAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   bidHistoryJson?: Prisma.StringFieldUpdateOperationsInput | string
+  nominatedByJson?: Prisma.StringFieldUpdateOperationsInput | string
   soldAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1237,6 +1278,7 @@ export type AuctionLotSelect<ExtArgs extends runtime.Types.Extensions.InternalAr
   channelId?: boolean
   endsAt?: boolean
   bidHistoryJson?: boolean
+  nominatedByJson?: boolean
   soldAt?: boolean
   createdAt?: boolean
   updatedAt?: boolean
@@ -1260,6 +1302,7 @@ export type AuctionLotSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Ex
   channelId?: boolean
   endsAt?: boolean
   bidHistoryJson?: boolean
+  nominatedByJson?: boolean
   soldAt?: boolean
   createdAt?: boolean
   updatedAt?: boolean
@@ -1283,6 +1326,7 @@ export type AuctionLotSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Ex
   channelId?: boolean
   endsAt?: boolean
   bidHistoryJson?: boolean
+  nominatedByJson?: boolean
   soldAt?: boolean
   createdAt?: boolean
   updatedAt?: boolean
@@ -1306,12 +1350,13 @@ export type AuctionLotSelectScalar = {
   channelId?: boolean
   endsAt?: boolean
   bidHistoryJson?: boolean
+  nominatedByJson?: boolean
   soldAt?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }
 
-export type AuctionLotOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "seasonId" | "playerId" | "auctionSet" | "basePriceLakhs" | "currentBidLakhs" | "highestTeamId" | "previousTeamId" | "status" | "bidCount" | "messageId" | "channelId" | "endsAt" | "bidHistoryJson" | "soldAt" | "createdAt" | "updatedAt", ExtArgs["result"]["auctionLot"]>
+export type AuctionLotOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "seasonId" | "playerId" | "auctionSet" | "basePriceLakhs" | "currentBidLakhs" | "highestTeamId" | "previousTeamId" | "status" | "bidCount" | "messageId" | "channelId" | "endsAt" | "bidHistoryJson" | "nominatedByJson" | "soldAt" | "createdAt" | "updatedAt", ExtArgs["result"]["auctionLot"]>
 export type AuctionLotInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   season?: boolean | Prisma.LeagueSeasonDefaultArgs<ExtArgs>
   player?: boolean | Prisma.CricketPlayerDefaultArgs<ExtArgs>
@@ -1350,6 +1395,7 @@ export type $AuctionLotPayload<ExtArgs extends runtime.Types.Extensions.Internal
     channelId: string | null
     endsAt: Date | null
     bidHistoryJson: string
+    nominatedByJson: string
     soldAt: Date | null
     createdAt: Date
     updatedAt: Date
@@ -1793,6 +1839,7 @@ export interface AuctionLotFieldRefs {
   readonly channelId: Prisma.FieldRef<"AuctionLot", 'String'>
   readonly endsAt: Prisma.FieldRef<"AuctionLot", 'DateTime'>
   readonly bidHistoryJson: Prisma.FieldRef<"AuctionLot", 'String'>
+  readonly nominatedByJson: Prisma.FieldRef<"AuctionLot", 'String'>
   readonly soldAt: Prisma.FieldRef<"AuctionLot", 'DateTime'>
   readonly createdAt: Prisma.FieldRef<"AuctionLot", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"AuctionLot", 'DateTime'>

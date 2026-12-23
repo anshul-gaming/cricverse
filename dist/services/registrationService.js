@@ -1,7 +1,7 @@
 import { ChannelType, PermissionFlagsBits } from 'discord.js';
 import { prisma } from '../database/prisma.js';
 import { resolveTeamCode } from '../config/teams.js';
-import { getOrCreateActiveSeason } from './seasonService.js';
+import { getOrCreateActiveSeason, getOrCreateGuildConfig } from './seasonService.js';
 export const ALL_CO_MANAGER_DUTIES = ['RETENTIONS', 'LINEUP', 'TACTICS', 'AUCTION'];
 export const MAX_CO_MANAGERS_PER_TEAM = 3;
 export const DUTY_META = {
@@ -298,11 +298,11 @@ export function isMemberAdvisor(member, advisorRoleId) {
 export async function isUserAdvisorInGuild(guild, guildId, userId) {
     if (!guild)
         return false;
-    const cfg = await prisma.guildConfig.findUnique({
-        where: { guildId },
-        select: { advisorRoleId: true },
-    }).catch(() => null);
-    const member = await guild.members.fetch(userId).catch(() => null);
+    const [cfg, cachedMember] = await Promise.all([
+        getOrCreateGuildConfig(guildId).catch(() => null),
+        Promise.resolve(guild.members?.cache?.get?.(userId)),
+    ]);
+    const member = cachedMember ?? (guild.members?.fetch ? await guild.members.fetch(userId).catch(() => null) : null);
     return isMemberAdvisor(member, cfg?.advisorRoleId);
 }
 export async function syncAdvisorChannelPermissions(guild, guildId, seasonId) {

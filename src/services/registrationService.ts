@@ -1,7 +1,7 @@
 import { ChannelType, PermissionFlagsBits, type Guild, type GuildMember, type OverwriteResolvable } from 'discord.js';
 import { prisma } from '../database/prisma.js';
 import { resolveTeamCode } from '../config/teams.js';
-import { getOrCreateActiveSeason } from './seasonService.js';
+import { getOrCreateActiveSeason, getOrCreateGuildConfig } from './seasonService.js';
 import type { FranchiseTeam, ManagerApplication } from '../../generated/prisma/client/client.js';
 
 export type CoManagerDuty = 'RETENTIONS' | 'LINEUP' | 'TACTICS' | 'AUCTION';
@@ -371,11 +371,11 @@ export async function isUserAdvisorInGuild(
   userId: string
 ): Promise<boolean> {
   if (!guild) return false;
-  const cfg = await prisma.guildConfig.findUnique({
-    where: { guildId },
-    select: { advisorRoleId: true },
-  }).catch(() => null);
-  const member = await guild.members.fetch(userId).catch(() => null);
+  const [cfg, cachedMember] = await Promise.all([
+    getOrCreateGuildConfig(guildId).catch(() => null),
+    Promise.resolve(guild.members?.cache?.get?.(userId)),
+  ]);
+  const member = cachedMember ?? (guild.members?.fetch ? await guild.members.fetch(userId).catch(() => null) : null);
   return isMemberAdvisor(member, cfg?.advisorRoleId);
 }
 

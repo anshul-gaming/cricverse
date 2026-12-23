@@ -56,12 +56,18 @@ export function isStaffOrAdmin(src, staffRoleId) {
     const member = src.member;
     if (!member)
         return false;
-    if (member.permissions.has(PermissionFlagsBits.Administrator))
-        return true;
-    if (member.permissions.has(PermissionFlagsBits.ManageGuild))
-        return true;
-    if (staffRoleId && member.roles.cache.has(staffRoleId))
-        return true;
+    if (typeof member.permissions?.has === 'function') {
+        if (member.permissions.has(PermissionFlagsBits.Administrator))
+            return true;
+        if (member.permissions.has(PermissionFlagsBits.ManageGuild))
+            return true;
+    }
+    if (staffRoleId) {
+        if (typeof member.roles?.cache?.has === 'function' && member.roles.cache.has(staffRoleId))
+            return true;
+        if (Array.isArray(member.roles) && member.roles.includes(staffRoleId))
+            return true;
+    }
     return false;
 }
 export async function replySource(src, payload) {

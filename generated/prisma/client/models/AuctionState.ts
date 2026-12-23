@@ -43,6 +43,7 @@ export type AuctionStateMinAggregateOutputType = {
   currentLotId: string | null
   currentSet: string | null
   autoTimerSeconds: number | null
+  pickedOnlyMode: boolean | null
   startedByUserId: string | null
   updatedAt: Date | null
 }
@@ -56,6 +57,7 @@ export type AuctionStateMaxAggregateOutputType = {
   currentLotId: string | null
   currentSet: string | null
   autoTimerSeconds: number | null
+  pickedOnlyMode: boolean | null
   startedByUserId: string | null
   updatedAt: Date | null
 }
@@ -69,6 +71,7 @@ export type AuctionStateCountAggregateOutputType = {
   currentLotId: number
   currentSet: number
   autoTimerSeconds: number
+  pickedOnlyMode: number
   startedByUserId: number
   updatedAt: number
   _all: number
@@ -92,6 +95,7 @@ export type AuctionStateMinAggregateInputType = {
   currentLotId?: true
   currentSet?: true
   autoTimerSeconds?: true
+  pickedOnlyMode?: true
   startedByUserId?: true
   updatedAt?: true
 }
@@ -105,6 +109,7 @@ export type AuctionStateMaxAggregateInputType = {
   currentLotId?: true
   currentSet?: true
   autoTimerSeconds?: true
+  pickedOnlyMode?: true
   startedByUserId?: true
   updatedAt?: true
 }
@@ -118,6 +123,7 @@ export type AuctionStateCountAggregateInputType = {
   currentLotId?: true
   currentSet?: true
   autoTimerSeconds?: true
+  pickedOnlyMode?: true
   startedByUserId?: true
   updatedAt?: true
   _all?: true
@@ -218,6 +224,7 @@ export type AuctionStateGroupByOutputType = {
   currentLotId: string | null
   currentSet: string
   autoTimerSeconds: number
+  pickedOnlyMode: boolean
   startedByUserId: string | null
   updatedAt: Date
   _count: AuctionStateCountAggregateOutputType | null
@@ -254,6 +261,7 @@ export type AuctionStateWhereInput = {
   currentLotId?: Prisma.StringNullableFilter<"AuctionState"> | string | null
   currentSet?: Prisma.StringFilter<"AuctionState"> | string
   autoTimerSeconds?: Prisma.IntFilter<"AuctionState"> | number
+  pickedOnlyMode?: Prisma.BoolFilter<"AuctionState"> | boolean
   startedByUserId?: Prisma.StringNullableFilter<"AuctionState"> | string | null
   updatedAt?: Prisma.DateTimeFilter<"AuctionState"> | Date | string
   season?: Prisma.XOR<Prisma.LeagueSeasonScalarRelationFilter, Prisma.LeagueSeasonWhereInput>
@@ -268,6 +276,7 @@ export type AuctionStateOrderByWithRelationInput = {
   currentLotId?: Prisma.SortOrderInput | Prisma.SortOrder
   currentSet?: Prisma.SortOrder
   autoTimerSeconds?: Prisma.SortOrder
+  pickedOnlyMode?: Prisma.SortOrder
   startedByUserId?: Prisma.SortOrderInput | Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   season?: Prisma.LeagueSeasonOrderByWithRelationInput
@@ -285,6 +294,7 @@ export type AuctionStateWhereUniqueInput = Prisma.AtLeast<{
   currentLotId?: Prisma.StringNullableFilter<"AuctionState"> | string | null
   currentSet?: Prisma.StringFilter<"AuctionState"> | string
   autoTimerSeconds?: Prisma.IntFilter<"AuctionState"> | number
+  pickedOnlyMode?: Prisma.BoolFilter<"AuctionState"> | boolean
   startedByUserId?: Prisma.StringNullableFilter<"AuctionState"> | string | null
   updatedAt?: Prisma.DateTimeFilter<"AuctionState"> | Date | string
   season?: Prisma.XOR<Prisma.LeagueSeasonScalarRelationFilter, Prisma.LeagueSeasonWhereInput>
@@ -299,6 +309,7 @@ export type AuctionStateOrderByWithAggregationInput = {
   currentLotId?: Prisma.SortOrderInput | Prisma.SortOrder
   currentSet?: Prisma.SortOrder
   autoTimerSeconds?: Prisma.SortOrder
+  pickedOnlyMode?: Prisma.SortOrder
   startedByUserId?: Prisma.SortOrderInput | Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   _count?: Prisma.AuctionStateCountOrderByAggregateInput
@@ -320,6 +331,7 @@ export type AuctionStateScalarWhereWithAggregatesInput = {
   currentLotId?: Prisma.StringNullableWithAggregatesFilter<"AuctionState"> | string | null
   currentSet?: Prisma.StringWithAggregatesFilter<"AuctionState"> | string
   autoTimerSeconds?: Prisma.IntWithAggregatesFilter<"AuctionState"> | number
+  pickedOnlyMode?: Prisma.BoolWithAggregatesFilter<"AuctionState"> | boolean
   startedByUserId?: Prisma.StringNullableWithAggregatesFilter<"AuctionState"> | string | null
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"AuctionState"> | Date | string
 }
@@ -332,6 +344,7 @@ export type AuctionStateCreateInput = {
   currentLotId?: string | null
   currentSet?: string
   autoTimerSeconds?: number
+  pickedOnlyMode?: boolean
   startedByUserId?: string | null
   updatedAt?: Date | string
   season: Prisma.LeagueSeasonCreateNestedOneWithoutAuctionStateInput
@@ -346,6 +359,7 @@ export type AuctionStateUncheckedCreateInput = {
   currentLotId?: string | null
   currentSet?: string
   autoTimerSeconds?: number
+  pickedOnlyMode?: boolean
   startedByUserId?: string | null
   updatedAt?: Date | string
 }
@@ -358,6 +372,7 @@ export type AuctionStateUpdateInput = {
   currentLotId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   currentSet?: Prisma.StringFieldUpdateOperationsInput | string
   autoTimerSeconds?: Prisma.IntFieldUpdateOperationsInput | number
+  pickedOnlyMode?: Prisma.BoolFieldUpdateOperationsInput | boolean
   startedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   season?: Prisma.LeagueSeasonUpdateOneRequiredWithoutAuctionStateNestedInput
@@ -372,6 +387,7 @@ export type AuctionStateUncheckedUpdateInput = {
   currentLotId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   currentSet?: Prisma.StringFieldUpdateOperationsInput | string
   autoTimerSeconds?: Prisma.IntFieldUpdateOperationsInput | number
+  pickedOnlyMode?: Prisma.BoolFieldUpdateOperationsInput | boolean
   startedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -385,6 +401,7 @@ export type AuctionStateCreateManyInput = {
   currentLotId?: string | null
   currentSet?: string
   autoTimerSeconds?: number
+  pickedOnlyMode?: boolean
   startedByUserId?: string | null
   updatedAt?: Date | string
 }
@@ -397,6 +414,7 @@ export type AuctionStateUpdateManyMutationInput = {
   currentLotId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   currentSet?: Prisma.StringFieldUpdateOperationsInput | string
   autoTimerSeconds?: Prisma.IntFieldUpdateOperationsInput | number
+  pickedOnlyMode?: Prisma.BoolFieldUpdateOperationsInput | boolean
   startedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -410,6 +428,7 @@ export type AuctionStateUncheckedUpdateManyInput = {
   currentLotId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   currentSet?: Prisma.StringFieldUpdateOperationsInput | string
   autoTimerSeconds?: Prisma.IntFieldUpdateOperationsInput | number
+  pickedOnlyMode?: Prisma.BoolFieldUpdateOperationsInput | boolean
   startedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -428,6 +447,7 @@ export type AuctionStateCountOrderByAggregateInput = {
   currentLotId?: Prisma.SortOrder
   currentSet?: Prisma.SortOrder
   autoTimerSeconds?: Prisma.SortOrder
+  pickedOnlyMode?: Prisma.SortOrder
   startedByUserId?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -445,6 +465,7 @@ export type AuctionStateMaxOrderByAggregateInput = {
   currentLotId?: Prisma.SortOrder
   currentSet?: Prisma.SortOrder
   autoTimerSeconds?: Prisma.SortOrder
+  pickedOnlyMode?: Prisma.SortOrder
   startedByUserId?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -458,6 +479,7 @@ export type AuctionStateMinOrderByAggregateInput = {
   currentLotId?: Prisma.SortOrder
   currentSet?: Prisma.SortOrder
   autoTimerSeconds?: Prisma.SortOrder
+  pickedOnlyMode?: Prisma.SortOrder
   startedByUserId?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -506,6 +528,7 @@ export type AuctionStateCreateWithoutSeasonInput = {
   currentLotId?: string | null
   currentSet?: string
   autoTimerSeconds?: number
+  pickedOnlyMode?: boolean
   startedByUserId?: string | null
   updatedAt?: Date | string
 }
@@ -518,6 +541,7 @@ export type AuctionStateUncheckedCreateWithoutSeasonInput = {
   currentLotId?: string | null
   currentSet?: string
   autoTimerSeconds?: number
+  pickedOnlyMode?: boolean
   startedByUserId?: string | null
   updatedAt?: Date | string
 }
@@ -546,6 +570,7 @@ export type AuctionStateUpdateWithoutSeasonInput = {
   currentLotId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   currentSet?: Prisma.StringFieldUpdateOperationsInput | string
   autoTimerSeconds?: Prisma.IntFieldUpdateOperationsInput | number
+  pickedOnlyMode?: Prisma.BoolFieldUpdateOperationsInput | boolean
   startedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -558,6 +583,7 @@ export type AuctionStateUncheckedUpdateWithoutSeasonInput = {
   currentLotId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   currentSet?: Prisma.StringFieldUpdateOperationsInput | string
   autoTimerSeconds?: Prisma.IntFieldUpdateOperationsInput | number
+  pickedOnlyMode?: Prisma.BoolFieldUpdateOperationsInput | boolean
   startedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -573,6 +599,7 @@ export type AuctionStateSelect<ExtArgs extends runtime.Types.Extensions.Internal
   currentLotId?: boolean
   currentSet?: boolean
   autoTimerSeconds?: boolean
+  pickedOnlyMode?: boolean
   startedByUserId?: boolean
   updatedAt?: boolean
   season?: boolean | Prisma.LeagueSeasonDefaultArgs<ExtArgs>
@@ -587,6 +614,7 @@ export type AuctionStateSelectCreateManyAndReturn<ExtArgs extends runtime.Types.
   currentLotId?: boolean
   currentSet?: boolean
   autoTimerSeconds?: boolean
+  pickedOnlyMode?: boolean
   startedByUserId?: boolean
   updatedAt?: boolean
   season?: boolean | Prisma.LeagueSeasonDefaultArgs<ExtArgs>
@@ -601,6 +629,7 @@ export type AuctionStateSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.
   currentLotId?: boolean
   currentSet?: boolean
   autoTimerSeconds?: boolean
+  pickedOnlyMode?: boolean
   startedByUserId?: boolean
   updatedAt?: boolean
   season?: boolean | Prisma.LeagueSeasonDefaultArgs<ExtArgs>
@@ -615,11 +644,12 @@ export type AuctionStateSelectScalar = {
   currentLotId?: boolean
   currentSet?: boolean
   autoTimerSeconds?: boolean
+  pickedOnlyMode?: boolean
   startedByUserId?: boolean
   updatedAt?: boolean
 }
 
-export type AuctionStateOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "seasonId" | "guildId" | "status" | "channelId" | "currentLotId" | "currentSet" | "autoTimerSeconds" | "startedByUserId" | "updatedAt", ExtArgs["result"]["auctionState"]>
+export type AuctionStateOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "seasonId" | "guildId" | "status" | "channelId" | "currentLotId" | "currentSet" | "autoTimerSeconds" | "pickedOnlyMode" | "startedByUserId" | "updatedAt", ExtArgs["result"]["auctionState"]>
 export type AuctionStateInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   season?: boolean | Prisma.LeagueSeasonDefaultArgs<ExtArgs>
 }
@@ -644,6 +674,7 @@ export type $AuctionStatePayload<ExtArgs extends runtime.Types.Extensions.Intern
     currentLotId: string | null
     currentSet: string
     autoTimerSeconds: number
+    pickedOnlyMode: boolean
     startedByUserId: string | null
     updatedAt: Date
   }, ExtArgs["result"]["auctionState"]>
@@ -1078,6 +1109,7 @@ export interface AuctionStateFieldRefs {
   readonly currentLotId: Prisma.FieldRef<"AuctionState", 'String'>
   readonly currentSet: Prisma.FieldRef<"AuctionState", 'String'>
   readonly autoTimerSeconds: Prisma.FieldRef<"AuctionState", 'Int'>
+  readonly pickedOnlyMode: Prisma.FieldRef<"AuctionState", 'Boolean'>
   readonly startedByUserId: Prisma.FieldRef<"AuctionState", 'String'>
   readonly updatedAt: Prisma.FieldRef<"AuctionState", 'DateTime'>
 }

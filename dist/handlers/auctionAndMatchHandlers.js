@@ -1,4 +1,4 @@
-import { AttachmentBuilder, ChatInputCommandInteraction, EmbedBuilder } from 'discord.js';
+import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ChatInputCommandInteraction, EmbedBuilder, } from 'discord.js';
 import { prisma } from '../database/prisma.js';
 import { AUCTION_SET_LABELS, MAX_UNSOLD_NOMINATIONS_PER_TEAM, resolveAuctionSetKey, } from '../config/constants.js';
 import { resolveTeamCode } from '../config/teams.js';
@@ -11,12 +11,13 @@ import { computeTeamRtmAvailabilityFromRoster } from '../services/retentionServi
 import { getTeamWithSquad, resolveAuthorizedTeam } from '../services/squadService.js';
 import { buildAuctionHelperMessagePayload, } from '../services/auctionAiHelperService.js';
 import { autoNominateAiUnsoldForTeam, buildAuctionPoolForSeason, buildUnsoldNominationPanelPayload, buildUnsoldNominationsBoardEmbed, continueAuction, getAuctionPoolDetail, getAuctionPoolsOverview, getAuctionSetSneakPeek, launchNominatedUnsoldReauction, nominateUnsoldPlayerForTeam, placeAuctionBid, removeUnsoldNominationForTeam, settleActiveLot, startNextQueuedLot, stopAuctionMidRun, togglePauseAuction, } from '../services/auctionService.js';
+import { buildPoolPickerPanelPayload, buildPoolShortlistBoardEmbed, clearMyPoolPicks, isSeasonPickedOnlyMode, pickOrTogglePlayerInPool, setSeasonPickedOnlyMode, } from '../services/poolPickService.js';
 import { generatePlayoffsForSeason, generateSeasonSchedule, getSeasonLeaderboards, getSeasonStandings, runScheduledOrFriendlyMatch, } from '../services/tournamentService.js';
 import { renderIplFixturesOrResultsCard, renderIplTableCard, } from '../renderers/tableAndFixturesRenderer.js';
 import { renderCapsLeaderboardCard } from '../renderers/statsAndPlayerRenderer.js';
 import { getActiveFantasyMatchday, getFantasyLeaderboard, getUserFantasyEntries, pickFantasyFive, } from '../services/fantasyService.js';
 import { computeMatchWinOdds, getOrCreatePredictionWallet, parseCoinStake, placeMatchPrediction, } from '../services/predictionService.js';
-export async function cmdAuctionStart(src, setFilter) {
+export async function cmdAuctionStart(src, setFilter, modeArg) {
     const guildId = getSourceGuildId(src);
     if (!guildId || !src.channelId)
         return;
@@ -26,6 +27,10 @@ export async function cmdAuctionStart(src, setFilter) {
         return;
     }
     await deferIfSlash(src, true);
+    if (modeArg) {
+        const pickedOnly = modeArg.toLowerCase() !== 'all';
+        await setSeasonPickedOnlyMode(season.id, guildId, pickedOnly);
+    }
     if (src.guild) {
         await applyAuctionRoomPermissions(src.guild, guildId, 'spectate').catch(() => { });
         await syncAllSeasonBidders(src.guild, season.id, guildId).catch(() => 0);
@@ -788,6 +793,83 @@ function trimFieldLines(lines, emptyText = '*None*') {
     }
     return kept.join('\n');
 }
+export async function cmdAuctionPick(src, opts) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    const { config, season } = await getOrCreateActiveSeason(guildId);
+    await buildAuctionPoolForSeason(season.id, false);
+    const rawPlayer = opts?.playerArg?.trim() || '';
+    const low = rawPlayer.toLowerCase();
+    if (low === 'board' || low === 'list' || low === 'shortlist') {
+        const board = await buildPoolShortlistBoardEmbed(season.id);
+        await replySource(src, { embeds: [board] });
+        return;
+    }
+    const resolvedAsPool = !opts?.poolArg && rawPlayer ? resolveAuctionSetKey(rawPlayer) : null;
+    const user = getSourceUser(src);
+    const roleIds = extractMemberRoleIds(src);
+    const admin = isStaffOrAdmin(src, config.staffRoleId);
+    const auth = await resolveAuthorizedTeam(season.id, user.id, admin, opts?.teamArg, roleIds, 'AUCTION', src.channelId);
+    if (!auth.team) {
+        await replySource(src, {
+            content: auth.error || '❌ Only Franchise Managers or Auction Co-Managers can pick players from pools.',
+            ephemeral: true,
+        });
+        return;
+    }
+    const team = auth.team;
+    const outsideWarRoom = Boolean(team.officeChannelId && src.channelId !== team.officeChannelId);
+    if (low === 'clear' || low === 'reset') {
+        const setKey = opts?.poolArg ? resolveAuctionSetKey(opts.poolArg) || undefined : undefined;
+        const removed = await clearMyPoolPicks(season.id, team.id, setKey);
+        await replySource(src, {
+            content: `🧹 Cleared **${removed}** pool pick(s) for ${team.emoji} **${team.code}**${setKey ? ` in **${AUCTION_SET_LABELS[setKey] || setKey}**` : ''}.`,
+            ephemeral: outsideWarRoom,
+        });
+        return;
+    }
+    if (!rawPlayer || resolvedAsPool) {
+        if (outsideWarRoom && !(src instanceof ChatInputCommandInteraction)) {
+            await replySource(src, `🎟️ Use \`-pick\` inside <#${team.officeChannelId}> or run slash \`/auction pick\` (or click **🎟️ Pick From Pools** on \`/pools\`)!`);
+            return;
+        }
+        const panel = await buildPoolPickerPanelPayload(season.id, team.id, {
+            setKey: opts?.poolArg || resolvedAsPool || undefined,
+        });
+        await replySource(src, { ...panel, ephemeral: outsideWarRoom });
+        return;
+    }
+    const removeMatch = rawPlayer.match(/^(?:remove|del|delete|rm|unpick)\s+(.+)$/i);
+    const targetQuery = removeMatch ? removeMatch[1].trim() : rawPlayer;
+    const res = await pickOrTogglePlayerInPool({
+        seasonId: season.id,
+        teamId: team.id,
+        playerQuery: targetQuery,
+        mode: opts?.removeFlag || removeMatch ? 'remove' : 'add',
+    });
+    await replySource(src, { content: res.message, ephemeral: outsideWarRoom || !res.success });
+}
+export async function cmdAuctionPoolMode(src, modeArg) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    const { config, season } = await getOrCreateActiveSeason(guildId);
+    if (!isStaffOrAdmin(src, config.staffRoleId)) {
+        await replySource(src, { content: '❌ Only Admins / Auctioneers can switch Pool Auction Mode.', ephemeral: true });
+        return;
+    }
+    const low = modeArg?.trim().toLowerCase();
+    const nextVal = low === 'all' || low === 'full'
+        ? false
+        : low === 'picked' || low === 'picks' || low === 'shortlist'
+            ? true
+            : !(await isSeasonPickedOnlyMode(season.id));
+    await setSeasonPickedOnlyMode(season.id, guildId, nextVal);
+    await replySource(src, nextVal
+        ? '🎯 **Pool Mode = Picked Players Only!** When pools run, **only manager-picked players** (`-pick` / `/auction pick`) will appear in `#auction-hall`.'
+        : '🎲 **Pool Mode = All Players!** All unowned players in each pool will appear in `#auction-hall`.');
+}
 export async function cmdAuctionPools(src, poolArg) {
     const guildId = getSourceGuildId(src);
     if (!guildId)
@@ -795,11 +877,12 @@ export async function cmdAuctionPools(src, poolArg) {
     await deferIfSlash(src, false);
     const { season } = await getOrCreateActiveSeason(guildId);
     if (!poolArg) {
-        const { pools, aucState } = await getAuctionPoolsOverview(season.id);
+        const { pools, aucState, pickedOnlyMode } = await getAuctionPoolsOverview(season.id);
         const lines = pools.map((p, idx) => {
             const badge = p.isLive ? ' 🔥 **LIVE**' : p.isNext ? ' ➡️ **NEXT**' : p.queued === 0 ? ' ✅' : '';
             const statusParts = [
-                `**${p.queued}** left`,
+                p.picked > 0 ? `🎯 **${p.picked} picked**` : `🎯 0 picked`,
+                `**${p.queued}** avail`,
                 p.sold > 0 ? `🔨 ${p.sold} sold` : null,
                 p.unsold > 0 ? `❌ ${p.unsold} unsold` : null,
                 p.retained > 0 ? `🔒 ${p.retained} ret` : null,
@@ -811,12 +894,22 @@ export async function cmdAuctionPools(src, poolArg) {
         const embed = new EmbedBuilder()
             .setColor('#F59E0B')
             .setTitle(`🏏 IPL Mega Auction Pools — ${season.name}`)
-            .setDescription(`Auction draws players **randomly** within each pool. When a pool ends, the Auctioneer chooses whether to start the next pool or halt.\n\n` +
+            .setDescription(`• **Active Filter:** ${pickedOnlyMode ? '🎯 **Picked Players Only** *(Use `-pick` or the button below so only wanted players run!)*' : '🎲 **All Unowned Players**'}\n` +
+            `• When a pool ends, the Auctioneer chooses whether to start the next pool or halt.\n\n` +
             lines.join('\n'))
             .setFooter({
-            text: `Use /pools pool:<name> (or -pools m1 / ba1 / fa1) to see all players in a pool • Status: ${aucState?.status || 'IDLE'}`,
+            text: `Use -pools m1 (or /pools pool:m1) to inspect players • -pick to pick wanted players • Status: ${aucState?.status || 'IDLE'}`,
         });
-        await replySource(src, { embeds: [embed] });
+        const row = new ActionRowBuilder().addComponents(new ButtonBuilder()
+            .setCustomId(`auc:poolpick_open:${season.id}`)
+            .setLabel('Pick Wanted Players From Pools')
+            .setEmoji('🎟️')
+            .setStyle(ButtonStyle.Success), new ButtonBuilder()
+            .setCustomId(`aucpool:board:${season.id}`)
+            .setLabel('View Shortlist Board')
+            .setEmoji('📋')
+            .setStyle(ButtonStyle.Primary));
+        await replySource(src, { embeds: [embed], components: [row] });
         return;
     }
     const resolvedKey = resolveAuctionSetKey(poolArg);
@@ -839,6 +932,7 @@ export async function cmdAuctionPools(src, poolArg) {
         const p = item.player;
         const flag = p.isOverseas ? '✈️' : '🇮🇳';
         const tag = `${roleShort[p.primaryRole] || p.primaryRole} • ${p.overallRating}`;
+        const pickMark = item.isPicked ? ' 🎯' : '';
         if (item.roster?.acquiredVia === 'RETENTION') {
             retainedLines.push(`• ${flag} **${p.name}** (${tag}) → ${item.roster.team.emoji} **${item.roster.team.code}** (${formatLakhs(item.roster.priceLakhs)})`);
         }
@@ -849,15 +943,16 @@ export async function cmdAuctionPools(src, poolArg) {
             unsoldLines.push(`• ${flag} **${p.name}** (${tag}) — Base ${formatLakhs(p.basePriceLakhs)}`);
         }
         else {
-            queuedLines.push(`• ${flag} **${p.name}** (${tag}) — Base **${formatLakhs(p.basePriceLakhs)}**`);
+            queuedLines.push(`• ${flag} **${p.name}** (${tag}) — Base **${formatLakhs(p.basePriceLakhs)}**${pickMark}`);
         }
     }
+    const pickedCount = detail.items.filter((i) => !i.roster && i.lot?.status !== 'SOLD' && i.isPicked).length;
     const embed = new EmbedBuilder()
         .setColor('#3B82F6')
         .setTitle(`📋 Pool Details — ${detail.label}`)
-        .setDescription(`**${detail.items.length} players** in this pool (` +
-        `🟢 **${queuedLines.length}** Queued • 🔨 **${soldLines.length}** Sold • 🔒 **${retainedLines.length}** Retained • ❌ **${unsoldLines.length}** Unsold)\n` +
-        `🎲 Auction draws **randomly** from the 🟢 Queued list when this pool runs.`)
+        .setDescription(`**${detail.items.length} players** (` +
+        `🎯 **${pickedCount}** Picked • 🟢 **${queuedLines.length}** Available • 🔨 **${soldLines.length}** Sold • 🔒 **${retainedLines.length}** Retained • ❌ **${unsoldLines.length}** Unsold)\n` +
+        `🎟️ Use \`-pick ${detail.key}\` or click **Pick Players** below to shortlist players you want in this pool.`)
         .addFields({
         name: `🟢 Available in Pool (${queuedLines.length})`,
         value: trimFieldLines(queuedLines, '*No queued players remaining in this pool*'),
@@ -871,8 +966,13 @@ export async function cmdAuctionPools(src, poolArg) {
     if (unsoldLines.length > 0) {
         embed.addFields({ name: `❌ Unsold (${unsoldLines.length})`, value: trimFieldLines(unsoldLines), inline: true });
     }
-    embed.setFooter({ text: `Start this pool: /auction start set:${detail.key}` });
-    await replySource(src, { embeds: [embed] });
+    embed.setFooter({ text: `Pick in this pool: -pick ${detail.key} • Start pool: /auction start set:${detail.key}` });
+    const row = new ActionRowBuilder().addComponents(new ButtonBuilder()
+        .setCustomId(`auc:poolpick_open:${season.id}:${detail.key}`)
+        .setLabel(`Pick From ${detail.key}`)
+        .setEmoji('🎟️')
+        .setStyle(ButtonStyle.Success));
+    await replySource(src, { embeds: [embed], components: [row] });
 }
 export async function cmdAuctionSneakPeek(src, setFilter) {
     const guildId = getSourceGuildId(src);
