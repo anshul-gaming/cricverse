@@ -23,7 +23,7 @@ import {
 } from '../renderers/cricketGifRenderer.js';
 import { computeDlsRevisedTarget, getPowerplayOversCount, rollDrsDecisionOutcome } from './matchVariance.js';
 import {
-  buildOverQuickActionRow,
+  buildOverQuickActionRows,
   buildPlayerConditionsEmbed,
   postLiveManagerConsole,
   registerActiveLiveMatch,
@@ -1362,11 +1362,24 @@ export async function runLiveInteractiveMatch(opts: {
       entry.lastBowlerId = rt.lastBowlerId;
       let lastOverMsg: any = null;
 
+      const flushImpactAnnouncements = async () => {
+        if (!rt.pendingImpactAnnouncements || rt.pendingImpactAnnouncements.length === 0) return;
+        const notes = rt.pendingImpactAnnouncements.splice(0, rt.pendingImpactAnnouncements.length);
+        const subEmbed = new EmbedBuilder()
+          .setColor('#10B981')
+          .setTitle(`🔄 IMPACT PLAYER SUBSTITUTION | Innings ${inningsNum}`)
+          .setDescription(notes.join('\n'));
+        await channel.send({ embeds: [subEmbed] }).catch(() => {});
+      };
+
+      await flushImpactAnnouncements();
+
       for (let over = 1; over <= ctrl.maxOversPerSide; over++) {
         if (rt.totalWickets >= 10) break;
         if (rt.targetRuns !== null && rt.totalRuns >= rt.targetRuns) break;
 
         const overCtx = prepareOverRuntime(rt, session, over);
+        await flushImpactAnnouncements();
         entry.lastBowlerId = overCtx.bowler.id;
         const runsNeededAtStart = rt.targetRuns !== null ? rt.targetRuns - rt.totalRuns : 999;
         const isDeathThriller =
@@ -1439,6 +1452,7 @@ export async function runLiveInteractiveMatch(opts: {
           }
         }
 
+        await flushImpactAnnouncements();
         const snap = completeOverRuntime(rt, overCtx);
         const reelRes = await renderOverHighlightGif({
           snap,
@@ -1467,7 +1481,7 @@ export async function runLiveInteractiveMatch(opts: {
           });
         }
 
-        const quickRow = buildOverQuickActionRow(ctrl.matchRunId);
+        const quickRows = buildOverQuickActionRows(ctrl.matchRunId);
         if (lastOverMsg && 'edit' in lastOverMsg) {
           await lastOverMsg.edit({ components: [] }).catch(() => {});
         }
@@ -1476,21 +1490,21 @@ export async function runLiveInteractiveMatch(opts: {
           if (gifBuf) {
             const gifAtt = new AttachmentBuilder(gifBuf, { name: `over_${inningsNum}_${over}.gif` });
             finalOverEmbed.setImage(`attachment://over_${inningsNum}_${over}.gif`);
-            lastOverMsg = await channel.send({ embeds: [finalOverEmbed], files: [gifAtt], components: [quickRow] }).catch(() => null);
+            lastOverMsg = await channel.send({ embeds: [finalOverEmbed], files: [gifAtt], components: quickRows }).catch(() => null);
             if (typeof thrillerMsg.delete === 'function') {
               await thrillerMsg.delete().catch(() => {});
             }
           } else if (typeof thrillerMsg.edit === 'function') {
-            await thrillerMsg.edit({ embeds: [finalOverEmbed], components: [quickRow] }).catch(() => {});
+            await thrillerMsg.edit({ embeds: [finalOverEmbed], components: quickRows }).catch(() => {});
             lastOverMsg = thrillerMsg;
           }
         } else {
           if (gifBuf) {
             const gifAtt = new AttachmentBuilder(gifBuf, { name: `over_${inningsNum}_${over}.gif` });
             finalOverEmbed.setImage(`attachment://over_${inningsNum}_${over}.gif`);
-            lastOverMsg = await channel.send({ embeds: [finalOverEmbed], files: [gifAtt], components: [quickRow] }).catch(() => null);
+            lastOverMsg = await channel.send({ embeds: [finalOverEmbed], files: [gifAtt], components: quickRows }).catch(() => null);
           } else {
-            lastOverMsg = await channel.send({ embeds: [finalOverEmbed], components: [quickRow] }).catch(() => null);
+            lastOverMsg = await channel.send({ embeds: [finalOverEmbed], components: quickRows }).catch(() => null);
           }
           await sleep(overDelay);
         }
@@ -1589,6 +1603,7 @@ export async function runLiveInteractiveMatch(opts: {
       if (lastOverMsg && 'edit' in lastOverMsg) {
         await lastOverMsg.edit({ components: [] }).catch(() => {});
       }
+      session.activeInningsRuntime = null;
       return buildInningsResultFromRuntime(rt);
     };
 

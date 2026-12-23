@@ -17,9 +17,25 @@ export type BatterIntentOption = 'NATURAL' | 'ROTATE_STRIKE' | 'TARGET_PACE' | '
 export type PhaseBowlingPlan = 'CONTAIN' | 'BALANCED' | 'WICKET_HUNT' | 'SPIN_CHOKE' | 'YORKER_DEATH';
 export type BowlerPlanOption = PhaseBowlingPlan | 'FOLLOW_PHASE';
 export type ImpactSubMode = 'AUTO' | 'BAT_DEEP' | 'EXTRA_BOWLER';
+export type ImpactSubTriggerMode =
+  | 'AUTO'
+  | 'INNINGS_1_OVER'
+  | 'INNINGS_2_START'
+  | 'INNINGS_2_OVER'
+  | 'AT_WICKETS';
+export type ImpactScenarioKey = 'BAT_FIRST' | 'BOWL_FIRST';
 export type FieldSettingOption = FieldPresetKey | 'FOLLOW_PHASE';
 export type BowlingLineOption = BowlingLinePlan | 'FOLLOW_PHASE';
 export type MatchPhaseKey = 'PP' | 'MID' | 'DEATH';
+
+export interface SituationalImpactPlan {
+  enabled: boolean;
+  triggerMode: ImpactSubTriggerMode;
+  triggerOver: number;
+  triggerWickets: number;
+  subInPlayerId?: string;
+  subOutPlayerId?: string;
+}
 
 export interface BowlerTacticalPlan {
   fieldSetting?: FieldSettingOption;
@@ -63,6 +79,17 @@ export interface TeamTacticsConfig {
   matchupPlans: Record<string, BatterMatchupPlan>;
   overBowlerPlan: Record<string, string>;
   impactSubMode: ImpactSubMode;
+  impactBatFirstPlan: SituationalImpactPlan;
+  impactBowlFirstPlan: SituationalImpactPlan;
+}
+
+export function defaultSituationalImpactPlan(): SituationalImpactPlan {
+  return {
+    enabled: false,
+    triggerMode: 'AUTO',
+    triggerOver: 14,
+    triggerWickets: 4,
+  };
 }
 
 export const DEFAULT_TACTICS: TeamTacticsConfig = {
@@ -89,6 +116,8 @@ export const DEFAULT_TACTICS: TeamTacticsConfig = {
   matchupPlans: {},
   overBowlerPlan: {},
   impactSubMode: 'AUTO',
+  impactBatFirstPlan: defaultSituationalImpactPlan(),
+  impactBowlFirstPlan: defaultSituationalImpactPlan(),
 };
 
 function isValidFieldPreset(v: unknown): v is FieldPresetKey {
@@ -249,6 +278,39 @@ export function resolvePlannedOverTactics(opts: {
   return { phase, fieldSetting, bowlingLine, fieldSource, lineSource };
 }
 
+const VALID_IMPACT_TRIGGERS: ImpactSubTriggerMode[] = [
+  'AUTO',
+  'INNINGS_1_OVER',
+  'INNINGS_2_START',
+  'INNINGS_2_OVER',
+  'AT_WICKETS',
+];
+
+function sanitizeSituationalImpactPlan(raw: unknown): SituationalImpactPlan {
+  const base = defaultSituationalImpactPlan();
+  if (!raw || typeof raw !== 'object') return base;
+  const r = raw as Record<string, unknown>;
+  const triggerMode =
+    typeof r.triggerMode === 'string' && (VALID_IMPACT_TRIGGERS as string[]).includes(r.triggerMode)
+      ? (r.triggerMode as ImpactSubTriggerMode)
+      : 'AUTO';
+  const rawOver = Number(r.triggerOver);
+  const triggerOver = Number.isInteger(rawOver) ? Math.min(20, Math.max(1, rawOver)) : base.triggerOver;
+  const rawWkts = Number(r.triggerWickets);
+  const triggerWickets = Number.isInteger(rawWkts) ? Math.min(8, Math.max(1, rawWkts)) : base.triggerWickets;
+  const subInPlayerId = typeof r.subInPlayerId === 'string' && r.subInPlayerId.trim() ? r.subInPlayerId.trim() : undefined;
+  const subOutPlayerId = typeof r.subOutPlayerId === 'string' && r.subOutPlayerId.trim() ? r.subOutPlayerId.trim() : undefined;
+  const enabled = Boolean(r.enabled ?? (triggerMode !== 'AUTO' || Boolean(subInPlayerId) || Boolean(subOutPlayerId)));
+  return {
+    enabled,
+    triggerMode,
+    triggerOver,
+    triggerWickets,
+    ...(subInPlayerId ? { subInPlayerId } : {}),
+    ...(subOutPlayerId ? { subOutPlayerId } : {}),
+  };
+}
+
 export function parseTeamTactics(rawJson: string | null | undefined): TeamTacticsConfig {
   try {
     const parsed = rawJson ? JSON.parse(rawJson) : {};
@@ -278,6 +340,8 @@ export function parseTeamTactics(rawJson: string | null | undefined): TeamTactic
       matchupPlans: sanitizeMatchupPlans(parsed.matchupPlans),
       overBowlerPlan: sanitizeOverBowlerPlan(parsed.overBowlerPlan),
       impactSubMode: parsed.impactSubMode || DEFAULT_TACTICS.impactSubMode,
+      impactBatFirstPlan: sanitizeSituationalImpactPlan(parsed.impactBatFirstPlan),
+      impactBowlFirstPlan: sanitizeSituationalImpactPlan(parsed.impactBowlFirstPlan),
     };
   } catch {
     return {
@@ -286,6 +350,8 @@ export function parseTeamTactics(rawJson: string | null | undefined): TeamTactic
       batterPlans: {},
       matchupPlans: {},
       overBowlerPlan: {},
+      impactBatFirstPlan: defaultSituationalImpactPlan(),
+      impactBowlFirstPlan: defaultSituationalImpactPlan(),
     };
   }
 }
@@ -1031,6 +1097,42 @@ export async function assignBowlerToOvers(
   return updateTeamTactics(teamId, { overBowlerPlan: nextMap });
 }
 
+export async function setSituationalImpactPlan(
+  teamId: string,
+  scenario: ImpactScenarioKey,
+  patch: Partial<SituationalImpactPlan> & { clearSubIn?: boolean; clearSubOut?: boolean; reset?: boolean }
+): Promise<TeamTacticsConfig> {
+  const team = await prisma.franchiseTeam.findUniqueOrThrow({ where: { id: teamId } });
+  const current = parseTeamTactics(team.tacticsJson);
+  const key = scenario === 'BAT_FIRST' ? 'impactBatFirstPlan' : 'impactBowlFirstPlan';
+  if (patch.reset) {
+    return updateTeamTactics(teamId, { [key]: defaultSituationalImpactPlan() });
+  }
+  const prev = current[key] || defaultSituationalImpactPlan();
+  const subInPlayerId = patch.clearSubIn
+    ? undefined
+    : patch.subInPlayerId !== undefined
+    ? patch.subInPlayerId || undefined
+    : prev.subInPlayerId;
+  const subOutPlayerId = patch.clearSubOut
+    ? undefined
+    : patch.subOutPlayerId !== undefined
+    ? patch.subOutPlayerId || undefined
+    : prev.subOutPlayerId;
+  const triggerMode = patch.triggerMode ?? prev.triggerMode;
+  const nextPlan = sanitizeSituationalImpactPlan({
+    enabled:
+      patch.enabled ??
+      (triggerMode !== 'AUTO' || Boolean(subInPlayerId) || Boolean(subOutPlayerId)),
+    triggerMode,
+    triggerOver: patch.triggerOver ?? prev.triggerOver,
+    triggerWickets: patch.triggerWickets ?? prev.triggerWickets,
+    subInPlayerId,
+    subOutPlayerId,
+  });
+  return updateTeamTactics(teamId, { [key]: nextPlan });
+}
+
 export async function resetTeamTacticsToDefault(teamId: string): Promise<TeamTacticsConfig> {
   const fresh: TeamTacticsConfig = {
     ...DEFAULT_TACTICS,
@@ -1038,6 +1140,8 @@ export async function resetTeamTacticsToDefault(teamId: string): Promise<TeamTac
     batterPlans: {},
     matchupPlans: {},
     overBowlerPlan: {},
+    impactBatFirstPlan: defaultSituationalImpactPlan(),
+    impactBowlFirstPlan: defaultSituationalImpactPlan(),
   };
   await prisma.franchiseTeam.update({
     where: { id: teamId },
@@ -1048,7 +1152,7 @@ export async function resetTeamTacticsToDefault(teamId: string): Promise<TeamTac
 
 /**
  * Strips removed player IDs from a franchise's Playing XI, Impact Subs, leadership slots,
- * and per-player/per-over/matchup tactical plans so roster releases, swaps, and trades never
+ * and per-player/per-over/matchup/impact tactical plans so roster releases, swaps, and trades never
  * leave stale references behind.
  */
 export function stripPlayersFromTeamPlanning(team: FranchiseTeam, leavingIds: Set<string>) {
@@ -1068,6 +1172,17 @@ export function stripPlayersFromTeamPlanning(team: FranchiseTeam, leavingIds: Se
   for (const mPlan of Object.values(tactics.matchupPlans)) {
     if (mPlan.preferredBowlerId && leavingIds.has(mPlan.preferredBowlerId)) {
       delete mPlan.preferredBowlerId;
+    }
+  }
+  for (const plan of [tactics.impactBatFirstPlan, tactics.impactBowlFirstPlan]) {
+    if (plan.subInPlayerId && leavingIds.has(plan.subInPlayerId)) {
+      delete plan.subInPlayerId;
+    }
+    if (plan.subOutPlayerId && leavingIds.has(plan.subOutPlayerId)) {
+      delete plan.subOutPlayerId;
+    }
+    if (plan.triggerMode === 'AUTO' && !plan.subInPlayerId && !plan.subOutPlayerId) {
+      plan.enabled = false;
     }
   }
 

@@ -9,7 +9,7 @@ import { renderIplPlayerStatsCard } from '../renderers/statsAndPlayerRenderer.js
 import { mapPlayersToLineupCard, renderTeamLineupShowcaseCard } from '../renderers/lineupRenderer.js';
 import { renderCricketEventGif, renderOverHighlightReelGif, } from '../renderers/cricketGifRenderer.js';
 import { computeDlsRevisedTarget, getPowerplayOversCount } from './matchVariance.js';
-import { buildOverQuickActionRow, buildPlayerConditionsEmbed, postLiveManagerConsole, registerActiveLiveMatch, runInteractiveDrsWindow, runStrategicTimeoutPause, unregisterActiveLiveMatch, } from './liveMatchConsole.js';
+import { buildOverQuickActionRows, buildPlayerConditionsEmbed, postLiveManagerConsole, registerActiveLiveMatch, runInteractiveDrsWindow, runStrategicTimeoutPause, unregisterActiveLiveMatch, } from './liveMatchConsole.js';
 import { applyDrsVerdictToDelivery, buildInningsResultFromRuntime, completeOverRuntime, createInningsRuntime, createMatchSessionRuntime, executeNextDelivery, finalizeMatchResult, prepareOverRuntime, resolveLineup, simulateT20Match, } from './matchEngine.js';
 import { scoreFantasyAfterMatch } from './fantasyService.js';
 import { settlePredictionsForMatch } from './predictionService.js';
@@ -1115,12 +1115,24 @@ export async function runLiveInteractiveMatch(opts) {
             entry.liveBallsByBowlerId = rt.ballsByBowler;
             entry.lastBowlerId = rt.lastBowlerId;
             let lastOverMsg = null;
+            const flushImpactAnnouncements = async () => {
+                if (!rt.pendingImpactAnnouncements || rt.pendingImpactAnnouncements.length === 0)
+                    return;
+                const notes = rt.pendingImpactAnnouncements.splice(0, rt.pendingImpactAnnouncements.length);
+                const subEmbed = new EmbedBuilder()
+                    .setColor('#10B981')
+                    .setTitle(`🔄 IMPACT PLAYER SUBSTITUTION | Innings ${inningsNum}`)
+                    .setDescription(notes.join('\n'));
+                await channel.send({ embeds: [subEmbed] }).catch(() => { });
+            };
+            await flushImpactAnnouncements();
             for (let over = 1; over <= ctrl.maxOversPerSide; over++) {
                 if (rt.totalWickets >= 10)
                     break;
                 if (rt.targetRuns !== null && rt.totalRuns >= rt.targetRuns)
                     break;
                 const overCtx = prepareOverRuntime(rt, session, over);
+                await flushImpactAnnouncements();
                 entry.lastBowlerId = overCtx.bowler.id;
                 const runsNeededAtStart = rt.targetRuns !== null ? rt.targetRuns - rt.totalRuns : 999;
                 const isDeathThriller = inningsNum === 2 && over >= ctrl.maxOversPerSide - 1 && runsNeededAtStart > 0 && runsNeededAtStart <= 26;
@@ -1190,6 +1202,7 @@ export async function runLiveInteractiveMatch(opts) {
                         await sleep(deathBallDelay);
                     }
                 }
+                await flushImpactAnnouncements();
                 const snap = completeOverRuntime(rt, overCtx);
                 const reelRes = await renderOverHighlightGif({
                     snap,
@@ -1216,7 +1229,7 @@ export async function runLiveInteractiveMatch(opts) {
                         text: `🎬 Over Reel (${reelRes.labels.length}): ${reelRes.labels.join(' • ')} | ${opts.matchLabel}`.slice(0, 200),
                     });
                 }
-                const quickRow = buildOverQuickActionRow(ctrl.matchRunId);
+                const quickRows = buildOverQuickActionRows(ctrl.matchRunId);
                 if (lastOverMsg && 'edit' in lastOverMsg) {
                     await lastOverMsg.edit({ components: [] }).catch(() => { });
                 }
@@ -1224,13 +1237,13 @@ export async function runLiveInteractiveMatch(opts) {
                     if (gifBuf) {
                         const gifAtt = new AttachmentBuilder(gifBuf, { name: `over_${inningsNum}_${over}.gif` });
                         finalOverEmbed.setImage(`attachment://over_${inningsNum}_${over}.gif`);
-                        lastOverMsg = await channel.send({ embeds: [finalOverEmbed], files: [gifAtt], components: [quickRow] }).catch(() => null);
+                        lastOverMsg = await channel.send({ embeds: [finalOverEmbed], files: [gifAtt], components: quickRows }).catch(() => null);
                         if (typeof thrillerMsg.delete === 'function') {
                             await thrillerMsg.delete().catch(() => { });
                         }
                     }
                     else if (typeof thrillerMsg.edit === 'function') {
-                        await thrillerMsg.edit({ embeds: [finalOverEmbed], components: [quickRow] }).catch(() => { });
+                        await thrillerMsg.edit({ embeds: [finalOverEmbed], components: quickRows }).catch(() => { });
                         lastOverMsg = thrillerMsg;
                     }
                 }
@@ -1238,10 +1251,10 @@ export async function runLiveInteractiveMatch(opts) {
                     if (gifBuf) {
                         const gifAtt = new AttachmentBuilder(gifBuf, { name: `over_${inningsNum}_${over}.gif` });
                         finalOverEmbed.setImage(`attachment://over_${inningsNum}_${over}.gif`);
-                        lastOverMsg = await channel.send({ embeds: [finalOverEmbed], files: [gifAtt], components: [quickRow] }).catch(() => null);
+                        lastOverMsg = await channel.send({ embeds: [finalOverEmbed], files: [gifAtt], components: quickRows }).catch(() => null);
                     }
                     else {
-                        lastOverMsg = await channel.send({ embeds: [finalOverEmbed], components: [quickRow] }).catch(() => null);
+                        lastOverMsg = await channel.send({ embeds: [finalOverEmbed], components: quickRows }).catch(() => null);
                     }
                     await sleep(overDelay);
                 }
@@ -1332,6 +1345,7 @@ export async function runLiveInteractiveMatch(opts) {
             if (lastOverMsg && 'edit' in lastOverMsg) {
                 await lastOverMsg.edit({ components: [] }).catch(() => { });
             }
+            session.activeInningsRuntime = null;
             return buildInningsResultFromRuntime(rt);
         };
         const innings1 = await runInteractiveInnings(1, null);
