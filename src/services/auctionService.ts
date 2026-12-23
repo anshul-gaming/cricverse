@@ -2845,13 +2845,19 @@ export async function continueAuction(opts: {
     }
 
     // No lot currently on block — pick the current/next pool and announce only if it's fresh
+    const pickedOnly = await isSeasonPickedOnlyMode(opts.seasonId);
     const poolToCheck = resolvedSet || activeSeasonLoops.get(opts.seasonId)?.activePool || state?.currentSet || undefined;
     let shouldAnnounce = Boolean(resolvedSet);
     let targetSet = resolvedSet;
 
     if (poolToCheck) {
       const remainingInSet = await prisma.auctionLot.count({
-        where: { seasonId: opts.seasonId, status: 'QUEUED', auctionSet: poolToCheck },
+        where: {
+          seasonId: opts.seasonId,
+          status: 'QUEUED',
+          auctionSet: poolToCheck,
+          ...(pickedOnly ? { nominatedByJson: { not: '[]' } } : {}),
+        },
       });
       if (remainingInSet > 0) {
         targetSet = poolToCheck;
@@ -2860,14 +2866,14 @@ export async function continueAuction(opts: {
         });
         if (alreadyProcessed === 0) shouldAnnounce = true;
       } else {
-        const nextPool = await findNextQueuedPool(opts.seasonId, poolToCheck);
+        const nextPool = await findNextQueuedPool(opts.seasonId, poolToCheck, pickedOnly);
         if (nextPool) {
           targetSet = nextPool.setKey;
           shouldAnnounce = true;
         }
       }
     } else {
-      const firstPool = await findNextQueuedPool(opts.seasonId);
+      const firstPool = await findNextQueuedPool(opts.seasonId, undefined, pickedOnly);
       if (firstPool) {
         targetSet = firstPool.setKey;
         shouldAnnounce = true;
