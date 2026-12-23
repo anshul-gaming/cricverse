@@ -813,12 +813,35 @@ export async function cmdScheduleBracket(src: CommandSource): Promise<void> {
   await replySource(src, { embeds: [embed], files: [att] });
 }
 
+const FIXTURE_LIST_SELECT = {
+  id: true,
+  matchNumber: true,
+  matchday: true,
+  stage: true,
+  status: true,
+  homeTeamId: true,
+  awayTeamId: true,
+  winnerTeamId: true,
+  winMargin: true,
+  homeRuns: true,
+  homeWickets: true,
+  awayRuns: true,
+  awayWickets: true,
+  venue: true,
+  homeTeam: {
+    select: { id: true, code: true, name: true, emoji: true, logoUrl: true, stadiumChannelId: true },
+  },
+  awayTeam: {
+    select: { id: true, code: true, name: true, emoji: true, logoUrl: true, stadiumChannelId: true },
+  },
+} as const;
+
 export async function buildMatchdaySchedulePayload(seasonId: string, requestedMd?: number) {
   const [season, allFixtures] = await Promise.all([
     prisma.leagueSeason.findUnique({ where: { id: seasonId } }),
     prisma.matchFixture.findMany({
       where: { seasonId },
-      include: { homeTeam: true, awayTeam: true },
+      select: FIXTURE_LIST_SELECT,
       orderBy: [{ matchday: 'asc' }, { matchNumber: 'asc' }],
     }),
   ]);
@@ -932,7 +955,7 @@ export async function buildTeamFixturesPayload(seasonId: string, teamId: string)
         seasonId,
         OR: [{ homeTeamId: teamId }, { awayTeamId: teamId }],
       },
-      include: { homeTeam: true, awayTeam: true },
+      select: FIXTURE_LIST_SELECT,
       orderBy: [{ matchday: 'asc' }, { matchNumber: 'asc' }],
     }),
   ]);
@@ -1019,7 +1042,7 @@ export async function cmdScheduleList(
 
   const completed = await prisma.matchFixture.findMany({
     where: { seasonId: season.id, status: 'COMPLETED', ...(opts.matchday ? { matchday: opts.matchday } : {}) },
-    include: { homeTeam: true, awayTeam: true },
+    select: FIXTURE_LIST_SELECT,
     orderBy: [{ matchNumber: 'desc' }],
     take: 10,
   });
@@ -1936,7 +1959,12 @@ export async function cmdMatchSimMatchday(
   const targetMd = opts.matchday ?? (await resolveActiveMatchday(season.id));
   const pending = await prisma.matchFixture.findMany({
     where: { seasonId: season.id, matchday: targetMd, status: 'SCHEDULED' },
-    include: { homeTeam: true, awayTeam: true },
+    select: {
+      id: true,
+      matchNumber: true,
+      homeTeam: { select: { code: true } },
+      awayTeam: { select: { code: true } },
+    },
     orderBy: { matchNumber: 'asc' },
   });
 
@@ -1946,6 +1974,16 @@ export async function cmdMatchSimMatchday(
   }
 
   const liveMode = opts.mode === 'LIVE';
+  if (liveMode && pending.length > 2) {
+    await replySource(
+      src,
+      `⚠️ **Matchday ${targetMd}** has **${pending.length} matches** remaining. To protect host CPU limits (` +
+        '`<= 35% CPU`' +
+        `), batch-running **>2 matches** uses \`FAST\` mode — or run individual Live games with \`/match sim mode:LIVE number:<match#>\`!`
+    );
+    return;
+  }
+
   const summaryLines: string[] = [];
   for (const fx of pending) {
     const res = await runScheduledOrFriendlyMatch({
@@ -1953,6 +1991,7 @@ export async function cmdMatchSimMatchday(
       seasonId: season.id,
       fixtureId: fx.id,
       liveMode,
+      skipCalendarSync: true,
       channelId: src.channelId || undefined,
     });
     if (!res.success || !res.sim) {
@@ -1964,6 +2003,7 @@ export async function cmdMatchSimMatchday(
       `✅ **#${fx.matchNumber}** ${fx.homeTeam.code} vs ${fx.awayTeam.code} → **${res.sim.winnerTeamCode} ${res.sim.winMargin}** • 🌟 POTM: **${res.sim.potmPlayerName}**${chNote}`
     );
   }
+  await publishSeasonCalendarToChannel(src.client, guildId, season.id).catch(() => {});
 
   const mdEmbed = new EmbedBuilder()
     .setColor('#22C55E')

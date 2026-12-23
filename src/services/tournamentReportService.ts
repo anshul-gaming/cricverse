@@ -70,7 +70,17 @@ export async function computeTeamH2H(guildId: string, seasonId: string, teamCode
           { homeTeam: { code: teamCodeB }, awayTeam: { code: teamCodeA } },
         ],
       },
-      include: {
+      select: {
+        seasonId: true,
+        matchNumber: true,
+        matchday: true,
+        homeTeamId: true,
+        winnerTeamId: true,
+        winMargin: true,
+        homeRuns: true,
+        homeWickets: true,
+        awayRuns: true,
+        awayWickets: true,
         homeTeam: { select: { code: true, name: true, emoji: true } },
         awayTeam: { select: { code: true, name: true, emoji: true } },
       },
@@ -129,7 +139,16 @@ export async function computeSeasonRecords(seasonId: string) {
   const [fixtures, playerStats] = await Promise.all([
     prisma.matchFixture.findMany({
       where: { seasonId, status: 'COMPLETED', stage: { not: 'FRIENDLY' } },
-      include: {
+      select: {
+        matchNumber: true,
+        homeTeamId: true,
+        winnerTeamId: true,
+        winMargin: true,
+        homeRuns: true,
+        homeWickets: true,
+        awayRuns: true,
+        awayWickets: true,
+        scorecardJson: true,
         homeTeam: { select: { code: true, emoji: true } },
         awayTeam: { select: { code: true, emoji: true } },
       },
