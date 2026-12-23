@@ -1043,6 +1043,28 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
               .addChannelTypes(ChannelType.GuildText)
               .setRequired(false)
           )
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('antiping')
+          .setDescription('[Owner Only] Toggle Owner Anti-Ping & Reply Shield (blocks pings/replies except Admins)')
+          .addBooleanOption((o) =>
+            o
+              .setName('enabled')
+              .setDescription('True = block non-admin pings & replies, False = allow all (omit to toggle)')
+              .setRequired(false)
+          )
+      ),
+
+    new SlashCommandBuilder()
+      .setName('antiping')
+      .setDescription('[Owner Only] Toggle Anti-Ping & Old-Message Reply Shield (only Admins can ping you)')
+      .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+      .addBooleanOption((o) =>
+        o
+          .setName('enabled')
+          .setDescription('True = block non-admin pings & replies, False = allow everyone (omit to toggle)')
+          .setRequired(false)
       ),
 
     new SlashCommandBuilder()

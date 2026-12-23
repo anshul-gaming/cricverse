@@ -119,7 +119,8 @@ export const CRICVERSE_OWNER_SECTIONS: CricVerseOwnerSection[] = [
       `• \`/admin postowner\` (\`-postowner\`) — Rebuilds this **Owner Console Handbook & Quick Runbook** inside \`#owner-console\`.\n` +
       `• \`/admin postdocs\` (\`-postdocs\`) — Publishes the full written **CricVerse Mechanics Manual** to \`#documentation\` (or target channel).\n` +
       `• \`/ownerhelp [section]\` (\`-ownerhelp\`) — Interactive 5-chapter private Owner Console manual.\n\n` +
-      `**Season Lifecycle & WispByte Live Updates**\n` +
+      `**Season Lifecycle, Owner Shield & WispByte Updates**\n` +
+      `• \`/antiping [enabled]\` (\`-antiping [on|off]\`) *(Owner only)* — Blocks non-admin @mentions (via AutoMod) AND replies to your old messages, redirecting to \`#how-to-play\`!\n` +
       `• \`/admin newseason\` — Archives Champion, Orange/Purple/MVP Caps & Record Book and cleanly resets league/form state for Season +1.\n` +
       `• \`-gitpull\` / \`-gitpullback\` *(Bot Owner only)* — Pulls latest production build (\`wispbyte\` / \`main\`) or rolls back without losing PostgreSQL state; always guarded by \`npm run check:resources\`.`,
   },
