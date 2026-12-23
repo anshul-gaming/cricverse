@@ -21,6 +21,7 @@ import {
   type PhaseBattingAggression,
   type PhaseBowlingPlan,
 } from './squadService.js';
+import { defaultFallbackEmojiMap } from './formService.js';
 
 export interface ActiveLiveMatchEntry {
   session: MatchSessionRuntime;
@@ -98,13 +99,14 @@ function resolveControlledTeam(
 }
 
 export function buildPlayerConditionsEmbed(session: MatchSessionRuntime): EmbedBuilder {
-  const { homeTeam, awayTeam, conditionsByPlayerId } = session.controlState;
+  const { homeTeam, awayTeam, conditionsByPlayerId, formEmojis } = session.controlState;
+  const emojis = formEmojis || defaultFallbackEmojiMap();
   const formatTeamConds = (team: TeamInput) => {
     const setup = resolveLineup(team);
     return setup.xi
       .map((p, idx) => {
         const c = conditionsByPlayerId.get(p.id);
-        const eff = c ? `${c.emoji} **${c.label}** (\`${p.overallRating} -> ${c.effectiveOvr}\`)` : `🟡 Medium (\`${p.overallRating}\`)`;
+        const eff = c ? `${c.emoji} **${c.label}** (\`${p.overallRating} -> ${c.effectiveOvr}\`)` : `${emojis[3]} Steady (\`${p.overallRating}\`)`;
         return `${String(idx + 1).padStart(2, ' ')}. **${p.name}** ${eff}`;
       })
       .join('\n');
@@ -112,9 +114,10 @@ export function buildPlayerConditionsEmbed(session: MatchSessionRuntime): EmbedB
 
   return new EmbedBuilder()
     .setColor('#10B981')
-    .setTitle('🩺 MATCHDAY PLAYER CONDITIONS & EFFECTIVE OVR')
+    .setTitle('📈 MATCHDAY PLAYER FORM & EFFECTIVE OVR')
     .setDescription(
-      '5-Tier Condition Scale: `🟢 Very Good (+5)` • `🟩 Good (+3)` • `🟡 Medium (0)` • `🟠 Bad (-3)` • `🔴 Very Bad (-6)`\nUse this to ride hot-hand bowlers and protect cold stars!'
+      `5-Tier Form Scale: ${emojis[5]} **Peak (+5)** • ${emojis[4]} **Good (+3)** • ${emojis[3]} **Steady (0)** • ${emojis[2]} **Cold (-3)** • ${emojis[1]} **Slump (-6)**\n` +
+        'Driven by season match performances + matchday fitness! Ride hot hands & rotate fatigued stars.'
     )
     .addFields(
       {

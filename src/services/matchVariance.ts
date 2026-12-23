@@ -1,4 +1,10 @@
 import type { PitchType } from '../config/teams.js';
+import {
+  clampFormTier,
+  FORM_TIER_META,
+  type FormEmojiMap,
+  type FormTierNumber,
+} from './formService.js';
 
 export type MatchWeather =
   | 'CLEAR_NIGHT'
@@ -269,6 +275,7 @@ export type PlayerConditionTier = 'VERY_GOOD' | 'GOOD' | 'MEDIUM' | 'BAD' | 'VER
 export interface PlayerConditionEffect {
   playerId: string;
   name: string;
+  formTier: FormTierNumber;
   tier: PlayerConditionTier;
   emoji: string;
   label: string;
@@ -278,65 +285,61 @@ export interface PlayerConditionEffect {
   skillShift: number;
   timingShift: number;
   wicketRiskMult: number;
+  fatigueLoad: number;
 }
 
-const CONDITION_TIER_META: Record<
-  PlayerConditionTier,
-  { emoji: string; label: string; ovrDelta: number; skillShift: number; timingShift: number; wicketRiskMult: number }
-> = {
-  VERY_GOOD: { emoji: '🟢', label: 'Very Good', ovrDelta: 5, skillShift: 5.0, timingShift: 4.0, wicketRiskMult: 0.91 },
-  GOOD: { emoji: '🟩', label: 'Good', ovrDelta: 3, skillShift: 2.5, timingShift: 2.0, wicketRiskMult: 0.95 },
-  MEDIUM: { emoji: '🟡', label: 'Medium', ovrDelta: 0, skillShift: 0, timingShift: 0, wicketRiskMult: 1.0 },
-  BAD: { emoji: '🟠', label: 'Bad', ovrDelta: -3, skillShift: -3.0, timingShift: -2.5, wicketRiskMult: 1.06 },
-  VERY_BAD: { emoji: '🔴', label: 'Very Bad', ovrDelta: -6, skillShift: -5.5, timingShift: -5.0, wicketRiskMult: 1.13 },
-};
-
-export function rollPlayerConditionForMatch(p: {
-  id: string;
-  name: string;
-  overallRating: number;
-  fitness: number;
-  temperament: number;
-}): PlayerConditionEffect {
+export function rollPlayerConditionForMatch(
+  p: {
+    id: string;
+    name: string;
+    overallRating: number;
+    fitness: number;
+    temperament: number;
+    formTier?: number | null;
+    fatigueLoad?: number | null;
+  },
+  emojiMap?: FormEmojiMap
+): PlayerConditionEffect {
+  const baseTier = clampFormTier(p.formTier);
+  const fatigue = Math.max(0, Math.min(100, Number(p.fatigueLoad ?? 0)));
   const highConsistency = p.fitness >= 88 && p.temperament >= 85;
-  const fatigueProne = p.fitness < 78;
+  const fatigueProne = p.fitness < 78 || fatigue >= 70;
   const r = Math.random();
 
-  let tier: PlayerConditionTier;
-  if (highConsistency) {
-    if (r < 0.24) tier = 'VERY_GOOD';
-    else if (r < 0.54) tier = 'GOOD';
-    else if (r < 0.86) tier = 'MEDIUM';
-    else if (r < 0.97) tier = 'BAD';
-    else tier = 'VERY_BAD';
+  // Persistent Form accounts for ~75% of matchday readiness, with subtle +/-1 matchday spark/fatigue nudge
+  let delta = 0;
+  if (fatigue >= 85) {
+    delta = r < 0.45 ? -1 : 0;
+  } else if (highConsistency) {
+    if (r < 0.22) delta = 1;
+    else if (r > 0.93) delta = -1;
   } else if (fatigueProne) {
-    if (r < 0.12) tier = 'VERY_GOOD';
-    else if (r < 0.34) tier = 'GOOD';
-    else if (r < 0.68) tier = 'MEDIUM';
-    else if (r < 0.89) tier = 'BAD';
-    else tier = 'VERY_BAD';
+    if (r < 0.10) delta = 1;
+    else if (r > 0.72) delta = -1;
   } else {
-    if (r < 0.18) tier = 'VERY_GOOD';
-    else if (r < 0.44) tier = 'GOOD';
-    else if (r < 0.78) tier = 'MEDIUM';
-    else if (r < 0.94) tier = 'BAD';
-    else tier = 'VERY_BAD';
+    if (r < 0.15) delta = 1;
+    else if (r > 0.85) delta = -1;
   }
 
-  const meta = CONDITION_TIER_META[tier];
-  const effectiveOvr = Math.max(45, Math.min(99, p.overallRating + meta.ovrDelta));
+  const finalTier = clampFormTier(baseTier + delta);
+  const meta = FORM_TIER_META[finalTier];
+  const fatiguePenalty = fatigue >= 75 ? -2 : fatigue >= 55 ? -1 : 0;
+  const effectiveOvr = Math.max(45, Math.min(99, p.overallRating + meta.ovrDelta + fatiguePenalty));
+
   return {
     playerId: p.id,
     name: p.name,
-    tier,
-    emoji: meta.emoji,
+    formTier: finalTier,
+    tier: meta.conditionKey,
+    emoji: emojiMap?.[finalTier] || meta.fallbackEmoji,
     label: meta.label,
-    ovrDelta: meta.ovrDelta,
+    ovrDelta: meta.ovrDelta + fatiguePenalty,
     baseOvr: p.overallRating,
     effectiveOvr,
-    skillShift: meta.skillShift,
-    timingShift: meta.timingShift,
+    skillShift: meta.skillShift + (fatigue >= 75 ? -1.5 : 0),
+    timingShift: meta.timingShift + (fatigue >= 75 ? -1.2 : 0),
     wicketRiskMult: meta.wicketRiskMult,
+    fatigueLoad: fatigue,
   };
 }
 

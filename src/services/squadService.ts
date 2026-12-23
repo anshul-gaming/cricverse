@@ -482,7 +482,24 @@ export async function resolveAuthorizedTeam(
   return { team: full };
 }
 
-export async function autoConfigurePlayingXi(teamId: string): Promise<{
+async function checkSeasonLineupUnlocked(
+  seasonId: string,
+  bypassLock?: boolean
+): Promise<string | null> {
+  if (bypassLock) return null;
+  const season = await prisma.leagueSeason.findUnique({
+    where: { id: seasonId },
+    select: { lineupsLocked: true },
+  });
+  return season?.lineupsLocked
+    ? '🔒 **Lineups are currently LOCKED by the Commissioner!** Wait until Matchday lock is lifted to edit your XI/Order/Subs.'
+    : null;
+}
+
+export async function autoConfigurePlayingXi(
+  teamId: string,
+  opts: { bypassLock?: boolean } = {}
+): Promise<{
   success: boolean;
   message: string;
   xiNames?: string[];
@@ -492,6 +509,8 @@ export async function autoConfigurePlayingXi(teamId: string): Promise<{
     include: { roster: { include: { player: true } } },
   });
   if (!team) return { success: false, message: '❌ Team not found.' };
+  const lockMsg = await checkSeasonLineupUnlocked(team.seasonId, opts.bypassLock);
+  if (lockMsg) return { success: false, message: lockMsg };
   if (team.roster.length === 0) {
     return { success: false, message: `❌ ${team.emoji} **${team.name}** has no players in its squad yet.` };
   }
@@ -523,13 +542,16 @@ export async function autoConfigurePlayingXi(teamId: string): Promise<{
 
 export async function setPlayingXiFromNames(
   teamId: string,
-  playerQueries: string[]
+  playerQueries: string[],
+  opts: { bypassLock?: boolean } = {}
 ): Promise<{ success: boolean; message: string }> {
   const team = await prisma.franchiseTeam.findUnique({
     where: { id: teamId },
     include: { roster: { include: { player: true } } },
   });
   if (!team) return { success: false, message: '❌ Team not found.' };
+  const lockMsg = await checkSeasonLineupUnlocked(team.seasonId, opts.bypassLock);
+  if (lockMsg) return { success: false, message: lockMsg };
 
   const squadById = new Map(team.roster.map((r) => [r.playerId, r.player]));
   const pickedIds: string[] = [];
@@ -675,13 +697,16 @@ function buildReconciledLineupUpdate(opts: {
 
 export async function setPlayingXiFromIds(
   teamId: string,
-  selectedPlayerIds: string[]
+  selectedPlayerIds: string[],
+  opts: { bypassLock?: boolean } = {}
 ): Promise<{ success: boolean; message: string }> {
   const team = await prisma.franchiseTeam.findUnique({
     where: { id: teamId },
     include: { roster: { include: { player: true } } },
   });
   if (!team) return { success: false, message: '❌ Team not found.' };
+  const lockMsg = await checkSeasonLineupUnlocked(team.seasonId, opts.bypassLock);
+  if (lockMsg) return { success: false, message: lockMsg };
 
   const byId = new Map(team.roster.map((r) => [r.playerId, r.player]));
   const chosenUnique = selectedPlayerIds.filter((id, idx, arr) => byId.has(id) && arr.indexOf(id) === idx);
@@ -729,13 +754,16 @@ export async function setPlayingXiFromIds(
 export async function reorderPlayingXiPlayer(
   teamId: string,
   playerId: string,
-  move: 'UP' | 'DOWN' | 'TOP' | 'BOTTOM' | number
+  move: 'UP' | 'DOWN' | 'TOP' | 'BOTTOM' | number,
+  opts: { bypassLock?: boolean } = {}
 ): Promise<{ success: boolean; message: string }> {
   const team = await prisma.franchiseTeam.findUnique({
     where: { id: teamId },
     include: { roster: { include: { player: true } } },
   });
   if (!team) return { success: false, message: '❌ Team not found.' };
+  const lockMsg = await checkSeasonLineupUnlocked(team.seasonId, opts.bypassLock);
+  if (lockMsg) return { success: false, message: lockMsg };
 
   const resolved = resolveTeamXiAndSubs(team);
   const ids = resolved.xi.map((p) => p.id);
@@ -776,13 +804,16 @@ export async function reorderPlayingXiPlayer(
 export async function swapPlayingXiPlayers(
   teamId: string,
   playerAId: string,
-  playerBId: string
+  playerBId: string,
+  opts: { bypassLock?: boolean } = {}
 ): Promise<{ success: boolean; message: string }> {
   const team = await prisma.franchiseTeam.findUnique({
     where: { id: teamId },
     include: { roster: { include: { player: true } } },
   });
   if (!team) return { success: false, message: '❌ Team not found.' };
+  const lockMsg = await checkSeasonLineupUnlocked(team.seasonId, opts.bypassLock);
+  if (lockMsg) return { success: false, message: lockMsg };
 
   const resolved = resolveTeamXiAndSubs(team);
   const ids = resolved.xi.map((p) => p.id);
@@ -816,13 +847,16 @@ export async function swapPlayingXiPlayers(
 
 export async function setImpactSubsFromIds(
   teamId: string,
-  subIds: string[]
+  subIds: string[],
+  opts: { bypassLock?: boolean } = {}
 ): Promise<{ success: boolean; message: string }> {
   const team = await prisma.franchiseTeam.findUnique({
     where: { id: teamId },
     include: { roster: { include: { player: true } } },
   });
   if (!team) return { success: false, message: '❌ Team not found.' };
+  const lockMsg = await checkSeasonLineupUnlocked(team.seasonId, opts.bypassLock);
+  if (lockMsg) return { success: false, message: lockMsg };
 
   const resolved = resolveTeamXiAndSubs(team);
   const xiIds = resolved.xi.map((p) => p.id);
@@ -847,13 +881,16 @@ export async function setImpactSubsFromIds(
 export async function assignTeamLeadershipRole(
   teamId: string,
   role: 'CAPTAIN' | 'VICE_CAPTAIN' | 'WICKETKEEPER',
-  playerIdOrQuery: string
+  playerIdOrQuery: string,
+  opts: { bypassLock?: boolean } = {}
 ): Promise<{ success: boolean; message: string }> {
   const team = await prisma.franchiseTeam.findUnique({
     where: { id: teamId },
     include: { roster: { include: { player: true } } },
   });
   if (!team) return { success: false, message: '❌ Team not found.' };
+  const lockMsg = await checkSeasonLineupUnlocked(team.seasonId, opts.bypassLock);
+  if (lockMsg) return { success: false, message: lockMsg };
 
   const q = playerIdOrQuery.trim().toLowerCase();
   const match =

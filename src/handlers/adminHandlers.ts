@@ -30,6 +30,12 @@ import {
 } from '../services/registrationService.js';
 import { logBulkRetentionTrackerEvent } from '../services/auctionLogService.js';
 import { resetAuctionProgressForSeason } from '../services/auctionService.js';
+import {
+  invalidateGuildFormEmojiCache,
+  parseFormEmojisJson,
+  resolveCustomEmojiTokenInput,
+  resolveGuildFormEmojis,
+} from '../services/formService.js';
 
 async function requireAdmin(src: CommandSource) {
   const guildId = getSourceGuildId(src);
@@ -392,5 +398,87 @@ export async function cmdAdminTrades(src: CommandSource, enabled?: boolean): Pro
     nextVal
       ? '🤝 **IPL Trade Window is now OPEN!** Franchises can propose & accept trades in `#player-trades` via `/trade propose`.'
       : '🔒 **IPL Trade Window is now CLOSED!** No new trade offers or acceptances will go through until re-opened.'
+  );
+}
+
+export async function cmdAdminTradeDeadline(src: CommandSource, matchday: number): Promise<void> {
+  const state = await requireAdmin(src);
+  if (!state) return;
+  const safeMd = Math.max(0, Math.min(20, Math.round(matchday)));
+  await prisma.leagueSeason.update({
+    where: { id: state.season.id },
+    data: { tradeDeadlineMd: safeMd },
+  });
+  await replySource(
+    src,
+    safeMd > 0
+      ? `🗓️ **Mid-Season Trade Deadline set to Matchday ${safeMd}!** Trades will auto-close once all Matchday ${safeMd} games finish.`
+      : '♾️ **Auto Trade Deadline Disabled!** Trades will stay open until you close them manually via `/admin trades`.'
+  );
+}
+
+export async function cmdAdminFormEmojis(
+  src: CommandSource,
+  opts: { up?: string; upright?: string; right?: string; downright?: string; down?: string; reset?: boolean }
+): Promise<void> {
+  const state = await requireAdmin(src);
+  if (!state || !src.guild) return;
+
+  if (src.guild.emojis.cache.size === 0) {
+    await src.guild.emojis.fetch().catch(() => null);
+  }
+
+  if (opts.reset) {
+    await prisma.guildConfig.update({
+      where: { guildId: state.config.guildId },
+      data: { formEmojisJson: '{}' },
+    });
+    invalidateGuildFormEmojiCache(state.config.guildId);
+    const auto = await resolveGuildFormEmojis({ guildId: state.config.guildId, guild: src.guild, savedJson: '{}' });
+    await replySource(
+      src,
+      `🔄 Reset form emoji overrides to **Auto-Scan**:\n` +
+        `• Peak (+5): ${auto[5]} • Good (+3): ${auto[4]} • Steady (0): ${auto[3]} • Cold (-3): ${auto[2]} • Slump (-6): ${auto[1]}`
+    );
+    return;
+  }
+
+  const current = parseFormEmojisJson(state.config.formEmojisJson);
+  const keys = ['up', 'upright', 'right', 'downright', 'down'] as const;
+  let updatedAny = false;
+  for (const k of keys) {
+    const rawVal = opts[k];
+    if (!rawVal) continue;
+    const resolved = resolveCustomEmojiTokenInput(src.guild, rawVal);
+    if (!resolved) {
+      await replySource(
+        src,
+        `❌ Could not find custom server emoji matching \`${rawVal}\` for **${k}**. Paste the exact emoji, \`:name:\`, or ID.`
+      );
+      return;
+    }
+    current[k] = resolved;
+    updatedAny = true;
+  }
+
+  if (updatedAny) {
+    const nextJson = JSON.stringify(current);
+    await prisma.guildConfig.update({
+      where: { guildId: state.config.guildId },
+      data: { formEmojisJson: nextJson },
+    });
+    invalidateGuildFormEmojiCache(state.config.guildId);
+  }
+
+  const active = await resolveGuildFormEmojis({
+    guildId: state.config.guildId,
+    guild: src.guild,
+    ...(updatedAny ? { savedJson: JSON.stringify(current) } : {}),
+  });
+  await replySource(
+    src,
+    `✅ **Active 5-Tier Form Arrow Emojis** ${updatedAny ? '*(Saved!)*' : '*(Detected)*'}:\n` +
+      `• Peak (+5): ${active[5]} • Good (+3): ${active[4]} • Steady (0): ${active[3]} • Cold (-3): ${active[2]} • Slump (-6): ${active[1]}\n` +
+      `*If any tier fell back to a plain Unicode arrow, pass \`/admin formemojis up:<:emoji:id> ...\` to bind exact server arrows.*`
   );
 }

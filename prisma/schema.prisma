@@ -25,6 +25,7 @@ model GuildConfig {
   bidderRoleId          String?
   advisorRoleId         String?
   staffRoleId           String?
+  formEmojisJson        String   @default("{}")
   slashSignature        String?
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
@@ -48,6 +49,8 @@ model LeagueSeason {
   maxSquadSize          Int                  @default(25)
   maxOverseasSquad      Int                  @default(8)
   retentionLocked       Boolean              @default(false)
+  lineupsLocked         Boolean              @default(false)
+  tradeDeadlineMd       Int                  @default(9)
   teams                 FranchiseTeam[]
   applications          ManagerApplication[]
   rosterEntries         TeamRosterPlayer[]
@@ -202,10 +205,14 @@ model TeamRosterPlayer {
   team          FranchiseTeam @relation(fields: [teamId], references: [id], onDelete: Cascade)
   playerId      String
   player        CricketPlayer @relation(fields: [playerId], references: [id], onDelete: Cascade)
-  acquiredVia   String        // RETENTION | ICON | AUCTION | RTM | ADMIN
-  priceLakhs    Int
-  retentionSlot Int?
-  createdAt     DateTime      @default(now())
+  acquiredVia    String // RETENTION | ICON | AUCTION | RTM | ADMIN
+  priceLakhs     Int
+  retentionSlot  Int?
+  formTier       Int           @default(3) // 1=SLUMP(↓), 2=COLD(↘), 3=STEADY(→), 4=GOOD(↗), 5=PEAK(↑)
+  formScore      Float         @default(0)
+  recentFormJson String        @default("[]")
+  fatigueLoad    Int           @default(0)
+  createdAt      DateTime      @default(now())
 
   @@unique([seasonId, playerId])
   @@index([teamId, acquiredVia])

@@ -9,6 +9,7 @@ import {
   roundRect,
   truncateText,
 } from './canvasHelpers.js';
+import { drawFormArrowBadge } from './formRenderer.js';
 
 ensureRendererFonts();
 
@@ -21,6 +22,7 @@ export interface LineupCardPlayerInput {
   battingOvr: number;
   bowlingOvr: number;
   isOverseas: boolean;
+  formTier?: number | null;
   isCaptain?: boolean;
   isViceCaptain?: boolean;
   isWicketkeeper?: boolean;
@@ -38,7 +40,12 @@ export function mapPlayersToLineupCard(
     bowlingOvr: number;
     isOverseas: boolean;
   }>,
-  leaders: { captainId?: string | null; viceCaptainId?: string | null; keeperId?: string | null }
+  leaders: {
+    captainId?: string | null;
+    viceCaptainId?: string | null;
+    keeperId?: string | null;
+    formTierByPlayerId?: Map<string, number>;
+  }
 ): LineupCardPlayerInput[] {
   return players.map((p) => ({
     name: p.name,
@@ -49,6 +56,7 @@ export function mapPlayersToLineupCard(
     battingOvr: p.battingOvr,
     bowlingOvr: p.bowlingOvr,
     isOverseas: p.isOverseas,
+    formTier: leaders.formTierByPlayerId?.get(p.id) ?? 3,
     isCaptain: Boolean(leaders.captainId && p.id === leaders.captainId),
     isViceCaptain: Boolean(leaders.viceCaptainId && p.id === leaders.viceCaptainId),
     isWicketkeeper: Boolean(leaders.keeperId && p.id === leaders.keeperId),
@@ -249,8 +257,8 @@ export async function renderTeamLineupShowcaseCard(
       ctx.fill();
       ctx.restore();
 
-      // Top-left order pill (#1..#11)
-      drawPill(
+      // Top-left order pill (#1..#11) + Form Arrow badge
+      const orderPillW = drawPill(
         ctx,
         cardX + 10,
         cardY + 12,
@@ -259,6 +267,9 @@ export async function renderTeamLineupShowcaseCard(
         orderNum <= 2 ? '#fde047' : '#e2e8f0',
         'rgba(148, 163, 184, 0.35)'
       );
+      if (p.formTier) {
+        drawFormArrowBadge(ctx, cardX + 24 + orderPillW, cardY + 22, 10, p.formTier);
+      }
 
       // Top-right leader / OS pills (drawn right-to-left cleanly)
       let rxCursor = cardX + cardW - 10;
@@ -366,6 +377,9 @@ export async function renderTeamLineupShowcaseCard(
       ctx.font = 'bold 11px Roboto, sans-serif';
       const osTag = s.isOverseas ? ' • OS' : '';
       ctx.fillText(`${shortRoleBadge(s)} • OVR ${s.overallRating}${osTag}`, sx + 72, subCardY + 50);
+      if (s.formTier) {
+        drawFormArrowBadge(ctx, sx + subW - 22, subCardY + 24, 10, s.formTier);
+      }
     });
   }
 
