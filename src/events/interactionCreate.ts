@@ -15,7 +15,13 @@ import { MAX_UNSOLD_NOMINATIONS_PER_TEAM } from '../config/constants.js';
 import type { PitchType } from '../config/teams.js';
 import { FIELD_PRESET_MAP, type FieldPresetKey } from '../config/fieldPresets.js';
 import { prisma } from '../database/prisma.js';
-import { isAuctionHallChannel, isOwnerUser, isStaffOrAdmin } from '../utils/discordHelpers.js';
+import {
+  GENERAL_COMMANDS_LOCKED_MSG,
+  isAuctionHallChannel,
+  isGeneralChannel,
+  isOwnerUser,
+  isStaffOrAdmin,
+} from '../utils/discordHelpers.js';
 import { formatLakhs } from '../utils/formatters.js';
 import { logger } from '../utils/logger.js';
 import { getOrCreateActiveSeason } from '../services/seasonService.js';
@@ -61,19 +67,27 @@ import { handleLiveMatchInteraction } from '../services/liveMatchConsole.js';
 import { renderFieldSettingMap } from '../renderers/cricketGifRenderer.js';
 import {
   assignBowlerToOvers,
+  assignTeamLeadershipRole,
+  autoConfigurePlayingXi,
   buildAutoPlayingXi,
   parseJsonIdList,
   parseTeamTactics,
+  reorderPlayingXiPlayer,
   resetTeamTacticsToDefault,
   resolveAuthorizedTeam,
   resolvePlannedOverTactics,
   setBatterTacticalPlan,
   setBowlerTacticalPlan,
+  setImpactSubsFromIds,
   setOppositionMatchupPlan,
+  setPlayingXiFromIds,
+  swapPlayingXiPlayers,
   updateTeamTactics,
 } from '../services/squadService.js';
 import {
   buildCoManagerPanelPayload,
+  buildLineupBuilderPayload,
+  buildLineupCardPayload,
   buildTacticsMessagePayload,
   cmdCoManagerAssign,
   cmdCoManagerLeave,
@@ -87,6 +101,7 @@ import {
   cmdIconRelease,
   cmdIconToggle,
   cmdLineupAuto,
+  cmdLineupBuilder,
   cmdLineupLeadership,
   cmdLineupSet,
   cmdLineupView,
@@ -106,6 +121,7 @@ import {
   cmdTradePropose,
   cmdTradeRespond,
   computeBalancedOverBowlerPlan,
+  type LineupBuilderTab,
   type TacticsPhaseTab,
   type TacticsTabKey,
 } from '../handlers/leagueHandlers.js';
@@ -193,15 +209,27 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         interaction.channel && 'name' in interaction.channel && typeof interaction.channel.name === 'string'
           ? interaction.channel.name.toLowerCase().replace(/[^a-z0-9-]+/g, '')
           : '';
-      if (interaction.guild && chNameNorm.includes('auction-hall') && !isOwnerUser(interaction.guild, interaction.user.id)) {
-        await interaction
-          .reply({
-            content:
-              '🚫 Commands are disabled in `#auction-hall`! Only live price bidding (`2`, `4.5`, `75l`), bots, and Owner messages are allowed here. Please use `#bot-commands` or your `#war-room` for commands.',
-            ephemeral: true,
-          })
-          .catch(() => {});
-        return;
+      const ownerActor = interaction.guild ? isOwnerUser(interaction.guild, interaction.user.id) : false;
+      if (interaction.guild && !ownerActor) {
+        if (chNameNorm.includes('auction-hall')) {
+          await interaction
+            .reply({
+              content:
+                '🚫 Commands are disabled in `#auction-hall`! Only live price bidding (`2`, `4.5`, `75l`), bots, and Owner messages are allowed here. Please use `#bot-commands` or your `#war-room` for commands.',
+              ephemeral: true,
+            })
+            .catch(() => {});
+          return;
+        }
+        if (isGeneralChannel(interaction.channel as any)) {
+          await interaction
+            .reply({
+              content: GENERAL_COMMANDS_LOCKED_MSG,
+              ephemeral: true,
+            })
+            .catch(() => {});
+          return;
+        }
       }
 
       // Acknowledge Discord within 3s immediately before running any database queries!
@@ -437,6 +465,11 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           const sub = interaction.options.getSubcommand();
           if (sub === 'view') {
             await cmdLineupView(interaction, interaction.options.getString('team') || undefined);
+          } else if (sub === 'builder') {
+            const tabOpt = (interaction.options.getString('tab') as LineupBuilderTab | null) || 'XI';
+            await cmdLineupBuilder(interaction, tabOpt, interaction.options.getString('team') || undefined);
+          } else if (sub === 'order') {
+            await cmdLineupBuilder(interaction, 'ORDER', interaction.options.getString('team') || undefined);
           } else if (sub === 'auto') {
             await cmdLineupAuto(interaction, interaction.options.getString('team') || undefined);
           } else if (sub === 'set') {
@@ -1184,6 +1217,53 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         return;
       }
 
+      if (parts[0] === 'lubtn' && interaction.guildId) {
+        const sub = parts[1];
+        const isTab = sub === 'tab';
+        const isMove = sub === 'move';
+        const teamId = isTab || isMove ? parts[3] : parts[2];
+        if (sub === 'card') {
+          await interaction.deferReply({ ephemeral: !interaction.channel || !('name' in interaction.channel) || !interaction.channel.name?.toLowerCase().includes('war-room') }).catch(() => {});
+        } else {
+          await interaction.deferUpdate().catch(() => {});
+        }
+        const team = await authorizeLineupInteraction(interaction, teamId);
+        if (!team) return;
+
+        if (isTab) {
+          const tab = (parts[2] as LineupBuilderTab) || 'ORDER';
+          await interaction.editReply(await buildLineupBuilderPayload(teamId, { tab }));
+          return;
+        }
+        if (isMove) {
+          const dir = parts[2] as 'TOP' | 'UP' | 'DOWN' | 'BOTTOM';
+          const playerId = parts[4];
+          const res = await reorderPlayingXiPlayer(teamId, playerId, dir);
+          await interaction.editReply(
+            await buildLineupBuilderPayload(teamId, {
+              tab: 'ORDER',
+              selectedPlayerId: playerId,
+              notice: res.message,
+            })
+          );
+          return;
+        }
+        if (sub === 'auto') {
+          const res = await autoConfigurePlayingXi(teamId);
+          await interaction.editReply(
+            await buildLineupBuilderPayload(teamId, { tab: 'ORDER', notice: res.message })
+          );
+          return;
+        }
+        if (sub === 'card') {
+          const outsideWarRoom = Boolean(team.officeChannelId && interaction.channelId !== team.officeChannelId);
+          const cardPayload = await buildLineupCardPayload(team, { outsideWarRoom });
+          await interaction.editReply(cardPayload);
+          return;
+        }
+        return;
+      }
+
       if ((parts[0] === 'tacnav' || parts[0] === 'tacphase' || parts[0] === 'tacbtn') && interaction.guildId) {
         const sub = parts[1];
         const teamId = parts[2];
@@ -1619,6 +1699,75 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         return;
       }
 
+      if (parts[0] === 'lussel' && interaction.guildId) {
+        const kind = parts[1];
+        const teamId = parts[2];
+        await interaction.deferUpdate().catch(() => {});
+        const team = await authorizeLineupInteraction(interaction, teamId);
+        if (!team) return;
+
+        if (kind === 'pick') {
+          const pickedId = interaction.values[0];
+          await interaction.editReply(
+            await buildLineupBuilderPayload(teamId, { tab: 'ORDER', selectedPlayerId: pickedId })
+          );
+          return;
+        }
+        if (kind === 'slot') {
+          const playerId = parts[3];
+          const targetIdx = Number(interaction.values[0]);
+          const res = await reorderPlayingXiPlayer(teamId, playerId, targetIdx);
+          await interaction.editReply(
+            await buildLineupBuilderPayload(teamId, {
+              tab: 'ORDER',
+              selectedPlayerId: playerId,
+              notice: res.message,
+            })
+          );
+          return;
+        }
+        if (kind === 'swap') {
+          const playerId = parts[3];
+          const otherId = interaction.values[0];
+          const res = await swapPlayingXiPlayers(teamId, playerId, otherId);
+          await interaction.editReply(
+            await buildLineupBuilderPayload(teamId, {
+              tab: 'ORDER',
+              selectedPlayerId: playerId,
+              notice: res.message,
+            })
+          );
+          return;
+        }
+        if (kind === 'xi') {
+          const res = await setPlayingXiFromIds(teamId, interaction.values);
+          await interaction.editReply(
+            await buildLineupBuilderPayload(teamId, {
+              tab: res.success ? 'ORDER' : 'XI',
+              notice: res.message,
+            })
+          );
+          return;
+        }
+        if (kind === 'cap' || kind === 'vc' || kind === 'wk') {
+          const role =
+            kind === 'cap' ? 'CAPTAIN' : kind === 'vc' ? 'VICE_CAPTAIN' : 'WICKETKEEPER';
+          const res = await assignTeamLeadershipRole(teamId, role, interaction.values[0]);
+          await interaction.editReply(
+            await buildLineupBuilderPayload(teamId, { tab: 'ROLES', notice: res.message })
+          );
+          return;
+        }
+        if (kind === 'subs') {
+          const res = await setImpactSubsFromIds(teamId, interaction.values);
+          await interaction.editReply(
+            await buildLineupBuilderPayload(teamId, { tab: 'ROLES', notice: res.message })
+          );
+          return;
+        }
+        return;
+      }
+
       if (
         (parts[0] === 'tac' ||
           parts[0] === 'tacsel' ||
@@ -1920,7 +2069,7 @@ async function sendTacticsFieldPreviewFollowUp(
   }
 }
 
-async function authorizeTacticsInteraction(interaction: any, teamId: string) {
+async function authorizeTeamDutyInteraction(interaction: any, teamId: string, duty: CoManagerDuty) {
   const { config } = await getOrCreateActiveSeason(interaction.guildId);
   const team = await prisma.franchiseTeam.findUnique({
     where: { id: teamId },
@@ -1940,13 +2089,21 @@ async function authorizeTacticsInteraction(interaction: any, teamId: string) {
   const admin = isStaffOrAdmin(interaction, config.staffRoleId);
   const memberRoles = interaction.member?.roles?.cache;
   const roleIds: string[] = memberRoles ? Array.from(memberRoles.keys()) : [];
-  const auth = hasTeamDuty(team, interaction.user.id, 'TACTICS', {
+  const auth = hasTeamDuty(team, interaction.user.id, duty, {
     isAdmin: admin,
     memberRoleIds: roleIds,
   });
   if (!auth.allowed) {
-    await sendAuthError(auth.error || '❌ Only this franchise Manager or authorized Tactics Co-Manager can change tactics!');
+    await sendAuthError(auth.error || `❌ Only this franchise Manager or authorized ${duty} Co-Manager can modify this!`);
     return null;
   }
   return team;
+}
+
+function authorizeLineupInteraction(interaction: any, teamId: string) {
+  return authorizeTeamDutyInteraction(interaction, teamId, 'LINEUP');
+}
+
+function authorizeTacticsInteraction(interaction: any, teamId: string) {
+  return authorizeTeamDutyInteraction(interaction, teamId, 'TACTICS');
 }

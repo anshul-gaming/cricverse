@@ -8,7 +8,13 @@ import {
   placeAuctionBid,
 } from '../services/auctionService.js';
 import { handleCricVerseGitPull, handleCricVerseGitPullBack } from '../services/gitService.js';
-import { isAuctionHallChannel, isOwnerUser } from '../utils/discordHelpers.js';
+import {
+  GENERAL_COMMANDS_LOCKED_MSG,
+  isAuctionHallChannel,
+  isGeneralChannel,
+  isGeneralCommandAttempt,
+  isOwnerUser,
+} from '../utils/discordHelpers.js';
 import { logger } from '../utils/logger.js';
 import {
   cmdCoManagerAssign,
@@ -23,6 +29,7 @@ import {
   cmdIconRelease,
   cmdIconToggle,
   cmdLineupAuto,
+  cmdLineupBuilder,
   cmdLineupLeadership,
   cmdLineupSet,
   cmdLineupView,
@@ -174,6 +181,21 @@ export async function onMessageCreate(message: Message): Promise<void> {
       if (outcome === 'ACCEPTED') return;
     }
     await message.delete().catch(() => {});
+    return;
+  }
+
+  const inGeneral = isGeneralChannel('name' in message.channel ? { name: message.channel.name } : null);
+  if (inGeneral && !isOwner && isGeneralCommandAttempt(content)) {
+    await message.delete().catch(() => {});
+    if ('send' in message.channel) {
+      await message.channel
+        .send({
+          content: `<@${message.author.id}> ${GENERAL_COMMANDS_LOCKED_MSG}`,
+          allowedMentions: { users: [message.author.id] },
+        })
+        .then((m) => setTimeout(() => m.delete().catch(() => {}), 4500))
+        .catch(() => {});
+    }
     return;
   }
 
@@ -539,6 +561,12 @@ export async function onMessageCreate(message: Message): Promise<void> {
         const sub = args[0]?.toLowerCase();
         if (!sub) {
           await cmdLineupView(message);
+        } else if (sub === 'builder' || sub === 'edit' || sub === 'pick') {
+          await cmdLineupBuilder(message, 'XI', args[1]);
+        } else if (sub === 'order' || sub === 'ord' || sub === 'sort') {
+          await cmdLineupBuilder(message, 'ORDER', args[1]);
+        } else if (sub === 'roles' || sub === 'subs' || sub === 'leadership') {
+          await cmdLineupBuilder(message, 'ROLES', args[1]);
         } else if (sub === 'auto') {
           await cmdLineupAuto(message, args[1]);
         } else if (sub === 'set') {
