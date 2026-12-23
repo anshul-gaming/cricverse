@@ -812,8 +812,9 @@ export async function onMessageCreate(message: Message): Promise<void> {
 
       case 'digest':
       case 'potd': {
-        const md = args[0] && /^\d+$/.test(args[0]) ? Number(args[0]) : undefined;
-        await cmdMatchdayDigest(message, md);
+        const mdArg = args.find((a) => /^\d+$/.test(a));
+        const varArg = args.find((a) => !/^\d+$/.test(a));
+        await cmdMatchdayDigest(message, mdArg ? Number(mdArg) : undefined, varArg);
         return;
       }
 

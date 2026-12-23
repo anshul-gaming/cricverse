@@ -88,7 +88,7 @@ Unified reference mapping **every Slash Command (`/`)**, exact **Prefix Command 
 | Playoff Bracket | `/schedule bracket` | `-schedule bracket`, `-bracket` | Render visual **6-Team Page-Playoff Bracket** PNG (`Q1`, `Elim 1 & 2`, `Elim SF`, `Q2`, `Final`). |
 | Fixtures & Mine | `/schedule list [md] [team]` / `/schedule mine` | `-fixtures [1..16\|mine\|team]` | Paginated fixtures or all matches for your own franchise with stadium links. |
 | Results & Calendar | `/schedule results [md]` / `/schedule calendar` | `-results [md]`, `-calendar` | Completed match results or refresh official `#calendar` post. |
-| Digest & POTD | `/schedule digest [md]` | `-digest [md]`, `-potd [md]` | Newspaper Matchday Digest + Player of the Day canvas graphic. |
+| Digest & POTD | `/schedule digest [md] [variant]` | `-digest [md] [classic\|champion\|archives\|breaking\|midnight]` | Vintage Newspaper Front-Page Digest (5 variants) & POTD graphic. |
 | Autopilot Season | `/schedule autopilot [enabled] [kickoff_ist] [mode] [run_now]` | `-autopilot [on\|off] [19:30] [live\|fast] [now]`, `-runmatchday` | `[Head Admin/Owner]` Runs **1 Matchday/Day** strictly at each scheduled `+15m` clock slot (`~10s/over`). |
 | Playoffs & Groups | `/schedule playoffs` / `/schedule setgroup` | `-playoffs`, `-setgroup <team> <1\|2>` | `[Head Admin/Owner]` Assign group or seed/advance 6-team playoffs. |
 | Simulate / Stop Match | `/match sim\|stop` / `sim_matchday` | `-sim [fast] [#]`, `-stopmatch`, `-simmd [live]` | `[Head Admin/Owner]` Broadcast Live Over/Ball match, batch Matchday, or immediately halt active match + Autopilot. |

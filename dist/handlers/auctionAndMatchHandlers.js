@@ -1708,7 +1708,7 @@ export async function cmdLineupLock(src, lockedArg) {
         ? '🔒 **All Franchise Playing XIs are now LOCKED!** Managers cannot swap XI/Order/Subs until unlocked by Head Admin / Owner.'
         : '🔓 **Franchise Lineups UNLOCKED!** Managers can update their Playing XI, Batting Order & Impact Subs via `/lineup builder`.');
 }
-export async function cmdMatchdayDigest(src, matchdayArg) {
+export async function cmdMatchdayDigest(src, matchdayArg, variant) {
     const guildId = getSourceGuildId(src);
     if (!guildId)
         return;
@@ -1723,13 +1723,15 @@ export async function cmdMatchdayDigest(src, matchdayArg) {
         });
         targetMd = latestDone?.matchday || 1;
     }
-    const res = await buildMatchdayDigestAndPotd(season.id, targetMd);
+    const res = await buildMatchdayDigestAndPotd(season.id, targetMd, variant);
     if (!res) {
         await replySource(src, `ℹ️ No completed matches found yet for **Matchday ${targetMd}**.`);
         return;
     }
     const embeds = [res.digestEmbed];
     const files = [];
+    if (res.newspaperPng)
+        files.push(new AttachmentBuilder(res.newspaperPng, { name: 'matchday_gazette.png' }));
     if (res.potdEmbed)
         embeds.push(res.potdEmbed);
     if (res.potdPng)

@@ -382,7 +382,7 @@ export async function onInteractionCreate(interaction) {
                         await cmdScheduleSetGroup(interaction, interaction.options.getString('team', true), interaction.options.getString('group', true));
                     }
                     else if (sub === 'digest') {
-                        await cmdMatchdayDigest(interaction, interaction.options.getInteger('matchday') || undefined);
+                        await cmdMatchdayDigest(interaction, interaction.options.getInteger('matchday') || undefined, interaction.options.getString('variant') || undefined);
                     }
                     else if (sub === 'list') {
                         await cmdScheduleList(interaction, 'FIXTURES', {

@@ -604,7 +604,11 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
               interaction.options.getString('group', true)
             );
           } else if (sub === 'digest') {
-            await cmdMatchdayDigest(interaction, interaction.options.getInteger('matchday') || undefined);
+            await cmdMatchdayDigest(
+              interaction,
+              interaction.options.getInteger('matchday') || undefined,
+              interaction.options.getString('variant') || undefined
+            );
           } else if (sub === 'list') {
             await cmdScheduleList(interaction, 'FIXTURES', {
               matchday: interaction.options.getInteger('matchday') || undefined,

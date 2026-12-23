@@ -1,5 +1,6 @@
 import { GlobalFonts, type Image, type SKRSContext2D } from '@napi-rs/canvas';
 import fs from 'node:fs';
+import path from 'node:path';
 import { getRobotoBoldFontPath } from '../utils/teamAssets.js';
 
 let fontsDone = false;
@@ -21,6 +22,32 @@ export function ensureRendererFonts(): void {
         GlobalFonts.registerFromPath(p, 'Arial');
       } catch {}
     }
+  }
+
+  const fontDirs = [
+    path.join(process.cwd(), 'assets', 'fonts'),
+    path.join(import.meta.dirname, '..', '..', 'assets', 'fonts'),
+  ];
+  for (const dir of fontDirs) {
+    if (!fs.existsSync(dir)) continue;
+    const uprightFonts = ['NotoSerif-Regular.ttf', 'NotoSerif-Bold.ttf'];
+    for (const file of uprightFonts) {
+      const full = path.join(dir, file);
+      if (fs.existsSync(full)) {
+        try {
+          GlobalFonts.registerFromPath(full, 'NotoSerif');
+          GlobalFonts.registerFromPath(full, 'Georgia');
+          GlobalFonts.registerFromPath(full, 'serif');
+        } catch {}
+      }
+    }
+    const italicFile = path.join(dir, 'NotoSerif-Italic.ttf');
+    if (fs.existsSync(italicFile)) {
+      try {
+        GlobalFonts.registerFromPath(italicFile, 'NotoSerifItalic');
+      } catch {}
+    }
+    break;
   }
 }
 
@@ -48,6 +75,7 @@ export function roundRect(
 export function cleanCanvasText(str?: string | null): string {
   if (!str) return '';
   return str
+    .replace(/\u2022/g, '·')
     .normalize('NFKD')
     .replace(/[\u2018\u2019\u201A\u201B\u2032]/g, "'")
     .replace(/[\u201C\u201D\u201E\u201F\u2033]/g, '"')

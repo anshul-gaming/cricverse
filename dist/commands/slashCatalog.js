@@ -401,8 +401,13 @@ export function buildSlashCommands() {
             .addChoices({ name: 'Group 1', value: '1' }, { name: 'Group 2', value: '2' })))
             .addSubcommand((sc) => sc
             .setName('digest')
-            .setDescription('View Matchday Digest recap & Player of the Matchday card')
-            .addIntegerOption((o) => o.setName('matchday').setDescription('Specific matchday number').setRequired(false)))
+            .setDescription('View Vintage Newspaper Front-Page Digest & Player of the Matchday card')
+            .addIntegerOption((o) => o.setName('matchday').setDescription('Specific matchday number').setRequired(false))
+            .addStringOption((o) => o
+            .setName('variant')
+            .setDescription('Newspaper front-page visual design variant')
+            .setRequired(false)
+            .addChoices({ name: 'The Classic Gazette (Navy & Crimson)', value: 'CLASSIC_GAZETTE' }, { name: 'Champion Vellum Chronicle (Forest & Gold)', value: 'CHAMPION_CHRONICLE' }, { name: 'The Auction & Transfer Archives (Crimson & Manila)', value: 'TRANSFER_ARCHIVES' }, { name: 'Sunday Breaking Broadsheet (Jet Ink & Vermilion)', value: 'SUNDAY_BREAKING' }, { name: 'Midnight Sports Press (Oxford Navy & Copper)', value: 'MIDNIGHT_EDITION' })))
             .addSubcommand((sc) => sc.setName('playoffs').setDescription('[Head Admin/Owner] Seed & start 6-Team Group Playoffs (Q1, Elim 1 & 2)')),
         new SlashCommandBuilder()
             .setName('match')

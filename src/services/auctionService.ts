@@ -52,6 +52,9 @@ import {
 import { computeTeamRtmAvailabilityFromRoster } from './retentionService.js';
 import { syncTeamRtmCardsForSeason } from './seasonService.js';
 import { renderIplPlayerStatsCard } from '../renderers/statsAndPlayerRenderer.js';
+import { renderNewspaperFrontPage } from '../renderers/newspaperRenderer.js';
+import { loadPlayerPortraitImage } from './playerImageService.js';
+import { loadTeamLogoImage } from '../utils/teamAssets.js';
 import { isSeasonPickedOnlyMode, parseNominatedTeamIds } from './poolPickService.js';
 
 const MAX_POOL_INIT_CACHE = 25;
@@ -1664,7 +1667,75 @@ async function publishLotSaleOutcome(
           .setTitle(`${prefix} ${outcome.player.name} → ${outcome.winningTeam.emoji} ${outcome.winningTeam.code}`)
           .setDescription(outcome.message)
           .setImage(`attachment://${fileName}`);
-        await ch.send({ embeds: [soldEmbed], files: [att] }).catch(() => {});
+        const embedsToSend: EmbedBuilder[] = [soldEmbed];
+        const filesToSend: AttachmentBuilder[] = [att];
+
+        if (outcome.finalPriceLakhs >= 800) {
+          const prevRecord = await prisma.auctionLot
+            .findFirst({
+              where: { seasonId, status: 'SOLD', id: { not: lotId } },
+              orderBy: { currentBidLakhs: 'desc' },
+              select: { currentBidLakhs: true },
+            })
+            .catch(() => null);
+          const brokeRecord = !prevRecord?.currentBidLakhs || outcome.finalPriceLakhs > prevRecord.currentBidLakhs;
+          if (brokeRecord || outcome.finalPriceLakhs >= 1200) {
+            const [portrait, logoImg] = await Promise.all([
+              loadPlayerPortraitImage(outcome.player.name).catch(() => null),
+              loadTeamLogoImage(outcome.winningTeam.code, outcome.winningTeam.logoUrl).catch(() => null),
+            ]);
+            const gazetteBuf = await renderNewspaperFrontPage({
+              variant: brokeRecord ? 'CLASSIC_GAZETTE' : 'TRANSFER_ARCHIVES',
+              masthead: 'THE CRICVERSE GAZETTE',
+              volumeText: 'Mega Auction Wire',
+              ribbonTitle: 'THE AUCTION ARCHIVES',
+              editionText: `${outcome.winningTeam.code} EDITION`,
+              headlineTop: brokeRecord ? 'AUCTION RECORD' : 'BLOCKBUSTER DEAL',
+              headlineMain: brokeRecord ? 'SHATTERED!' : 'SIGNED BIG!',
+              subhead: `${outcome.player.name.toUpperCase()} SOLD FOR ${formatLakhs(outcome.finalPriceLakhs).toUpperCase()}!`,
+              kicker: brokeRecord
+                ? 'A RECORD-BREAKING DEAL IN THIS MEGA AUCTION.'
+                : `FRANCHISE STATEMENT SIGNING BY ${outcome.winningTeam.code}.`,
+              bodyText: `${outcome.player.name} was acquired by ${outcome.winningTeam.name} (${outcome.acquiredVia === 'RTM' ? 'via RTM match' : 'in a fierce bidding war'}) for a staggering ${formatLakhs(outcome.finalPriceLakhs)}, leaving ${formatLakhs(outcome.remainingPurseLakhs)} in purse.`,
+              detailsTitle: 'RECORD DETAILS',
+              detailsRows: [
+                { label: 'ROLE', value: `${formatPlayerRoleTag(outcome.player)} (${outcome.player.overallRating} OVR)` },
+                { label: 'PLAYER', value: outcome.player.name },
+                { label: 'DESTINATION', value: outcome.winningTeam.name },
+                { label: 'TRANSFER FEE', value: formatLakhs(outcome.finalPriceLakhs), highlight: true },
+              ],
+              heroImage: portrait,
+              emblemImage: logoImg,
+              emblemFallback: outcome.winningTeam.code,
+              photoCaption: `${outcome.player.name} UNVEILED BY ${outcome.winningTeam.name}`,
+              leftWireTitle: 'AUCTION DESK',
+              leftWireLines: [
+                `ACQUIRED VIA: ${outcome.acquiredVia === 'RTM' ? 'RTM CARD MATCH' : 'OPEN BIDDING WAR'}`,
+                `PURSE REMAINING: ${formatLakhs(outcome.remainingPurseLakhs)}`,
+                `SQUAD DEPTH: ${outcome.squadCount}/${outcome.maxSquadSize} SIGNED`,
+              ],
+              rightWireTitle: 'PLAYER DOSSIER',
+              rightWireLines: [
+                `ORIGIN: ${outcome.player.isOverseas ? outcome.player.country.toUpperCase() : 'INDIA'}`,
+                `RATING: BAT ${outcome.player.battingOvr} / BOWL ${outcome.player.bowlingOvr}`,
+                `BASE PRICE: ${formatLakhs(outcome.player.basePriceLakhs)}`,
+              ],
+              footerImprint: 'THE CRICVERSE GAZETTE • THE AUCTION ARCHIVES',
+            }).catch(() => null);
+            if (gazetteBuf) {
+              const gName = `auction_gazette_${outcome.player.slug}.png`;
+              filesToSend.push(new AttachmentBuilder(gazetteBuf, { name: gName }));
+              embedsToSend.push(
+                new EmbedBuilder()
+                  .setColor(brokeRecord ? '#9E2A2B' : '#7A1C1C')
+                  .setTitle(`📰 THE AUCTION ARCHIVES: ${outcome.player.name.toUpperCase()} → ${outcome.winningTeam.code}`)
+                  .setImage(`attachment://${gName}`)
+              );
+            }
+          }
+        }
+
+        await ch.send({ embeds: embedsToSend, files: filesToSend }).catch(() => {});
       } else {
         await ch.send(outcome.message).catch(() => {});
       }
