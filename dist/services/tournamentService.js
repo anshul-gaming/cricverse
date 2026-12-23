@@ -210,6 +210,7 @@ export async function ensureTournamentSchemaColumns() {
         `ALTER TABLE "cricverse"."LeagueSeason" ADD COLUMN IF NOT EXISTS "scheduleVersion" INTEGER NOT NULL DEFAULT 1;`,
         `ALTER TABLE "cricverse"."LeagueSeason" ADD COLUMN IF NOT EXISTS "dailyKickoffHourIst" INTEGER NOT NULL DEFAULT 19;`,
         `ALTER TABLE "cricverse"."LeagueSeason" ADD COLUMN IF NOT EXISTS "dailyKickoffMinIst" INTEGER NOT NULL DEFAULT 30;`,
+        `ALTER TABLE "cricverse"."GuildConfig" ADD COLUMN IF NOT EXISTS "newspaperEnabled" BOOLEAN NOT NULL DEFAULT true;`,
     ];
     for (const sql of ddlStatements) {
         try {

@@ -441,3 +441,17 @@ export async function cmdAdminAntiPing(src, enabled) {
     });
     await replySource(src, { content: res.message, ephemeral: true });
 }
+export async function cmdAdminNewspaper(src, enabled) {
+    const state = await requireAdmin(src);
+    if (!state)
+        return;
+    await prisma.$executeRawUnsafe(`ALTER TABLE "cricverse"."GuildConfig" ADD COLUMN IF NOT EXISTS "newspaperEnabled" BOOLEAN NOT NULL DEFAULT true;`).catch(() => { });
+    const nextVal = enabled ?? !Boolean(state.config.newspaperEnabled ?? true);
+    await prisma.guildConfig.update({
+        where: { guildId: state.config.guildId },
+        data: { newspaperEnabled: nextVal },
+    });
+    await replySource(src, nextVal
+        ? '🗞️ **Vintage Newspaper Front Pages = ON!** Matchday Digests & Record Auction Sales will attach the Vintage Gazette front page.'
+        : '📋 **Switched back to Previous Digest & Auction Cards (Vintage Newspaper = OFF)!** Re-enable anytime with `-newspaper on`.');
+}

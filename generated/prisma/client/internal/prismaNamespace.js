@@ -115,6 +115,7 @@ export const GuildConfigScalarFieldEnum = {
     antiPingEnabled: 'antiPingEnabled',
     antiPingUserId: 'antiPingUserId',
     antiPingRuleId: 'antiPingRuleId',
+    newspaperEnabled: 'newspaperEnabled',
     createdAt: 'createdAt',
     updatedAt: 'updatedAt'
 };

@@ -407,7 +407,7 @@ export function buildSlashCommands() {
             .setName('variant')
             .setDescription('Newspaper front-page visual design variant')
             .setRequired(false)
-            .addChoices({ name: 'The Classic Gazette (Navy & Crimson)', value: 'CLASSIC_GAZETTE' }, { name: 'Champion Vellum Chronicle (Forest & Gold)', value: 'CHAMPION_CHRONICLE' }, { name: 'The Auction & Transfer Archives (Crimson & Manila)', value: 'TRANSFER_ARCHIVES' }, { name: 'Sunday Breaking Broadsheet (Jet Ink & Vermilion)', value: 'SUNDAY_BREAKING' }, { name: 'Midnight Sports Press (Oxford Navy & Copper)', value: 'MIDNIGHT_EDITION' })))
+            .addChoices({ name: 'The Classic Gazette (Navy & Crimson)', value: 'CLASSIC_GAZETTE' }, { name: 'Champion Vellum Chronicle (Forest & Gold)', value: 'CHAMPION_CHRONICLE' }, { name: 'The Auction & Transfer Archives (Crimson & Manila)', value: 'TRANSFER_ARCHIVES' }, { name: 'Sunday Breaking Broadsheet (Jet Ink & Vermilion)', value: 'SUNDAY_BREAKING' }, { name: 'Midnight Sports Press (Oxford Navy & Copper)', value: 'MIDNIGHT_EDITION' }, { name: 'Previous Design (No Newspaper Front Page)', value: 'OFF' })))
             .addSubcommand((sc) => sc.setName('playoffs').setDescription('[Head Admin/Owner] Seed & start 6-Team Group Playoffs (Q1, Elim 1 & 2)')),
         new SlashCommandBuilder()
             .setName('match')
@@ -622,6 +622,13 @@ export function buildSlashCommands() {
             .addBooleanOption((o) => o
             .setName('enabled')
             .setDescription('True = block non-admin pings & replies, False = allow all (omit to toggle)')
+            .setRequired(false)))
+            .addSubcommand((sc) => sc
+            .setName('newspaper')
+            .setDescription('Toggle Vintage Newspaper Front Pages ON/OFF (switch between Newspaper & Previous card design)')
+            .addBooleanOption((o) => o
+            .setName('enabled')
+            .setDescription('True = Vintage Newspaper Front Page, False = Previous Embed/Stats Card (omit to toggle)')
             .setRequired(false))),
         new SlashCommandBuilder()
             .setName('antiping')

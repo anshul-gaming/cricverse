@@ -1356,15 +1356,20 @@ async function publishLotSaleOutcome(client, seasonId, lotId, outcome) {
                 const embedsToSend = [soldEmbed];
                 const filesToSend = [att];
                 if (outcome.finalPriceLakhs >= 800) {
-                    const prevRecord = await prisma.auctionLot
-                        .findFirst({
-                        where: { seasonId, status: 'SOLD', id: { not: lotId } },
-                        orderBy: { currentBidLakhs: 'desc' },
-                        select: { currentBidLakhs: true },
-                    })
+                    const gCfgNews = await prisma.guildConfig
+                        .findUnique({ where: { guildId: outcome.guildId }, select: { newspaperEnabled: true } })
                         .catch(() => null);
+                    const prevRecord = gCfgNews?.newspaperEnabled === false
+                        ? null
+                        : await prisma.auctionLot
+                            .findFirst({
+                            where: { seasonId, status: 'SOLD', id: { not: lotId } },
+                            orderBy: { currentBidLakhs: 'desc' },
+                            select: { currentBidLakhs: true },
+                        })
+                            .catch(() => null);
                     const brokeRecord = !prevRecord?.currentBidLakhs || outcome.finalPriceLakhs > prevRecord.currentBidLakhs;
-                    if (brokeRecord || outcome.finalPriceLakhs >= 1200) {
+                    if (gCfgNews?.newspaperEnabled !== false && (brokeRecord || outcome.finalPriceLakhs >= 1200)) {
                         const [portrait, logoImg] = await Promise.all([
                             loadPlayerPortraitImage(outcome.player.name).catch(() => null),
                             loadTeamLogoImage(outcome.winningTeam.code, outcome.winningTeam.logoUrl).catch(() => null),

@@ -466,6 +466,13 @@ export async function buildMatchdayDigestAndPotd(seasonId, matchday, variantRaw)
     if (nextLines.length > 0 && nextMd) {
         digestEmbed.addFields({ name: `🔥 Next Up — Matchday ${nextMd}`, value: nextLines.join('\n') });
     }
+    const gCfg = await prisma.guildConfig
+        .findUnique({ where: { guildId: season.guildId }, select: { newspaperEnabled: true } })
+        .catch(() => null);
+    const vLow = (variantRaw || '').trim().toLowerCase();
+    const forceOff = ['off', 'none', 'legacy', 'previous', 'disable', 'false'].includes(vLow);
+    const forceOn = Boolean(vLow && !forceOff);
+    const useNewspaper = forceOff ? false : forceOn ? true : gCfg?.newspaperEnabled !== false;
     const isPlayoffRound = mdFixtures.some((f) => ['QUALIFIER_1', 'ELIMINATOR_1', 'ELIMINATOR_2', 'ELIMINATOR_SF', 'ELIMINATOR', 'QUALIFIER_2', 'FINAL'].includes(f.stage));
     const resolvedVariant = resolveNewspaperVariant(variantRaw, isPlayoffRound ? 2 : Math.max(0, matchday - 1));
     const topStarSurname = potd ? potd.name.split(/\s+/).slice(-1)[0].toUpperCase() : '';
@@ -475,38 +482,40 @@ export async function buildMatchdayDigestAndPotd(seasonId, matchday, variantRaw)
     if (nextMd && nextFixtures[0]) {
         wireStandingsLines.push(`NEXT MD ${nextMd}: ${nextFixtures[0].homeTeam.code} vs ${nextFixtures[0].awayTeam.code} (+${Math.max(0, nextFixtures.filter((x) => x.matchday === nextMd).length - 1)} more)`);
     }
-    const newspaperPng = await renderNewspaperFrontPage({
-        variant: resolvedVariant,
-        masthead: 'THE CRICVERSE GAZETTE',
-        volumeText: `Vol. ${season.seasonNumber}, No. ${matchday}`,
-        ribbonTitle: isPlayoffRound ? 'PLAYOFF FINALS CHRONICLE' : 'THE MATCHDAY ARCHIVES',
-        editionText: `MATCHDAY ${String(matchday).padStart(2, '0')} EDITION`,
-        headlineTop: isPlayoffRound ? 'PLAYOFFS CLIMAX' : `MATCHDAY ${matchday} ACTION`,
-        headlineMain: potd ? `${topStarSurname} SHINES!` : 'CHAOS ON DECK!',
-        subhead: potd
-            ? `${potd.name.toUpperCase()} FIRES ${potd.summary.toUpperCase()} FOR ${potd.teamCode}!`
-            : `${mdFixtures.length} HIGH-STAKES FIXTURES RESHAPE THE SEASON TABLE!`,
-        kicker: `CROWN PERFORMANCE IN ${season.name.toUpperCase()} MD ${matchday}.`,
-        bodyText: potd
-            ? `${potd.name} powered ${potdTeamObj?.name || potd.teamCode} on Matchday ${matchday} with a clinical ${potd.summary}, posting ${potd.rating.toFixed(1)}/10 impact as ${top5[1]?.name || 'rivals'} battled across ${mdFixtures.length} fixtures.`
-            : `${mdFixtures.length} fiercely contested Matchday ${matchday} fixtures shook up both conference tables as contenders chased playoff berths.`,
-        detailsTitle: 'MATCHDAY LEDGER',
-        detailsRows: [
-            { label: 'SEASON', value: season.name },
-            { label: 'TOP STAR', value: potd ? `${potd.name} (${potd.teamCode})` : 'MATCHDAY XI' },
-            { label: 'KEY LINE', value: potd?.summary || `${mdFixtures.length} MATCHES PLAYED` },
-            { label: 'IMPACT', value: potd ? `${potd.rating.toFixed(1)} / 10 MVP` : `${standingsRanked[0]?.code || 'IPL'} LEADS`, highlight: true },
-        ],
-        heroImage: potdPortrait,
-        emblemImage: potdTeamLogo,
-        emblemFallback: potd?.teamCode || 'IPL',
-        photoCaption: potd ? `PLAYER OF MATCHDAY ${matchday} • ${potd.name} (${potd.teamCode})` : `CRICVERSE OFFICIAL MATCHDAY ${matchday}`,
-        leftWireTitle: 'MATCHDAY SCORELINES',
-        leftWireLines: mdFixtures.slice(0, 4).map((f) => `#${f.matchNumber} ${f.homeTeam.code} ${f.homeRuns}/${f.homeWickets} v ${f.awayTeam.code} ${f.awayRuns}/${f.awayWickets} - ${f.winMargin || 'FT'}`),
-        rightWireTitle: 'TITLE RACE & NEXT UP',
-        rightWireLines: wireStandingsLines,
-        footerImprint: `THE CRICVERSE GAZETTE • ${season.name.toUpperCase()} • PRINTED BY CRICVERSE PRESS`,
-    }).catch(() => null);
+    const newspaperPng = useNewspaper
+        ? await renderNewspaperFrontPage({
+            variant: resolvedVariant,
+            masthead: 'THE CRICVERSE GAZETTE',
+            volumeText: `Vol. ${season.seasonNumber}, No. ${matchday}`,
+            ribbonTitle: isPlayoffRound ? 'PLAYOFF FINALS CHRONICLE' : 'THE MATCHDAY ARCHIVES',
+            editionText: `MATCHDAY ${String(matchday).padStart(2, '0')} EDITION`,
+            headlineTop: isPlayoffRound ? 'PLAYOFFS CLIMAX' : `MATCHDAY ${matchday} ACTION`,
+            headlineMain: potd ? `${topStarSurname} SHINES!` : 'CHAOS ON DECK!',
+            subhead: potd
+                ? `${potd.name.toUpperCase()} FIRES ${potd.summary.toUpperCase()} FOR ${potd.teamCode}!`
+                : `${mdFixtures.length} HIGH-STAKES FIXTURES RESHAPE THE SEASON TABLE!`,
+            kicker: `CROWN PERFORMANCE IN ${season.name.toUpperCase()} MD ${matchday}.`,
+            bodyText: potd
+                ? `${potd.name} powered ${potdTeamObj?.name || potd.teamCode} on Matchday ${matchday} with a clinical ${potd.summary}, posting ${potd.rating.toFixed(1)}/10 impact as ${top5[1]?.name || 'rivals'} battled across ${mdFixtures.length} fixtures.`
+                : `${mdFixtures.length} fiercely contested Matchday ${matchday} fixtures shook up both conference tables as contenders chased playoff berths.`,
+            detailsTitle: 'MATCHDAY LEDGER',
+            detailsRows: [
+                { label: 'SEASON', value: season.name },
+                { label: 'TOP STAR', value: potd ? `${potd.name} (${potd.teamCode})` : 'MATCHDAY XI' },
+                { label: 'KEY LINE', value: potd?.summary || `${mdFixtures.length} MATCHES PLAYED` },
+                { label: 'IMPACT', value: potd ? `${potd.rating.toFixed(1)} / 10 MVP` : `${standingsRanked[0]?.code || 'IPL'} LEADS`, highlight: true },
+            ],
+            heroImage: potdPortrait,
+            emblemImage: potdTeamLogo,
+            emblemFallback: potd?.teamCode || 'IPL',
+            photoCaption: potd ? `PLAYER OF MATCHDAY ${matchday} • ${potd.name} (${potd.teamCode})` : `CRICVERSE OFFICIAL MATCHDAY ${matchday}`,
+            leftWireTitle: 'MATCHDAY SCORELINES',
+            leftWireLines: mdFixtures.slice(0, 4).map((f) => `#${f.matchNumber} ${f.homeTeam.code} ${f.homeRuns}/${f.homeWickets} v ${f.awayTeam.code} ${f.awayRuns}/${f.awayWickets} - ${f.winMargin || 'FT'}`),
+            rightWireTitle: 'TITLE RACE & NEXT UP',
+            rightWireLines: wireStandingsLines,
+            footerImprint: `THE CRICVERSE GAZETTE • ${season.name.toUpperCase()} • PRINTED BY CRICVERSE PRESS`,
+        }).catch(() => null)
+        : null;
     if (newspaperPng) {
         digestEmbed.setImage('attachment://matchday_gazette.png');
     }

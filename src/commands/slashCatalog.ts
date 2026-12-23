@@ -730,7 +730,8 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
                 { name: 'Champion Vellum Chronicle (Forest & Gold)', value: 'CHAMPION_CHRONICLE' },
                 { name: 'The Auction & Transfer Archives (Crimson & Manila)', value: 'TRANSFER_ARCHIVES' },
                 { name: 'Sunday Breaking Broadsheet (Jet Ink & Vermilion)', value: 'SUNDAY_BREAKING' },
-                { name: 'Midnight Sports Press (Oxford Navy & Copper)', value: 'MIDNIGHT_EDITION' }
+                { name: 'Midnight Sports Press (Oxford Navy & Copper)', value: 'MIDNIGHT_EDITION' },
+                { name: 'Previous Design (No Newspaper Front Page)', value: 'OFF' }
               )
           )
       )
@@ -1065,6 +1066,17 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
             o
               .setName('enabled')
               .setDescription('True = block non-admin pings & replies, False = allow all (omit to toggle)')
+              .setRequired(false)
+          )
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('newspaper')
+          .setDescription('Toggle Vintage Newspaper Front Pages ON/OFF (switch between Newspaper & Previous card design)')
+          .addBooleanOption((o) =>
+            o
+              .setName('enabled')
+              .setDescription('True = Vintage Newspaper Front Page, False = Previous Embed/Stats Card (omit to toggle)')
               .setRequired(false)
           )
       ),

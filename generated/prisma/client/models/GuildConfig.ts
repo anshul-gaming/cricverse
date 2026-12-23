@@ -47,6 +47,7 @@ export type GuildConfigMinAggregateOutputType = {
   antiPingEnabled: boolean | null
   antiPingUserId: string | null
   antiPingRuleId: string | null
+  newspaperEnabled: boolean | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -74,6 +75,7 @@ export type GuildConfigMaxAggregateOutputType = {
   antiPingEnabled: boolean | null
   antiPingUserId: string | null
   antiPingRuleId: string | null
+  newspaperEnabled: boolean | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -101,6 +103,7 @@ export type GuildConfigCountAggregateOutputType = {
   antiPingEnabled: number
   antiPingUserId: number
   antiPingRuleId: number
+  newspaperEnabled: number
   createdAt: number
   updatedAt: number
   _all: number
@@ -130,6 +133,7 @@ export type GuildConfigMinAggregateInputType = {
   antiPingEnabled?: true
   antiPingUserId?: true
   antiPingRuleId?: true
+  newspaperEnabled?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -157,6 +161,7 @@ export type GuildConfigMaxAggregateInputType = {
   antiPingEnabled?: true
   antiPingUserId?: true
   antiPingRuleId?: true
+  newspaperEnabled?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -184,6 +189,7 @@ export type GuildConfigCountAggregateInputType = {
   antiPingEnabled?: true
   antiPingUserId?: true
   antiPingRuleId?: true
+  newspaperEnabled?: true
   createdAt?: true
   updatedAt?: true
   _all?: true
@@ -284,6 +290,7 @@ export type GuildConfigGroupByOutputType = {
   antiPingEnabled: boolean
   antiPingUserId: string | null
   antiPingRuleId: string | null
+  newspaperEnabled: boolean
   createdAt: Date
   updatedAt: Date
   _count: GuildConfigCountAggregateOutputType | null
@@ -332,6 +339,7 @@ export type GuildConfigWhereInput = {
   antiPingEnabled?: Prisma.BoolFilter<"GuildConfig"> | boolean
   antiPingUserId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   antiPingRuleId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
+  newspaperEnabled?: Prisma.BoolFilter<"GuildConfig"> | boolean
   createdAt?: Prisma.DateTimeFilter<"GuildConfig"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"GuildConfig"> | Date | string
 }
@@ -359,6 +367,7 @@ export type GuildConfigOrderByWithRelationInput = {
   antiPingEnabled?: Prisma.SortOrder
   antiPingUserId?: Prisma.SortOrderInput | Prisma.SortOrder
   antiPingRuleId?: Prisma.SortOrderInput | Prisma.SortOrder
+  newspaperEnabled?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -389,6 +398,7 @@ export type GuildConfigWhereUniqueInput = Prisma.AtLeast<{
   antiPingEnabled?: Prisma.BoolFilter<"GuildConfig"> | boolean
   antiPingUserId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   antiPingRuleId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
+  newspaperEnabled?: Prisma.BoolFilter<"GuildConfig"> | boolean
   createdAt?: Prisma.DateTimeFilter<"GuildConfig"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"GuildConfig"> | Date | string
 }, "guildId">
@@ -416,6 +426,7 @@ export type GuildConfigOrderByWithAggregationInput = {
   antiPingEnabled?: Prisma.SortOrder
   antiPingUserId?: Prisma.SortOrderInput | Prisma.SortOrder
   antiPingRuleId?: Prisma.SortOrderInput | Prisma.SortOrder
+  newspaperEnabled?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   _count?: Prisma.GuildConfigCountOrderByAggregateInput
@@ -449,6 +460,7 @@ export type GuildConfigScalarWhereWithAggregatesInput = {
   antiPingEnabled?: Prisma.BoolWithAggregatesFilter<"GuildConfig"> | boolean
   antiPingUserId?: Prisma.StringNullableWithAggregatesFilter<"GuildConfig"> | string | null
   antiPingRuleId?: Prisma.StringNullableWithAggregatesFilter<"GuildConfig"> | string | null
+  newspaperEnabled?: Prisma.BoolWithAggregatesFilter<"GuildConfig"> | boolean
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"GuildConfig"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"GuildConfig"> | Date | string
 }
@@ -476,6 +488,7 @@ export type GuildConfigCreateInput = {
   antiPingEnabled?: boolean
   antiPingUserId?: string | null
   antiPingRuleId?: string | null
+  newspaperEnabled?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -503,6 +516,7 @@ export type GuildConfigUncheckedCreateInput = {
   antiPingEnabled?: boolean
   antiPingUserId?: string | null
   antiPingRuleId?: string | null
+  newspaperEnabled?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -530,6 +544,7 @@ export type GuildConfigUpdateInput = {
   antiPingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   antiPingUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   antiPingRuleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  newspaperEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -557,6 +572,7 @@ export type GuildConfigUncheckedUpdateInput = {
   antiPingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   antiPingUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   antiPingRuleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  newspaperEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -584,6 +600,7 @@ export type GuildConfigCreateManyInput = {
   antiPingEnabled?: boolean
   antiPingUserId?: string | null
   antiPingRuleId?: string | null
+  newspaperEnabled?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -611,6 +628,7 @@ export type GuildConfigUpdateManyMutationInput = {
   antiPingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   antiPingUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   antiPingRuleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  newspaperEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -638,6 +656,7 @@ export type GuildConfigUncheckedUpdateManyInput = {
   antiPingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   antiPingUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   antiPingRuleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  newspaperEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -665,6 +684,7 @@ export type GuildConfigCountOrderByAggregateInput = {
   antiPingEnabled?: Prisma.SortOrder
   antiPingUserId?: Prisma.SortOrder
   antiPingRuleId?: Prisma.SortOrder
+  newspaperEnabled?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -692,6 +712,7 @@ export type GuildConfigMaxOrderByAggregateInput = {
   antiPingEnabled?: Prisma.SortOrder
   antiPingUserId?: Prisma.SortOrder
   antiPingRuleId?: Prisma.SortOrder
+  newspaperEnabled?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -719,6 +740,7 @@ export type GuildConfigMinOrderByAggregateInput = {
   antiPingEnabled?: Prisma.SortOrder
   antiPingUserId?: Prisma.SortOrder
   antiPingRuleId?: Prisma.SortOrder
+  newspaperEnabled?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -764,6 +786,7 @@ export type GuildConfigSelect<ExtArgs extends runtime.Types.Extensions.InternalA
   antiPingEnabled?: boolean
   antiPingUserId?: boolean
   antiPingRuleId?: boolean
+  newspaperEnabled?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }, ExtArgs["result"]["guildConfig"]>
@@ -791,6 +814,7 @@ export type GuildConfigSelectCreateManyAndReturn<ExtArgs extends runtime.Types.E
   antiPingEnabled?: boolean
   antiPingUserId?: boolean
   antiPingRuleId?: boolean
+  newspaperEnabled?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }, ExtArgs["result"]["guildConfig"]>
@@ -818,6 +842,7 @@ export type GuildConfigSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.E
   antiPingEnabled?: boolean
   antiPingUserId?: boolean
   antiPingRuleId?: boolean
+  newspaperEnabled?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }, ExtArgs["result"]["guildConfig"]>
@@ -845,11 +870,12 @@ export type GuildConfigSelectScalar = {
   antiPingEnabled?: boolean
   antiPingUserId?: boolean
   antiPingRuleId?: boolean
+  newspaperEnabled?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }
 
-export type GuildConfigOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"guildId" | "guildName" | "activeSeasonId" | "registrationOpen" | "autoApproveApps" | "registrationChannelId" | "auctionChannelId" | "auctionLogChannelId" | "tradeChannelId" | "calendarChannelId" | "announcementChannelId" | "matchChannelId" | "standingsChannelId" | "coachRoleId" | "bidderRoleId" | "advisorRoleId" | "staffRoleId" | "formEmojisJson" | "slashSignature" | "antiPingEnabled" | "antiPingUserId" | "antiPingRuleId" | "createdAt" | "updatedAt", ExtArgs["result"]["guildConfig"]>
+export type GuildConfigOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"guildId" | "guildName" | "activeSeasonId" | "registrationOpen" | "autoApproveApps" | "registrationChannelId" | "auctionChannelId" | "auctionLogChannelId" | "tradeChannelId" | "calendarChannelId" | "announcementChannelId" | "matchChannelId" | "standingsChannelId" | "coachRoleId" | "bidderRoleId" | "advisorRoleId" | "staffRoleId" | "formEmojisJson" | "slashSignature" | "antiPingEnabled" | "antiPingUserId" | "antiPingRuleId" | "newspaperEnabled" | "createdAt" | "updatedAt", ExtArgs["result"]["guildConfig"]>
 
 export type $GuildConfigPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "GuildConfig"
@@ -877,6 +903,7 @@ export type $GuildConfigPayload<ExtArgs extends runtime.Types.Extensions.Interna
     antiPingEnabled: boolean
     antiPingUserId: string | null
     antiPingRuleId: string | null
+    newspaperEnabled: boolean
     createdAt: Date
     updatedAt: Date
   }, ExtArgs["result"]["guildConfig"]>
@@ -1324,6 +1351,7 @@ export interface GuildConfigFieldRefs {
   readonly antiPingEnabled: Prisma.FieldRef<"GuildConfig", 'Boolean'>
   readonly antiPingUserId: Prisma.FieldRef<"GuildConfig", 'String'>
   readonly antiPingRuleId: Prisma.FieldRef<"GuildConfig", 'String'>
+  readonly newspaperEnabled: Prisma.FieldRef<"GuildConfig", 'Boolean'>
   readonly createdAt: Prisma.FieldRef<"GuildConfig", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"GuildConfig", 'DateTime'>
 }
