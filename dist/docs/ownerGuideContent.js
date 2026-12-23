@@ -69,11 +69,11 @@ export const CRICVERSE_OWNER_SECTIONS = [
         aliases: ['4', 'schedule', 'autopilot', 'match', 'sim', 'playoffs', 'lineuplock', 'friendly'],
         content: `## 🗓️ 4. SCHEDULE, AUTOPILOT & PLAYOFF OPERATIONS\n\n` +
             `**2-Group League Draw, Auto-Schedule & Calendar**\n` +
-            `• \`/schedule autoseason [interval] [start_in] [mode]\` (\`-autoschedule [30m]\`) — **One-shot full season launch:** generates 96 matches, fills missing XIs, stamps kickoff times, arms Autopilot & posts full Multi-Phase \`#calendar\` (also auto-arms on boot once squads reach 11+ players!).\n` +
+            `• \`/schedule autoseason [kickoff_ist] [start_date] [mode]\` (\`-autoschedule [19:30] [tomorrow]\`) — **One-shot 1-Matchday/Day plan:** draws 96 matches across 16 days (+4 Playoff days), fills missing XIs & posts Multi-Phase \`#calendar\`.\n` +
             `• \`/schedule setgroup <team> <1|2>\` & \`/schedule generate [single|double|reshuffle]\` — Customize groups or draw 96 matches.\n` +
-            `• \`/schedule postpone <minutes>\` (\`-postpone 1h\`) & \`/schedule calendar\` — Shift upcoming kickoff dates or refresh \`#calendar\`.\n\n` +
-            `**Automated Season Engine (WispByte Safe)**\n` +
-            `• \`/schedule autopilot [enabled] [interval] [mode] [start_now]\` (\`-autopilot on 30m live\`) — Runs the entire tournament hands-free on schedule, simulating live matches with **BTFW-paced time gaps** so WispByte stays well under **35% CPU / 512MB RAM**, and archives final scorecards into dedicated **Stadium Threads**!\n` +
+            `• \`/schedule postpone [days]\` (\`-postpone 1d\`) & \`/schedule calendar\` — Delay upcoming Matchdays or refresh \`#calendar\`.\n\n` +
+            `**Daily Sequential Matchday Engine (WispByte Safe)**\n` +
+            `• \`/schedule autopilot [enabled] [kickoff_ist] [mode] [run_now]\` (\`-autopilot on 19:30\`, \`-runmatchday\`) — Plays **1 Matchday per Day** sequentially **one after another** at the daily IST clock with BTFW live gaps, archiving Scorecards into Stadium Threads!\n` +
             `• \`/lineup lock [locked]\` (\`-lineuplock\`) — Lock/unlock Playing XIs before kickoffs.\n\n` +
             `**Manual Sims & 6-Team Page Playoffs**\n` +
             `• \`/match sim [mode] [#]\`, \`/match sim_matchday [mode]\`, \`/match stop\` (\`-stopmatch\`), \`/match friendly <home> <away>\` — Owner/Head Admin live controls & emergency halt.\n` +
@@ -108,7 +108,7 @@ export const CRICVERSE_OWNER_QUICK_START = [
     '**1️⃣ Server & Registration** → Run `/setup`, upload the 5 Form Arrow emojis & run `/admin formemojis`, then `/admin registration open` so managers claim `MI`–`RPS` via `/register`. Assign advisors (`/admin advisor`) if helping teams.',
     '**2️⃣ Icons & Retentions** → Keep `/icon toggle on` until all 12 teams draft a `91–92 OVR` Legend, run `/admin loadeftp` if continuing a league, review `/retentions`, and lock with `/admin lockretentions`.',
     '**3️⃣ Mega Auction** → Tell managers to shortlist wanted stars (`/auction pick`) in `picked` mode, assign active `@🔨 Auction Bidder`s, run `/auction start`, run `/auction unsold nominated` at the end for up to **5 Unsold Re-Auction picks/team**, then verify 15+ squads (`/admin autofillsquads` if needed).',
-    '**4️⃣ Season & Autopilot** → Open trades (`/admin trades open`) + set deadline (`/admin tradedeadline 10`), run `/schedule autoseason` (`-autoschedule 4h`) to auto-draw 96 matches, set dates (`19:30 IST` kickoff), fill missing XIs & publish `#calendar` (turn Autopilot on via `/schedule autopilot` when ready).',
+    '**4️⃣ Season & Autopilot** → Open trades (`/admin trades open`) + set deadline (`/admin tradedeadline 10`), run `/schedule autoseason` (`-autoschedule 19:30`) to plan **1 Matchday/Day** sequentially one after another (`16` League + `4` Playoff days), fill missing XIs & launch Multi-Phase `#calendar`.',
     '**5️⃣ Playoffs & Next Season** → Run `/schedule playoffs` after Matchday 16 to crown Champions via the 6-Team Page Playoff Bracket, archive awards, and launch Season +1 with `/admin newseason`!',
 ].join('\n');
 export const CRICVERSE_FULL_DOC_MESSAGES = [

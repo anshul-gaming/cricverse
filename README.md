@@ -29,7 +29,7 @@
 - **2-Group League, 6-Team Page Playoffs, 5-Arrow Persistent Form & Autopilot**:
   - **Season Format (`/schedule generate`):** Two 6-team groups (`2×` own group + `1×` cross-group = `16` matches/team, `96` total), Top 3 per group advance to the **6-Team Page-Playoff Bracket** (`Q1`, `Eliminator 1 & 2`, `Eliminator SF`, `Qualifier 2`, `Final`).
   - **Persistent 5-Arrow Player Form (`/form`, `/admin formemojis`):** Tracks 5 tiers (`🟢 Peak +5 OVR`, `🟩 Good +3`, `🟡 Steady 0`, `🟠 Cold -3`, `🔴 Slump -6`) + fatigue across matchdays with rendered **5-Match Trend Graphs** & **League Hot/Cold Boards**.
-  - **Autonomous Stadiums & Autopilot (`/schedule autopilot`):** Auto-provisions `#calendar`, `#player-trades`, and `12` Stadium channels on boot, archives every full scorecard inside match threads, and runs hands-free matchdays with BTFW slow-paced live timing gaps (`12s` overs, `3.5s` death thriller balls, `30s` innings break) within strict CPU/RAM budgets.
+  - **Autonomous Stadiums & 1-Matchday/Day Calendar (`/schedule autoseason`, `/schedule autopilot`):** Auto-provisions `#calendar`, `#player-trades`, and `12` Stadium channels, schedules **1 Matchday per Day** (`19:30 IST` default) executing each day's 6 fixtures **one after another** sequentially with BTFW slow live pacing (`12s` overs, `3.5s` death thriller balls, `30s` innings break) and archiving full scorecards inside Stadium match threads.
 
 ---
 

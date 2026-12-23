@@ -10,6 +10,40 @@ import { cmdAuctionBidder, cmdAuctionContinue, cmdAuctionHelper, cmdAuctionNext,
 import { cmdAdminAdvisor, cmdAdminAssign, cmdAdminAssistant, cmdAdminAutoFillSquads, cmdAdminFormEmojis, cmdAdminLoadEftp, cmdAdminLockRetentions, cmdAdminMegaAuction, cmdAdminNewSeason, cmdAdminPostDocs, cmdAdminPostGuide, cmdAdminPostOwner, cmdAdminPurse, cmdOwnerHelp, cmdAdminRegistration, cmdAdminResetAuction, cmdAdminResetMatches, cmdAdminSack, cmdAdminSetLogo, cmdAdminStimulus, cmdAdminTradeDeadline, cmdAdminTrades, } from '../handlers/adminHandlers.js';
 const PREFIX = '-';
 const AUCTION_CHAT_BID_REGEX = /^₹?\s*(\d+(?:\.\d+)?)\s*(?:cr|crores?|l|lakhs?)?$/i;
+function parsePostponePrefixMins(rawArg) {
+    const raw = (rawArg || '1d').trim().toLowerCase();
+    if (raw.endsWith('d')) {
+        const n = Number(raw.replace(/d$/, ''));
+        return Number.isFinite(n) && n > 0 ? Math.round(n * 1440) : 1440;
+    }
+    if (raw.endsWith('h')) {
+        const n = Number(raw.replace(/h$/, ''));
+        return Number.isFinite(n) && n > 0 ? Math.round(n * 60) : 1440;
+    }
+    if (/^\d+m?$/.test(raw)) {
+        const n = Number(raw.replace(/m$/, ''));
+        return Number.isFinite(n) && n > 0 ? (n <= 14 && !raw.endsWith('m') ? n * 1440 : n) : 1440;
+    }
+    return 1440;
+}
+function parseAutoSeasonPrefixArgs(rawArgs) {
+    const lower = rawArgs.map((a) => a.toLowerCase());
+    const clockTok = lower.find((a) => /^\d{1,2}:\d{2}(?:am|pm)?$/i.test(a) || /^\d{1,2}(?:am|pm)$/i.test(a));
+    const dateTok = lower.find((a) => ['today', 'tomorrow', 'tmrw'].includes(a) || /^\+?\d{1,2}d$/.test(a) || /^\d{4}-\d{2}-\d{2}$/.test(a));
+    const mode = lower.includes('fast') ? 'FAST' : lower.includes('live') ? 'LIVE' : undefined;
+    const enableAutopilot = lower.includes('off') ? false : true;
+    const reshuffleGroups = lower.includes('reshuffle');
+    const startInMins = lower.includes('now') ? 0 : undefined;
+    return { kickoffIst: clockTok, startDate: dateTok, mode, enableAutopilot, reshuffleGroups, startInMins };
+}
+function parseAutopilotPrefixArgs(rawArgs) {
+    const lower = rawArgs.map((a) => a.toLowerCase());
+    const enabled = lower.includes('on') || lower.includes('true') ? true : lower.includes('off') || lower.includes('false') ? false : undefined;
+    const runNow = lower.includes('now');
+    const mode = lower.includes('fast') ? 'FAST' : lower.includes('live') ? 'LIVE' : undefined;
+    const kickoffIst = lower.find((a) => /^\d{1,2}:\d{2}(?:am|pm)?$/i.test(a) || /^\d{1,2}(?:am|pm)$/i.test(a));
+    return { enabled, kickoffIst, mode, runNow };
+}
 async function tryHandleAuctionChatBid(message, content) {
     if (!content || message.attachments.size > 0 || message.stickers.size > 0) {
         return 'NOT_A_BID';
@@ -545,34 +579,13 @@ export async function onMessageCreate(message) {
                     await cmdScheduleCalendar(message);
                 }
                 else if (sub === 'auto' || sub === 'autoseason' || sub === 'autoschedule') {
-                    const rest = args.slice(1).map((a) => a.toLowerCase());
-                    const minsTok = rest.find((a) => /^\d+[mh]?$/.test(a));
-                    const intervalMins = minsTok
-                        ? minsTok.endsWith('h')
-                            ? Number(minsTok.replace(/h$/, '')) * 60
-                            : Number(minsTok.replace(/m$/, ''))
-                        : undefined;
-                    const mode = rest.includes('fast') ? 'FAST' : rest.includes('live') ? 'LIVE' : undefined;
-                    const enableAutopilot = rest.includes('on') ? true : false;
-                    const reshuffleGroups = rest.includes('reshuffle');
-                    const startInMins = rest.includes('now') ? 0 : undefined;
-                    await cmdScheduleAutoSeason(message, { intervalMins, startInMins, mode, enableAutopilot, reshuffleGroups });
+                    await cmdScheduleAutoSeason(message, parseAutoSeasonPrefixArgs(args.slice(1)));
                 }
                 else if (sub === 'postpone' || sub === 'delay') {
-                    const raw = (args[1] || '30m').toLowerCase();
-                    const mins = raw.endsWith('h')
-                        ? Number(raw.replace(/h$/, '')) * 60
-                        : Number(raw.replace(/m$/, ''));
-                    await cmdSchedulePostpone(message, Number.isFinite(mins) && mins > 0 ? mins : 30);
+                    await cmdSchedulePostpone(message, parsePostponePrefixMins(args[1]));
                 }
                 else if (sub === 'autopilot') {
-                    const rest = args.slice(1).map((a) => a.toLowerCase());
-                    const enabled = rest.includes('on') || rest.includes('true') ? true : rest.includes('off') || rest.includes('false') ? false : undefined;
-                    const runNow = rest.includes('now');
-                    const mode = rest.includes('fast') ? 'FAST' : rest.includes('live') ? 'LIVE' : undefined;
-                    const minsTok = rest.find((a) => /^\d+m?$/.test(a));
-                    const intervalMins = minsTok ? Number(minsTok.replace(/m$/, '')) : undefined;
-                    await cmdScheduleAutopilot(message, { enabled, intervalMins, mode, runNow });
+                    await cmdScheduleAutopilot(message, parseAutopilotPrefixArgs(args.slice(1)));
                 }
                 else if (sub === 'playoffs') {
                     await cmdSchedulePlayoffs(message);
@@ -606,37 +619,18 @@ export async function onMessageCreate(message) {
                 await cmdScheduleCalendar(message);
                 return;
             case 'autoschedule':
-            case 'autoseason': {
-                const lower = args.map((a) => a.toLowerCase());
-                const minsTok = lower.find((a) => /^\d+[mh]?$/.test(a));
-                const intervalMins = minsTok
-                    ? minsTok.endsWith('h')
-                        ? Number(minsTok.replace(/h$/, '')) * 60
-                        : Number(minsTok.replace(/m$/, ''))
-                    : undefined;
-                const mode = lower.includes('fast') ? 'FAST' : lower.includes('live') ? 'LIVE' : undefined;
-                const enableAutopilot = lower.includes('on') ? true : false;
-                const reshuffleGroups = lower.includes('reshuffle');
-                const startInMins = lower.includes('now') ? 0 : undefined;
-                await cmdScheduleAutoSeason(message, { intervalMins, startInMins, mode, enableAutopilot, reshuffleGroups });
+            case 'autoseason':
+                await cmdScheduleAutoSeason(message, parseAutoSeasonPrefixArgs(args));
                 return;
-            }
-            case 'postpone': {
-                const raw = (args[0] || '30m').toLowerCase();
-                const mins = raw.endsWith('h') ? Number(raw.replace(/h$/, '')) * 60 : Number(raw.replace(/m$/, ''));
-                await cmdSchedulePostpone(message, Number.isFinite(mins) && mins > 0 ? mins : 30);
+            case 'postpone':
+                await cmdSchedulePostpone(message, parsePostponePrefixMins(args[0]));
                 return;
-            }
-            case 'autopilot': {
-                const lower = args.map((a) => a.toLowerCase());
-                const enabled = lower.includes('on') || lower.includes('true') ? true : lower.includes('off') || lower.includes('false') ? false : undefined;
-                const runNow = lower.includes('now');
-                const mode = lower.includes('fast') ? 'FAST' : lower.includes('live') ? 'LIVE' : undefined;
-                const minsTok = lower.find((a) => /^\d+m?$/.test(a));
-                const intervalMins = minsTok ? Number(minsTok.replace(/m$/, '')) : undefined;
-                await cmdScheduleAutopilot(message, { enabled, intervalMins, mode, runNow });
+            case 'autopilot':
+                await cmdScheduleAutopilot(message, parseAutopilotPrefixArgs(args));
                 return;
-            }
+            case 'runmatchday':
+                await cmdScheduleAutopilot(message, { enabled: true, runNow: true });
+                return;
             case 'fixtures': {
                 const arg0 = args[0]?.toLowerCase();
                 if (!arg0) {

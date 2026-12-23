@@ -2,12 +2,36 @@ import { EmbedBuilder } from 'discord.js';
 import { prisma } from '../database/prisma.js';
 import { logger } from '../utils/logger.js';
 import { autoConfigurePlayingXi, parseJsonIdList } from './squadService.js';
-import { cascadePendingFixtureTimestamps, generatePlayoffsForSeason, publishSeasonCalendarToChannel, resolveBroadcastStadiumChannel, runScheduledOrFriendlyMatch, } from './tournamentService.js';
+import { cascadePendingFixtureTimestamps, computeNextEveningKickoff, formatFixtureStageLabel, generatePlayoffsForSeason, publishSeasonCalendarToChannel, runScheduledOrFriendlyMatch, } from './tournamentService.js';
 const AUTOPILOT_POLL_MS = 30_000;
-const PRE_MATCH_WARN_MS = 5 * 60_000;
+const PRE_MATCH_WARN_MS = 15 * 60_000;
+const SEQUENTIAL_MATCH_BREATHER_MS = 8_000;
 let autopilotTimer = null;
 let tickRunning = false;
 const activeSeasonMatchLocks = new Set();
+async function postSeasonLifecycleNotice(client, guildId, embedOrText) {
+    const cfg = await prisma.guildConfig
+        .findUnique({
+        where: { guildId },
+        select: { announcementChannelId: true, matchChannelId: true },
+    })
+        .catch(() => null);
+    const channelId = cfg?.announcementChannelId || cfg?.matchChannelId || null;
+    if (!channelId)
+        return;
+    const ch = await client.channels.fetch(channelId).catch(() => null);
+    if (!ch || !('send' in ch))
+        return;
+    await ch
+        .send({
+        ...(embedOrText.content ? { content: embedOrText.content } : {}),
+        ...(embedOrText.embeds ? { embeds: embedOrText.embeds } : {}),
+        ...(embedOrText.allowedRoles && embedOrText.allowedRoles.length > 0
+            ? { allowedMentions: { roles: embedOrText.allowedRoles } }
+            : {}),
+    })
+        .catch(() => { });
+}
 export async function runAutopilotTickForClient(client) {
     if (tickRunning)
         return;
@@ -21,6 +45,8 @@ export async function runAutopilotTickForClient(client) {
                 name: true,
                 autoMatchIntervalMins: true,
                 autoMatchMode: true,
+                dailyKickoffHourIst: true,
+                dailyKickoffMinIst: true,
                 autoNextMatchAt: true,
                 autoPrePingedFixtureId: true,
             },
@@ -31,18 +57,19 @@ export async function runAutopilotTickForClient(client) {
         for (const season of enabledSeasons) {
             if (activeSeasonMatchLocks.has(season.id))
                 continue;
-            const nextFx = await prisma.matchFixture.findFirst({
+            const firstPending = await prisma.matchFixture.findFirst({
                 where: { seasonId: season.id, status: 'SCHEDULED' },
-                include: {
-                    homeTeam: { include: { roster: { select: { playerId: true } } } },
-                    awayTeam: { include: { roster: { select: { playerId: true } } } },
-                },
+                select: { matchday: true, scheduledAt: true },
                 orderBy: [{ matchday: 'asc' }, { matchNumber: 'asc' }],
             });
-            if (!nextFx) {
+            if (!firstPending) {
                 const [playedLeague, anyPlayoff] = await Promise.all([
                     prisma.matchFixture.count({
-                        where: { seasonId: season.id, status: 'COMPLETED', stage: { in: ['LEAGUE', 'LEAGUE_G1', 'LEAGUE_G2', 'LEAGUE_CROSS'] } },
+                        where: {
+                            seasonId: season.id,
+                            status: 'COMPLETED',
+                            stage: { in: ['LEAGUE', 'LEAGUE_G1', 'LEAGUE_G2', 'LEAGUE_CROSS'] },
+                        },
                     }),
                     prisma.matchFixture.count({
                         where: { seasonId: season.id, stage: { in: ['QUALIFIER_1', 'ELIMINATOR_1', 'ELIMINATOR', 'FINAL'] } },
@@ -51,31 +78,27 @@ export async function runAutopilotTickForClient(client) {
                 if (playedLeague > 0 && anyPlayoff === 0) {
                     const poRes = await generatePlayoffsForSeason(season.id, season.guildId);
                     if (poRes.success) {
-                        const nextPoAt = new Date(nowMs + season.autoMatchIntervalMins * 60_000);
+                        const firstPo = await prisma.matchFixture.findFirst({
+                            where: { seasonId: season.id, status: 'SCHEDULED' },
+                            select: { scheduledAt: true },
+                            orderBy: [{ matchday: 'asc' }, { matchNumber: 'asc' }],
+                        });
+                        const nextPoAt = firstPo?.scheduledAt ||
+                            computeNextEveningKickoff(season.dailyKickoffHourIst ?? 19, season.dailyKickoffMinIst ?? 30, 120, 0);
                         await prisma.leagueSeason.update({
                             where: { id: season.id },
-                            data: { autoNextMatchAt: nextPoAt },
+                            data: { autoNextMatchAt: nextPoAt, autoPrePingedFixtureId: null },
                         });
-                        await cascadePendingFixtureTimestamps(season.id, nextPoAt, season.autoMatchIntervalMins).catch(() => { });
                         await publishSeasonCalendarToChannel(client, season.guildId, season.id).catch(() => { });
-                        const cfg = await prisma.guildConfig
-                            .findUnique({ where: { guildId: season.guildId }, select: { announcementChannelId: true } })
-                            .catch(() => null);
-                        const annCh = cfg?.announcementChannelId
-                            ? await client.channels.fetch(cfg.announcementChannelId).catch(() => null)
-                            : null;
-                        if (annCh && 'send' in annCh) {
-                            await annCh
-                                .send({
-                                embeds: [
-                                    new EmbedBuilder()
-                                        .setColor('#A855F7')
-                                        .setTitle('🤖 AUTOPILOT: 6-TEAM PLAYOFFS AUTOMATICALLY GENERATED!')
-                                        .setDescription(`${poRes.message}\n\nNext playoff kickoff scheduled in **${season.autoMatchIntervalMins} minutes**.`),
-                                ],
-                            })
-                                .catch(() => { });
-                        }
+                        const poUnix = Math.floor(nextPoAt.getTime() / 1000);
+                        await postSeasonLifecycleNotice(client, season.guildId, {
+                            embeds: [
+                                new EmbedBuilder()
+                                    .setColor('#A855F7')
+                                    .setTitle('🤖 AUTOPILOT: 6-TEAM PLAYOFFS SCHEDULED!')
+                                    .setDescription(`${poRes.message}\n\n🗓️ **Playoff Day 1 Kickoff:** <t:${poUnix}:f> (<t:${poUnix}:R>)`),
+                            ],
+                        });
                     }
                 }
                 else {
@@ -87,116 +110,204 @@ export async function runAutopilotTickForClient(client) {
                 }
                 continue;
             }
+            const activeMd = firstPending.matchday;
+            const mdFixtures = await prisma.matchFixture.findMany({
+                where: { seasonId: season.id, matchday: activeMd, status: 'SCHEDULED' },
+                include: {
+                    homeTeam: { include: { roster: { select: { playerId: true } } } },
+                    awayTeam: { include: { roster: { select: { playerId: true } } } },
+                },
+                orderBy: { matchNumber: 'asc' },
+            });
+            if (mdFixtures.length === 0)
+                continue;
             if (!season.autoNextMatchAt) {
+                const defaultKickoff = firstPending.scheduledAt ||
+                    computeNextEveningKickoff(season.dailyKickoffHourIst ?? 19, season.dailyKickoffMinIst ?? 30);
                 await prisma.leagueSeason.update({
                     where: { id: season.id },
-                    data: { autoNextMatchAt: new Date(nowMs + season.autoMatchIntervalMins * 60_000) },
+                    data: { autoNextMatchAt: defaultKickoff },
                 });
                 continue;
             }
             const dueAtMs = season.autoNextMatchAt.getTime();
             const remainingMs = dueAtMs - nowMs;
-            // Send one ~5-minute warning ping inside the Stadium channel before kickoff
-            if (remainingMs > 0 && remainingMs <= PRE_MATCH_WARN_MS && season.autoPrePingedFixtureId !== nextFx.id) {
+            const warnTag = `MD_${activeMd}`;
+            // Send one ~15-minute Pre-Matchday Lock/Prep Alert before the day's slate starts
+            if (remainingMs > 0 && remainingMs <= PRE_MATCH_WARN_MS && season.autoPrePingedFixtureId !== warnTag) {
                 await prisma.leagueSeason.update({
                     where: { id: season.id },
-                    data: { autoPrePingedFixtureId: nextFx.id },
+                    data: { autoPrePingedFixtureId: warnTag },
                 });
-                const target = await resolveBroadcastStadiumChannel({
-                    client,
-                    seasonId: season.id,
-                    guildId: season.guildId,
-                    homeTeam: nextFx.homeTeam,
-                    venue: nextFx.venue,
-                }).catch(() => ({ channel: null, channelId: null }));
-                if (target.channel) {
-                    const mins = Math.max(1, Math.round(remainingMs / 60_000));
-                    const mentions = [
-                        nextFx.homeTeam.roleId ? `<@&${nextFx.homeTeam.roleId}>` : `**${nextFx.homeTeam.code}**`,
-                        nextFx.awayTeam.roleId ? `<@&${nextFx.awayTeam.roleId}>` : `**${nextFx.awayTeam.code}**`,
-                    ].join(' vs ');
-                    await target.channel
-                        .send({
-                        content: `⏳ **Autopilot Alert:** Match **#${nextFx.matchNumber}** (${mentions}) kicks off in **~${mins} min**! Check \`/lineup builder\` & \`/tactics\`.`,
-                        allowedMentions: {
-                            roles: [nextFx.homeTeam.roleId, nextFx.awayTeam.roleId].filter((r) => Boolean(r)),
-                        },
-                    })
-                        .catch(() => { });
-                }
+                const kickoffUnix = Math.floor(dueAtMs / 1000);
+                const slateLines = mdFixtures
+                    .map((fx, idx) => `${idx + 1}. **#${fx.matchNumber}** [${formatFixtureStageLabel(fx.stage)}] ${fx.homeTeam.emoji}**${fx.homeTeam.code}** vs ${fx.awayTeam.emoji}**${fx.awayTeam.code}**`)
+                    .join('\n');
+                const allowedRoles = Array.from(new Set(mdFixtures
+                    .flatMap((f) => [f.homeTeam.roleId, f.awayTeam.roleId])
+                    .filter((r) => Boolean(r))));
+                await postSeasonLifecycleNotice(client, season.guildId, {
+                    content: `⏳ **${season.name} · Matchday ${activeMd} Kicks Off Soon!** (<t:${kickoffUnix}:R> · <t:${kickoffUnix}:t>)\n` +
+                        `Today's **${mdFixtures.length} matches** will run **one after another** across home stadiums — lock your Playing XI (\`/lineup builder\`) & Bat/Bowl-First Impact Plan (\`/tactics\`)!\n\n` +
+                        slateLines,
+                    allowedRoles,
+                });
                 continue;
             }
             if (remainingMs > 0)
                 continue;
-            // Enforce global serial match guard to respect 35% CPU / 512MB RAM on host
+            // Global serial matchday guard to keep WispByte well within 35% CPU / 512MB RAM
             if (activeSeasonMatchLocks.size > 0)
                 continue;
             activeSeasonMatchLocks.add(season.id);
             try {
-                if (nextFx.homeTeam.roster.length < 7 || nextFx.awayTeam.roster.length < 7) {
-                    await prisma.leagueSeason.update({
-                        where: { id: season.id },
-                        data: { autoPilotEnabled: false },
-                    });
-                    logger.warn({ seasonId: season.id, matchNo: nextFx.matchNumber }, 'Autopilot paused: squad < 7 players');
-                    continue;
-                }
-                // Auto-configure optimal XI for inactive managers who haven't saved a custom XI
-                if (parseJsonIdList(nextFx.homeTeam.playingXiJson).length < 11) {
-                    await autoConfigurePlayingXi(nextFx.homeTeam.id, { bypassLock: true }).catch(() => { });
-                }
-                if (parseJsonIdList(nextFx.awayTeam.playingXiJson).length < 11) {
-                    await autoConfigurePlayingXi(nextFx.awayTeam.id, { bypassLock: true }).catch(() => { });
-                }
-                // Confirm Autopilot was not disabled concurrently before launching broadcast
-                const freshCfg = await prisma.leagueSeason.findUnique({
+                const freshCheck = await prisma.leagueSeason.findUnique({
                     where: { id: season.id },
-                    select: { autoPilotEnabled: true, autoMatchIntervalMins: true },
-                });
-                if (!freshCfg?.autoPilotEnabled)
-                    continue;
-                // Schedule interim crash-safe slot, then reset full interval breather after match finishes
-                const intervalMins = Math.max(5, freshCfg.autoMatchIntervalMins || 240);
-                await prisma.leagueSeason.update({
-                    where: { id: season.id },
-                    data: {
-                        autoNextMatchAt: new Date(Date.now() + intervalMins * 60_000),
-                        autoPrePingedFixtureId: null,
+                    select: {
+                        autoPilotEnabled: true,
+                        autoMatchMode: true,
+                        dailyKickoffHourIst: true,
+                        dailyKickoffMinIst: true,
+                        autoMatchIntervalMins: true,
                     },
                 });
-                const simRes = await runScheduledOrFriendlyMatch({
-                    client,
-                    seasonId: season.id,
-                    fixtureId: nextFx.id,
-                    liveMode: season.autoMatchMode !== 'FAST',
-                    skipCalendarSync: true,
-                });
-                const afterCfg = await prisma.leagueSeason.findUnique({
+                if (!freshCheck?.autoPilotEnabled)
+                    continue;
+                await prisma.leagueSeason.update({
                     where: { id: season.id },
-                    select: { autoPilotEnabled: true, autoMatchIntervalMins: true },
+                    data: { autoPrePingedFixtureId: null },
                 });
-                if (afterCfg?.autoPilotEnabled && simRes.success) {
-                    const postInterval = Math.max(5, afterCfg.autoMatchIntervalMins || 240);
-                    const nextKickoffAt = new Date(Date.now() + postInterval * 60_000);
-                    await prisma.leagueSeason
-                        .update({
+                await postSeasonLifecycleNotice(client, season.guildId, {
+                    embeds: [
+                        new EmbedBuilder()
+                            .setColor('#22C55E')
+                            .setTitle(`🏟️ MATCHDAY ${activeMd} KICKOFF — ${season.name}`)
+                            .setDescription(`Playing **${mdFixtures.length} fixture(s)** sequentially **one after another** inside each home Stadium channel!\n\n` +
+                            mdFixtures
+                                .map((fx, idx) => `**Game ${idx + 1}** (#${fx.matchNumber}): ${fx.homeTeam.emoji} **${fx.homeTeam.code}** vs ${fx.awayTeam.emoji} **${fx.awayTeam.code}**` +
+                                (fx.homeTeam.stadiumChannelId ? ` • <#${fx.homeTeam.stadiumChannelId}>` : ''))
+                                .join('\n'))
+                            .setTimestamp(),
+                    ],
+                });
+                let abortedMidDay = false;
+                let completedInBatch = 0;
+                for (let idx = 0; idx < mdFixtures.length; idx++) {
+                    const fx = mdFixtures[idx];
+                    const midCheck = await prisma.leagueSeason.findUnique({
                         where: { id: season.id },
-                        data: {
-                            autoNextMatchAt: nextKickoffAt,
-                        },
-                    })
+                        select: { autoPilotEnabled: true },
+                    });
+                    if (!midCheck?.autoPilotEnabled) {
+                        abortedMidDay = true;
+                        break;
+                    }
+                    if (fx.homeTeam.roster.length < 7 || fx.awayTeam.roster.length < 7) {
+                        logger.warn({ seasonId: season.id, matchNo: fx.matchNumber }, 'Autopilot skipped fixture: squad < 7 players');
+                        continue;
+                    }
+                    if (parseJsonIdList(fx.homeTeam.playingXiJson).length < 11) {
+                        await autoConfigurePlayingXi(fx.homeTeam.id, { bypassLock: true }).catch(() => { });
+                    }
+                    if (parseJsonIdList(fx.awayTeam.playingXiJson).length < 11) {
+                        await autoConfigurePlayingXi(fx.awayTeam.id, { bypassLock: true }).catch(() => { });
+                    }
+                    const simRes = await runScheduledOrFriendlyMatch({
+                        client,
+                        seasonId: season.id,
+                        fixtureId: fx.id,
+                        liveMode: freshCheck.autoMatchMode !== 'FAST',
+                        skipCalendarSync: true,
+                    });
+                    if (!simRes.success) {
+                        abortedMidDay = true;
+                        break;
+                    }
+                    completedInBatch++;
+                    await publishSeasonCalendarToChannel(client, season.guildId, season.id).catch(() => { });
+                    if (idx < mdFixtures.length - 1) {
+                        await new Promise((r) => setTimeout(r, SEQUENTIAL_MATCH_BREATHER_MS));
+                    }
+                }
+                const postCfg = await prisma.leagueSeason.findUnique({
+                    where: { id: season.id },
+                    select: {
+                        autoPilotEnabled: true,
+                        dailyKickoffHourIst: true,
+                        dailyKickoffMinIst: true,
+                        autoMatchIntervalMins: true,
+                    },
+                });
+                if (abortedMidDay || !postCfg?.autoPilotEnabled) {
+                    await prisma.leagueSeason
+                        .update({ where: { id: season.id }, data: { autoNextMatchAt: null } })
                         .catch(() => { });
-                    await cascadePendingFixtureTimestamps(season.id, nextKickoffAt, postInterval).catch(() => { });
+                    await publishSeasonCalendarToChannel(client, season.guildId, season.id).catch(() => { });
+                    continue;
+                }
+                // Check next Matchday (or seed Playoffs if league stage just completed)
+                let nextPendingAfter = await prisma.matchFixture.findFirst({
+                    where: { seasonId: season.id, status: 'SCHEDULED' },
+                    select: { matchday: true, scheduledAt: true },
+                    orderBy: [{ matchday: 'asc' }, { matchNumber: 'asc' }],
+                });
+                if (!nextPendingAfter) {
+                    const [playedLeague, anyPlayoff] = await Promise.all([
+                        prisma.matchFixture.count({
+                            where: {
+                                seasonId: season.id,
+                                status: 'COMPLETED',
+                                stage: { in: ['LEAGUE', 'LEAGUE_G1', 'LEAGUE_G2', 'LEAGUE_CROSS'] },
+                            },
+                        }),
+                        prisma.matchFixture.count({
+                            where: { seasonId: season.id, stage: { in: ['QUALIFIER_1', 'ELIMINATOR_1', 'ELIMINATOR', 'FINAL'] } },
+                        }),
+                    ]);
+                    if (playedLeague > 0 && anyPlayoff === 0) {
+                        const po = await generatePlayoffsForSeason(season.id, season.guildId);
+                        if (po.success) {
+                            await postSeasonLifecycleNotice(client, season.guildId, {
+                                embeds: [
+                                    new EmbedBuilder()
+                                        .setColor('#A855F7')
+                                        .setTitle('🏆 REGULAR SEASON COMPLETE — 6-TEAM PLAYOFFS SET!')
+                                        .setDescription(po.message),
+                                ],
+                            });
+                            nextPendingAfter = await prisma.matchFixture.findFirst({
+                                where: { seasonId: season.id, status: 'SCHEDULED' },
+                                select: { matchday: true, scheduledAt: true },
+                                orderBy: [{ matchday: 'asc' }, { matchNumber: 'asc' }],
+                            });
+                        }
+                    }
+                }
+                if (nextPendingAfter) {
+                    const hourIst = postCfg.dailyKickoffHourIst ?? 19;
+                    const minIst = postCfg.dailyKickoffMinIst ?? 30;
+                    const tomorrowSlot = computeNextEveningKickoff(hourIst, minIst, 120, 0);
+                    const nextSlot = nextPendingAfter.scheduledAt && nextPendingAfter.scheduledAt.getTime() >= Date.now() + 120 * 60_000
+                        ? nextPendingAfter.scheduledAt
+                        : tomorrowSlot;
+                    await prisma.leagueSeason.update({
+                        where: { id: season.id },
+                        data: { autoNextMatchAt: nextSlot, autoPrePingedFixtureId: null },
+                    });
+                    await cascadePendingFixtureTimestamps(season.id, nextSlot, 24).catch(() => { });
+                    await publishSeasonCalendarToChannel(client, season.guildId, season.id).catch(() => { });
+                    const nextUx = Math.floor(nextSlot.getTime() / 1000);
+                    await postSeasonLifecycleNotice(client, season.guildId, {
+                        content: `🏁 **Matchday ${activeMd} Complete (${completedInBatch}/${mdFixtures.length} played)!** Next: **Matchday ${nextPendingAfter.matchday}** kicks off <t:${nextUx}:f> (<t:${nextUx}:R>).`,
+                    });
                 }
                 else {
-                    await prisma.leagueSeason
-                        .update({
+                    await prisma.leagueSeason.update({
                         where: { id: season.id },
-                        data: { autoNextMatchAt: null },
-                    })
-                        .catch(() => { });
+                        data: { autoPilotEnabled: false, autoNextMatchAt: null },
+                    });
+                    await publishSeasonCalendarToChannel(client, season.guildId, season.id).catch(() => { });
                 }
-                await publishSeasonCalendarToChannel(client, season.guildId, season.id).catch(() => { });
             }
             finally {
                 activeSeasonMatchLocks.delete(season.id);

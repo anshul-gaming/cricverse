@@ -12,7 +12,7 @@ import { getTeamWithSquad, resolveAuthorizedTeam } from '../services/squadServic
 import { buildAuctionHelperMessagePayload, } from '../services/auctionAiHelperService.js';
 import { autoNominateAiUnsoldForTeam, buildAuctionPoolForSeason, buildUnsoldNominationPanelPayload, buildUnsoldNominationsBoardEmbed, continueAuction, getAuctionPoolDetail, getAuctionPoolsOverview, getAuctionSetSneakPeek, launchNominatedUnsoldReauction, nominateUnsoldPlayerForTeam, placeAuctionBid, removeUnsoldNominationForTeam, settleActiveLot, startNextQueuedLot, stopAuctionMidRun, togglePauseAuction, } from '../services/auctionService.js';
 import { buildPoolPickerPanelPayload, buildPoolShortlistBoardEmbed, clearMyPoolPicks, isSeasonPickedOnlyMode, pickOrTogglePlayerInPool, setSeasonPickedOnlyMode, } from '../services/poolPickService.js';
-import { autoScheduleEverythingForSeason, cascadePendingFixtureTimestamps, formatFixtureStageLabel, generatePlayoffsForSeason, generateSeasonSchedule, getGroupedStandings, getSeasonLeaderboards, getSeasonPlayoffBracketSnapshot, postponeSeasonSchedule, publishSeasonCalendarToChannel, resolveActiveMatchday, runScheduledOrFriendlyMatch, } from '../services/tournamentService.js';
+import { autoScheduleEverythingForSeason, cascadePendingFixtureTimestamps, computeNextEveningKickoff, formatFixtureStageLabel, generatePlayoffsForSeason, generateSeasonSchedule, getGroupedStandings, getSeasonLeaderboards, getSeasonPlayoffBracketSnapshot, parseIstClock, postponeSeasonSchedule, publishSeasonCalendarToChannel, resolveActiveMatchday, runScheduledOrFriendlyMatch, } from '../services/tournamentService.js';
 import { renderIplFixturesOrResultsCard, renderIplPlayoffBracketCard, renderIplTableCard, } from '../renderers/tableAndFixturesRenderer.js';
 import { renderCapsLeaderboardCard } from '../renderers/statsAndPlayerRenderer.js';
 import { getActiveFantasyMatchday, getFantasyLeaderboard, getUserFantasyEntries, pickFantasyFive, } from '../services/fantasyService.js';
@@ -1745,7 +1745,13 @@ export async function cmdScheduleAutopilot(src, opts = {}) {
         return;
     }
     const { season } = await getOrCreateActiveSeason(guildId);
+    const parsedClock = opts.kickoffIst ? parseIstClock(opts.kickoffIst) : null;
+    if (opts.kickoffIst && !parsedClock) {
+        await replySource(src, '❌ Invalid IST clock! Use e.g. `19:30`, `20:00`, or `7:30pm`.');
+        return;
+    }
     const hasChanges = opts.enabled !== undefined ||
+        Boolean(parsedClock) ||
         opts.intervalMins !== undefined ||
         opts.mode !== undefined ||
         opts.overGapSec !== undefined ||
@@ -1753,9 +1759,11 @@ export async function cmdScheduleAutopilot(src, opts = {}) {
         opts.breakSec !== undefined ||
         opts.runNow === true;
     const nextEnabled = opts.enabled ?? season.autoPilotEnabled;
+    const hourIst = parsedClock?.hour ?? season.dailyKickoffHourIst ?? 19;
+    const minIst = parsedClock?.min ?? season.dailyKickoffMinIst ?? 30;
     const nextInterval = opts.intervalMins !== undefined
-        ? Math.max(5, Math.min(1440, Math.round(opts.intervalMins)))
-        : season.autoMatchIntervalMins;
+        ? Math.max(60, Math.min(10080, Math.round(opts.intervalMins)))
+        : 1440;
     const nextMode = opts.mode ?? (season.autoMatchMode === 'FAST' ? 'FAST' : 'LIVE');
     const nextOverMs = opts.overGapSec !== undefined
         ? Math.max(3, Math.min(60, opts.overGapSec)) * 1000
@@ -1770,8 +1778,8 @@ export async function cmdScheduleAutopilot(src, opts = {}) {
     if (opts.runNow) {
         nextMatchAt = new Date(Date.now() + 2_000);
     }
-    else if (nextEnabled && (!nextMatchAt || opts.intervalMins !== undefined || (opts.enabled === true && !season.autoPilotEnabled))) {
-        nextMatchAt = new Date(Date.now() + nextInterval * 60_000);
+    else if (nextEnabled && (!nextMatchAt || parsedClock || (opts.enabled === true && !season.autoPilotEnabled))) {
+        nextMatchAt = computeNextEveningKickoff(hourIst, minIst, 30, 0);
     }
     else if (!nextEnabled && opts.enabled === false) {
         nextMatchAt = null;
@@ -1782,6 +1790,8 @@ export async function cmdScheduleAutopilot(src, opts = {}) {
             data: {
                 autoPilotEnabled: opts.runNow ? true : nextEnabled,
                 autoMatchIntervalMins: nextInterval,
+                dailyKickoffHourIst: hourIst,
+                dailyKickoffMinIst: minIst,
                 autoMatchMode: nextMode,
                 autoNextMatchAt: nextMatchAt,
                 liveOverGapMs: nextOverMs,
@@ -1796,22 +1806,29 @@ export async function cmdScheduleAutopilot(src, opts = {}) {
         stoppedLiveCount = requestStopAllActiveMatches();
     }
     if (hasChanges) {
-        if (updated.autoPilotEnabled && updated.autoNextMatchAt) {
-            await cascadePendingFixtureTimestamps(season.id, updated.autoNextMatchAt, updated.autoMatchIntervalMins).catch(() => { });
+        const cascadeSlot = parsedClock && !opts.runNow
+            ? computeNextEveningKickoff(hourIst, minIst, 30, 0)
+            : updated.autoNextMatchAt && !opts.runNow
+                ? updated.autoNextMatchAt
+                : null;
+        if (cascadeSlot) {
+            await cascadePendingFixtureTimestamps(season.id, cascadeSlot, 24).catch(() => { });
         }
         await publishSeasonCalendarToChannel(src.client, guildId, season.id).catch(() => { });
     }
     const nextUnix = updated.autoNextMatchAt ? Math.floor(updated.autoNextMatchAt.getTime() / 1000) : null;
+    const clockDisplay = `${String(updated.dailyKickoffHourIst ?? 19).padStart(2, '0')}:${String(updated.dailyKickoffMinIst ?? 30).padStart(2, '0')} IST`;
     const statusEmbed = new EmbedBuilder()
         .setColor(updated.autoPilotEnabled ? '#22C55E' : '#64748B')
-        .setTitle(`🤖 Autonomous Tournament Autopilot — ${updated.autoPilotEnabled ? '🟢 ON' : '⚪ OFF'}`)
+        .setTitle(`🤖 Daily Matchday Autopilot — ${updated.autoPilotEnabled ? '🟢 ON' : '⚪ OFF'}`)
         .setDescription((stoppedLiveCount > 0 ? `🛑 Stopped **${stoppedLiveCount}** active live match broadcast(s).\n\n` : '') +
-        `• **Broadcast Mode:** \`${updated.autoMatchMode}\` *(1 match at a time to protect WispByte CPU)*\n` +
-        `• **Match Interval:** Every **${updated.autoMatchIntervalMins} minutes**` +
-        (nextUnix ? ` • **Next Kickoff:** <t:${nextUnix}:R>` : '') +
-        `\n• **Live BTFW-Style Pacing:** **${(updated.liveOverGapMs / 1000).toFixed(1)}s**/over • **${(updated.liveBallGapMs / 1000).toFixed(1)}s**/death ball • **${Math.round(updated.inningsBreakMs / 1000)}s** innings break\n` +
-        `• **Auto-Progression:** Auto-generates **6-Team Playoffs** after MD 16, posts **Scorecard Threads**, refreshes **#calendar**, and publishes **Matchday Digest + POTD** hands-free!`)
-        .setFooter({ text: 'Use /schedule autopilot enabled:True interval_mins:240 mode:LIVE or -autopilot on 240m' });
+        `• **Daily Cadence:** **1 Matchday / Day** — all matches of that day run **one after another** sequentially!\n` +
+        `• **Daily Kickoff Clock:** \`${clockDisplay}\`` +
+        (nextUnix ? ` • **Next Matchday:** <t:${nextUnix}:f> (<t:${nextUnix}:R>)` : '') +
+        `\n• **Broadcast Mode:** \`${updated.autoMatchMode}\` (**${(updated.liveOverGapMs / 1000).toFixed(1)}s**/ov • **${(updated.liveBallGapMs / 1000).toFixed(1)}s**/death ball • **${Math.round(updated.inningsBreakMs / 1000)}s** break)\n` +
+        `• **Auto-Progression:** Pre-Matchday ping \`15m\` early → plays entire Matchday sequentially → Digest + POTD → advances **#calendar** cleanly to tomorrow!\n` +
+        `*Triggers 6-Team Page Playoffs automatically on Day 17 after MD 16 completes.*`)
+        .setFooter({ text: 'Use /schedule autopilot enabled:True kickoff_ist:19:30 or -autopilot on 19:30' });
     await replySource(src, { embeds: [statusEmbed] });
 }
 export async function cmdMatchStop(src) {
@@ -1841,6 +1858,11 @@ export async function cmdScheduleAutoSeason(src, opts = {}) {
         await replySource(src, { content: MATCH_LOCKED_MSG, ephemeral: true });
         return;
     }
+    const parsedClock = opts.kickoffIst ? parseIstClock(opts.kickoffIst) : null;
+    if (opts.kickoffIst && !parsedClock) {
+        await replySource(src, '❌ Invalid IST kickoff time! Use e.g. `19:30`, `20:00`, or `7:30pm`.');
+        return;
+    }
     await deferIfSlash(src, false);
     const { season } = await getOrCreateActiveSeason(guildId);
     const res = await autoScheduleEverythingForSeason({
@@ -1848,13 +1870,16 @@ export async function cmdScheduleAutoSeason(src, opts = {}) {
         guildId,
         seasonId: season.id,
         format: 'GROUP_IPL',
+        kickoffHourIst: parsedClock?.hour,
+        kickoffMinIst: parsedClock?.min,
+        startDate: opts.startDate,
         intervalMins: opts.intervalMins,
         startInMins: opts.startInMins,
         mode: opts.mode,
-        enableAutopilot: opts.enableAutopilot ?? false,
+        enableAutopilot: opts.enableAutopilot ?? true,
         reshuffleGroups: opts.reshuffleGroups ?? false,
         announceInChannel: true,
-        reasonLabel: 'Commissioner Auto-Season Schedule Launch',
+        reasonLabel: 'Commissioner Daily Matchday Plan (1 Matchday / Day · Sequential)',
     });
     if (!res.success) {
         await replySource(src, res.message);

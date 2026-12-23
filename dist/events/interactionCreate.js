@@ -343,20 +343,23 @@ export async function onInteractionCreate(interaction) {
                     }
                     else if (sub === 'autoseason') {
                         await cmdScheduleAutoSeason(interaction, {
-                            intervalMins: interaction.options.getInteger('interval_mins') ?? undefined,
-                            startInMins: interaction.options.getInteger('start_in_mins') ?? undefined,
+                            kickoffIst: interaction.options.getString('kickoff_ist') ?? undefined,
+                            startDate: interaction.options.getString('start_date') ?? undefined,
                             mode: interaction.options.getString('mode') ?? undefined,
                             enableAutopilot: interaction.options.getBoolean('autopilot') ?? undefined,
                             reshuffleGroups: interaction.options.getBoolean('reshuffle') ?? undefined,
                         });
                     }
                     else if (sub === 'postpone') {
-                        await cmdSchedulePostpone(interaction, interaction.options.getInteger('minutes', true));
+                        const days = interaction.options.getInteger('days');
+                        const minsOpt = interaction.options.getInteger('minutes');
+                        const totalMins = days ? days * 1440 : minsOpt ?? 1440;
+                        await cmdSchedulePostpone(interaction, totalMins);
                     }
                     else if (sub === 'autopilot') {
                         await cmdScheduleAutopilot(interaction, {
                             enabled: interaction.options.getBoolean('enabled') ?? undefined,
-                            intervalMins: interaction.options.getInteger('interval_mins') ?? undefined,
+                            kickoffIst: interaction.options.getString('kickoff_ist') ?? undefined,
                             mode: interaction.options.getString('mode') ?? undefined,
                             overGapSec: interaction.options.getInteger('over_gap_sec') ?? undefined,
                             ballGapSec: interaction.options.getInteger('ball_gap_sec') ?? undefined,
