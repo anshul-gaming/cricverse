@@ -560,11 +560,11 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
 
     new SlashCommandBuilder()
       .setName('schedule')
-      .setDescription('Manage and view IPL Season fixtures & playoffs')
+      .setDescription('View IPL fixtures/results (generate & playoffs: Head Admin & Owner only)')
       .addSubcommand((sc) =>
         sc
           .setName('generate')
-          .setDescription('Generate full league schedule for all IPL franchises')
+          .setDescription('[Head Admin/Owner] Generate full league schedule for all IPL franchises')
           .addStringOption((o) =>
             o
               .setName('format')
@@ -578,15 +578,15 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
       )
       .addSubcommand((sc) => sc.setName('list').setDescription('View upcoming fixtures (Golden Crown card)'))
       .addSubcommand((sc) => sc.setName('results').setDescription('View recent match results (Golden Crown card)'))
-      .addSubcommand((sc) => sc.setName('playoffs').setDescription('Generate IPL Top-4 Playoffs (Qualifier 1 & Eliminator)')),
+      .addSubcommand((sc) => sc.setName('playoffs').setDescription('[Head Admin/Owner] Generate IPL Top-4 Playoffs (Qualifier 1 & Eliminator)')),
 
     new SlashCommandBuilder()
       .setName('match')
-      .setDescription('Simulate scheduled IPL matches or exhibition friendlies')
+      .setDescription('Match scorecards (sim & friendly: Head Admin & Owner only)')
       .addSubcommand((sc) =>
         sc
           .setName('sim')
-          .setDescription('Simulate the next scheduled match (or a specific match #)')
+          .setDescription('[Head Admin/Owner] Simulate the next scheduled match (or specific match #)')
           .addStringOption((o) =>
             o
               .setName('mode')
@@ -602,7 +602,7 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
       .addSubcommand((sc) =>
         sc
           .setName('friendly')
-          .setDescription('Simulate an exhibition T20 match between any two IPL franchises')
+          .setDescription('[Head Admin/Owner] Simulate an exhibition T20 match between two franchises')
           .addStringOption((o) => o.setName('home').setDescription('Home team').setRequired(true).addChoices(...TEAM_CHOICES))
           .addStringOption((o) => o.setName('away').setDescription('Away team').setRequired(true).addChoices(...TEAM_CHOICES))
           .addStringOption((o) =>

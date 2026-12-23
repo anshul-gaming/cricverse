@@ -23,6 +23,7 @@ import {
   deferIfSlash,
   getSourceGuildId,
   getSourceUser,
+  isHeadAdminOrOwner,
   isStaffOrAdmin,
   replySource,
   type CommandSource,
@@ -591,14 +592,17 @@ export async function cmdBid(src: CommandSource, amountArg?: string, teamArg?: s
   await replySource(src, { content: res.message, ephemeral: !res.success });
 }
 
+const MATCH_LOCKED_MSG =
+  '🔒 **Match & Friendly commands are locked!** Only the **Server Owner** and **Head Admins** can run simulated matches or generate schedules.';
+
 export async function cmdScheduleGenerate(src: CommandSource, format: 'SINGLE' | 'DOUBLE' = 'SINGLE'): Promise<void> {
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
-  const { config, season } = await getOrCreateActiveSeason(guildId);
-  if (!isStaffOrAdmin(src, config.staffRoleId)) {
-    await replySource(src, '❌ Only Admins can generate the league schedule.');
+  if (!isHeadAdminOrOwner(src)) {
+    await replySource(src, { content: MATCH_LOCKED_MSG, ephemeral: true });
     return;
   }
+  const { season } = await getOrCreateActiveSeason(guildId);
   const res = await generateSeasonSchedule(season.id, guildId, format);
   await replySource(src, res.message);
 }
@@ -693,11 +697,11 @@ export async function cmdScheduleList(src: CommandSource, mode: 'FIXTURES' | 'RE
 export async function cmdSchedulePlayoffs(src: CommandSource): Promise<void> {
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
-  const { config, season } = await getOrCreateActiveSeason(guildId);
-  if (!isStaffOrAdmin(src, config.staffRoleId)) {
-    await replySource(src, '❌ Admin permission required.');
+  if (!isHeadAdminOrOwner(src)) {
+    await replySource(src, { content: MATCH_LOCKED_MSG, ephemeral: true });
     return;
   }
+  const { season } = await getOrCreateActiveSeason(guildId);
   const res = await generatePlayoffsForSeason(season.id, guildId);
   await replySource(src, res.message);
 }
@@ -708,11 +712,11 @@ export async function cmdMatchSim(
 ): Promise<void> {
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
-  const { config, season } = await getOrCreateActiveSeason(guildId);
-  if (!isStaffOrAdmin(src, config.staffRoleId)) {
-    await replySource(src, '❌ Only Admins / Match Moderators can simulate official league matches. Managers can test anytime with `/match friendly`!');
+  if (!isHeadAdminOrOwner(src)) {
+    await replySource(src, { content: MATCH_LOCKED_MSG, ephemeral: true });
     return;
   }
+  const { season } = await getOrCreateActiveSeason(guildId);
 
   await deferIfSlash(src, false);
 
@@ -754,6 +758,14 @@ export async function cmdMatchFriendly(
 ): Promise<void> {
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
+  if (!isHeadAdminOrOwner(src)) {
+    await replySource(src, { content: MATCH_LOCKED_MSG, ephemeral: true });
+    return;
+  }
+  if (!opts.home.trim() || !opts.away.trim()) {
+    await replySource(src, 'Usage: `-friendly <team1> <team2> [fast]` (e.g. `-friendly mi csk`)');
+    return;
+  }
   await deferIfSlash(src, false);
 
   const { season } = await getOrCreateActiveSeason(guildId);

@@ -82,6 +82,33 @@ export function isStaffOrAdmin(src: Interaction | Message, staffRoleId?: string 
   return false;
 }
 
+export function isHeadAdminOrOwner(src: Interaction | Message): boolean {
+  if (!src.guild) return false;
+  const user = getSourceUser(src);
+  if (isOwnerUser(src.guild, user.id)) return true;
+
+  const member = src.member as any;
+  if (!member) return false;
+  if (typeof member.permissions?.has === 'function' && member.permissions.has(PermissionFlagsBits.Administrator)) {
+    return true;
+  }
+
+  const isHeadAdminRoleName = (name?: string | null) => {
+    const norm = (name || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    return norm.includes('head admin') || norm === 'headadmin';
+  };
+
+  if (typeof member.roles?.cache?.some === 'function') {
+    if (member.roles.cache.some((r: { name?: string }) => isHeadAdminRoleName(r.name))) return true;
+  }
+  if (Array.isArray(member.roles)) {
+    for (const roleId of member.roles) {
+      if (isHeadAdminRoleName(src.guild.roles.cache.get(roleId)?.name)) return true;
+    }
+  }
+  return false;
+}
+
 export async function replySource(
   src: CommandSource,
   payload: string | InteractionReplyOptions
