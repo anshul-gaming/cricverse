@@ -23,6 +23,7 @@ import {
   cmdCoManagerRemove,
   cmdCoManagerWork,
   cmdForm,
+  cmdGuide,
   cmdHelp,
   cmdIconBoard,
   cmdIconList,
@@ -104,6 +105,7 @@ import {
   cmdAdminLockRetentions,
   cmdAdminMegaAuction,
   cmdAdminNewSeason,
+  cmdAdminPostGuide,
   cmdAdminPurse,
   cmdAdminRegistration,
   cmdAdminResetAuction,
@@ -226,6 +228,17 @@ export async function onMessageCreate(message: Message): Promise<void> {
       case 'help':
       case 'commands':
         await cmdHelp(message);
+        return;
+
+      case 'guide':
+      case 'manual':
+      case 'beginner':
+        await cmdGuide(message, args[0]);
+        return;
+
+      case 'postguide':
+      case 'postdocs':
+        await cmdAdminPostGuide(message);
         return;
 
       case 'setup':
@@ -950,6 +963,8 @@ export async function onMessageCreate(message: Message): Promise<void> {
         } else if (sub === 'tradedeadline' || sub === 'deadline') {
           const md = args[0] && /^\d+$/.test(args[0]) ? Number(args[0]) : 9;
           await cmdAdminTradeDeadline(message, md);
+        } else if (sub === 'postguide' || sub === 'postdocs') {
+          await cmdAdminPostGuide(message);
         } else {
           await cmdHelp(message);
         }

@@ -100,6 +100,7 @@ import {
   cmdCoManagerRemove,
   cmdCoManagerWork,
   cmdForm,
+  cmdGuide,
   cmdHelp,
   cmdIconBoard,
   cmdIconList,
@@ -187,6 +188,7 @@ import {
   cmdAdminLockRetentions,
   cmdAdminMegaAuction,
   cmdAdminNewSeason,
+  cmdAdminPostGuide,
   cmdAdminPurse,
   cmdAdminRegistration,
   cmdAdminResetAuction,
@@ -293,6 +295,9 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
       switch (cmd) {
         case 'help':
           await cmdHelp(interaction);
+          return;
+        case 'guide':
+          await cmdGuide(interaction, interaction.options.getString('section') || undefined);
           return;
         case 'setup':
           await cmdSetup(interaction);
@@ -732,6 +737,8 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
             });
           } else if (sub === 'tradedeadline') {
             await cmdAdminTradeDeadline(interaction, interaction.options.getInteger('matchday', true));
+          } else if (sub === 'postguide') {
+            await cmdAdminPostGuide(interaction);
           }
           return;
         }
@@ -743,6 +750,13 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
     if (interaction.isButton()) {
       const parts = interaction.customId.split(':');
       const scope = parts[0];
+
+      if (scope === 'guide' && parts[1] === 'tab') {
+        const key = parts[2] || 'QUICK';
+        const { buildGuidePanelPayload } = await import('../services/guideDeployService.js');
+        await interaction.update(buildGuidePanelPayload(key, interaction.guild)).catch(() => {});
+        return;
+      }
 
       if (scope === 'rules' && parts[1] === 'accept') {
         if (!interaction.guild) return;

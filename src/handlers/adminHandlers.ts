@@ -482,3 +482,21 @@ export async function cmdAdminFormEmojis(
       `*If any tier fell back to a plain Unicode arrow, pass \`/admin formemojis up:<:emoji:id> ...\` to bind exact server arrows.*`
   );
 }
+
+export async function cmdAdminPostGuide(src: CommandSource): Promise<void> {
+  const state = await requireAdmin(src);
+  if (!state || !src.guild) return;
+  await deferIfSlash(src, true);
+
+  try {
+    const { postLinkedBeginnerGuideToChannel } = await import('../services/guideDeployService.js');
+    const res = await postLinkedBeginnerGuideToChannel(src.guild);
+    await replySource(
+      src,
+      `✅ **Published CricVerse Linked Beginner Guide & Quick Start!**\n` +
+        `• Posted **${res.count}** formatted guide chapters & Jump Directory to <#${res.channelId}>.`
+    );
+  } catch (err: any) {
+    await replySource(src, `❌ Failed to post guide: ${err?.message || 'Check channel setup via `/setup`.'}`);
+  }
+}
