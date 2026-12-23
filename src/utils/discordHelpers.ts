@@ -69,11 +69,16 @@ export function isStaffOrAdmin(src: Interaction | Message, staffRoleId?: string 
   const user = getSourceUser(src);
   if (isOwnerUser(src.guild, user.id)) return true;
 
-  const member = src.member as GuildMember | null;
+  const member = src.member as any;
   if (!member) return false;
-  if (member.permissions.has(PermissionFlagsBits.Administrator)) return true;
-  if (member.permissions.has(PermissionFlagsBits.ManageGuild)) return true;
-  if (staffRoleId && member.roles.cache.has(staffRoleId)) return true;
+  if (typeof member.permissions?.has === 'function') {
+    if (member.permissions.has(PermissionFlagsBits.Administrator)) return true;
+    if (member.permissions.has(PermissionFlagsBits.ManageGuild)) return true;
+  }
+  if (staffRoleId) {
+    if (typeof member.roles?.cache?.has === 'function' && member.roles.cache.has(staffRoleId)) return true;
+    if (Array.isArray(member.roles) && member.roles.includes(staffRoleId)) return true;
+  }
   return false;
 }
 

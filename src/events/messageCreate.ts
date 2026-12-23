@@ -49,6 +49,8 @@ import {
   cmdAuctionNext,
   cmdAuctionNominate,
   cmdAuctionPause,
+  cmdAuctionPick,
+  cmdAuctionPoolMode,
   cmdAuctionPools,
   cmdAuctionRoomLock,
   cmdAuctionSneakPeek,
@@ -402,6 +404,16 @@ export async function onMessageCreate(message: Message): Promise<void> {
           await cmdAuctionHelper(message, args.join(' ') || undefined);
         } else if (sub === 'nominate' || sub === 'nom' || sub === 'reauction') {
           await cmdAuctionNominate(message, args.join(' ') || undefined);
+        } else if (sub === 'pick' || sub === 'poolpick' || sub === 'shortlist') {
+          const first = args[0];
+          const asSet = first ? resolveAuctionSetKey(first) : null;
+          if (asSet) {
+            await cmdAuctionPick(message, { poolArg: asSet, playerArg: args.slice(1).join(' ') || undefined });
+          } else {
+            await cmdAuctionPick(message, { playerArg: args.join(' ') || undefined });
+          }
+        } else if (sub === 'poolmode' || sub === 'filter') {
+          await cmdAuctionPoolMode(message, args[0] || undefined);
         } else if (sub === 'timer') {
           const sec = Number(args[0]);
           if (!Number.isFinite(sec)) {
@@ -433,6 +445,23 @@ export async function onMessageCreate(message: Message): Promise<void> {
       case 'nominate':
       case 'nom':
         await cmdAuctionNominate(message, args.join(' ') || undefined);
+        return;
+
+      case 'pick':
+      case 'poolpick':
+      case 'shortlist': {
+        const first = args[0];
+        const asSet = first ? resolveAuctionSetKey(first) : null;
+        if (asSet) {
+          await cmdAuctionPick(message, { poolArg: asSet, playerArg: args.slice(1).join(' ') || undefined });
+        } else {
+          await cmdAuctionPick(message, { playerArg: args.join(' ') || undefined });
+        }
+        return;
+      }
+
+      case 'poolmode':
+        await cmdAuctionPoolMode(message, args[0] || undefined);
         return;
 
       case 'sneakpeek':

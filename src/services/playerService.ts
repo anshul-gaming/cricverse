@@ -4,11 +4,11 @@ import { ALL_REAL_PLAYERS } from '../data/playersCatalog.js';
 import type { CricketPlayer } from '../../generated/prisma/client/client.js';
 
 let seededOnce = false;
+let cachedSeededCount = 0;
 
 export async function ensurePlayerCatalogSeeded(): Promise<number> {
-  if (seededOnce) {
-    const count = await prisma.cricketPlayer.count();
-    if (count >= ALL_REAL_PLAYERS.length) return count;
+  if (seededOnce && cachedSeededCount >= ALL_REAL_PLAYERS.length) {
+    return cachedSeededCount;
   }
 
   // Single query checks both missing slugs and metadata deltas on boot
@@ -90,7 +90,8 @@ export async function ensurePlayerCatalogSeeded(): Promise<number> {
   });
 
   seededOnce = true;
-  return await prisma.cricketPlayer.count();
+  cachedSeededCount = await prisma.cricketPlayer.count();
+  return cachedSeededCount;
 }
 
 export async function findPlayerByQuery(query: string): Promise<CricketPlayer | null> {
