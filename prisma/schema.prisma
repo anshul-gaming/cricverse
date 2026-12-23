@@ -52,8 +52,10 @@ model LeagueSeason {
   lineupsLocked          Boolean              @default(false)
   tradeDeadlineMd        Int                  @default(9)
   autoPilotEnabled       Boolean              @default(false)
-  autoMatchIntervalMins  Int                  @default(240)
+  autoMatchIntervalMins  Int                  @default(1440)
   autoMatchMode          String               @default("LIVE") // LIVE | FAST
+  dailyKickoffHourIst    Int                  @default(19)
+  dailyKickoffMinIst     Int                  @default(30)
   scheduleVersion        Int                  @default(1)
   autoNextMatchAt        DateTime?
   liveOverGapMs          Int                  @default(12000) // BTFW-style slow gap between overs

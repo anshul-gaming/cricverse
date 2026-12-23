@@ -80,15 +80,15 @@ Unified reference mapping **every Slash Command (`/`)**, exact **Prefix Command 
 
 | Command Name | /command | Prefix Command | Its Use |
 | :--- | :--- | :--- | :--- |
-| Auto-Schedule Season | `/schedule autoseason [interval] [start_in] [mode]` | `-autoschedule [30m\|live\|fast]`, `-schedule auto` | `[Head Admin/Owner]` Auto-draws 96 matches, fills missing XIs, stamps kickoff times, enables Autopilot & posts Multi-Phase `#calendar`. |
+| Auto-Schedule Season | `/schedule autoseason [kickoff_ist] [start_date] [mode]` | `-autoschedule [19:30] [tomorrow\|YYYY-MM-DD] [fast] [off]` | `[Head Admin/Owner]` Prepares full **1-Matchday/Day** plan (`16` league + `4` playoff days), fills missing XIs, arms daily kickoff & posts Multi-Phase `#calendar`. |
 | Generate Schedule | `/schedule generate [format] [reshuffle]` | `-schedule generate [single\|double\|reshuffle]` | `[Head Admin/Owner]` Generate **2-Group 16-Match/Team IPL Schedule** (`96` matches total). |
-| Postpone Schedule | `/schedule postpone <minutes>` | `-postpone [30m\|1h\|2h]`, `-schedule postpone` | `[Head Admin/Owner]` Shift all upcoming scheduled matches & Autopilot forward cleanly. |
+| Postpone Schedule | `/schedule postpone [days] [minutes]` | `-postpone [1d\|2d\|2h\|30m]`, `-schedule postpone` | `[Head Admin/Owner]` Shift all upcoming Matchdays & daily kickoff forward cleanly. |
 | Group Tables | `/schedule groups` | `-schedule groups`, `-groups` | View Group 1 & Group 2 standings and Top-3 qualification paths. |
 | Playoff Bracket | `/schedule bracket` | `-schedule bracket`, `-bracket` | Render visual **6-Team Page-Playoff Bracket** PNG (`Q1`, `Elim 1 & 2`, `Elim SF`, `Q2`, `Final`). |
 | Fixtures & Mine | `/schedule list [md] [team]` / `/schedule mine` | `-fixtures [1..16\|mine\|team]` | Paginated fixtures or all matches for your own franchise with stadium links. |
 | Results & Calendar | `/schedule results [md]` / `/schedule calendar` | `-results [md]`, `-calendar` | Completed match results or refresh official `#calendar` post. |
 | Digest & POTD | `/schedule digest [md]` | `-digest [md]`, `-potd [md]` | Newspaper Matchday Digest + Player of the Day canvas graphic. |
-| Autopilot Season | `/schedule autopilot [enabled] [interval] ...` | `-autopilot [on\|off] [30m] [live\|fast] [now]` | `[Head Admin/Owner]` Run whole season automatically on scheduled intervals with BTFW live time gaps. |
+| Autopilot Season | `/schedule autopilot [enabled] [kickoff_ist] [mode] [run_now]` | `-autopilot [on\|off] [19:30] [live\|fast] [now]`, `-runmatchday` | `[Head Admin/Owner]` Runs **1 Matchday/Day** (matches play **one after another** at daily IST clock) with BTFW time gaps. |
 | Playoffs & Groups | `/schedule playoffs` / `/schedule setgroup` | `-playoffs`, `-setgroup <team> <1\|2>` | `[Head Admin/Owner]` Assign group or seed/advance 6-team playoffs. |
 | Simulate / Stop Match | `/match sim\|stop` / `sim_matchday` | `-sim [fast] [#]`, `-stopmatch`, `-simmd [live]` | `[Head Admin/Owner]` Broadcast Live Over/Ball match, batch Matchday, or immediately halt active match + Autopilot. |
 | Friendly Sim | `/match friendly <home> <away> [pitch] [mode]` | `-friendly MI CSK [pitch] [fast]` | `[Head Admin/Owner]` Unrated exhibition match between two franchises. |

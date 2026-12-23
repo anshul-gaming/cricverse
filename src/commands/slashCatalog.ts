@@ -628,12 +628,12 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
       .addSubcommand((sc) =>
         sc
           .setName('autoseason')
-          .setDescription('[Head Admin/Owner] Auto-schedule 96 matches, XIs & #calendar (default: 4h gap, 19:30 IST)')
-          .addIntegerOption((o) =>
-            o.setName('interval_mins').setDescription('Minutes between auto matches (5-1440, default 240 = 4h)').setRequired(false).setMinValue(5).setMaxValue(1440)
+          .setDescription('[Head Admin/Owner] Plan full 1-Matchday/Day schedule (16 league + 4 playoff days) & #calendar')
+          .addStringOption((o) =>
+            o.setName('kickoff_ist').setDescription('Daily IST kickoff time, e.g. 19:30 or 20:00 (default 19:30)').setRequired(false)
           )
-          .addIntegerOption((o) =>
-            o.setName('start_in_mins').setDescription('Optional delay in minutes (default: next 19:30 IST evening)').setRequired(false).setMinValue(0).setMaxValue(1440)
+          .addStringOption((o) =>
+            o.setName('start_date').setDescription('MD 1 start day: today, tomorrow, +2d, or YYYY-MM-DD').setRequired(false)
           )
           .addStringOption((o) =>
             o
@@ -643,7 +643,7 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
               .addChoices({ name: 'Live (BTFW Slow-Paced Time Gaps)', value: 'LIVE' }, { name: 'Fast Sim', value: 'FAST' })
           )
           .addBooleanOption((o) =>
-            o.setName('autopilot').setDescription('Turn Autopilot ON immediately (default False until you enable)').setRequired(false)
+            o.setName('autopilot').setDescription('Auto-run 1 Matchday/day at kickoff clock (default True)').setRequired(false)
           )
           .addBooleanOption((o) =>
             o.setName('reshuffle').setDescription('Reshuffle Group 1 & Group 2 if 0 matches played').setRequired(false)
@@ -652,18 +652,21 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
       .addSubcommand((sc) =>
         sc
           .setName('postpone')
-          .setDescription('[Head Admin/Owner] Push all upcoming scheduled matches & Autopilot forward by N minutes')
+          .setDescription('[Head Admin/Owner] Push all upcoming Matchdays & Autopilot forward by days or minutes')
           .addIntegerOption((o) =>
-            o.setName('minutes').setDescription('Minutes to delay schedule (5-10080, e.g. 60 = +1 hour)').setRequired(true).setMinValue(5).setMaxValue(10080)
+            o.setName('days').setDescription('Days to delay schedule (e.g. 1 = +1 day, 2 = +2 days)').setRequired(false).setMinValue(1).setMaxValue(30)
+          )
+          .addIntegerOption((o) =>
+            o.setName('minutes').setDescription('Or delay exact minutes (5-43200)').setRequired(false).setMinValue(5).setMaxValue(43200)
           )
       )
       .addSubcommand((sc) =>
         sc
           .setName('autopilot')
-          .setDescription('[Head Admin/Owner] Run whole season hands-free with BTFW slow live time gaps')
-          .addBooleanOption((o) => o.setName('enabled').setDescription('Turn Autopilot ON or OFF').setRequired(false))
-          .addIntegerOption((o) =>
-            o.setName('interval_mins').setDescription('Minutes between auto matches (5-1440, default 30)').setRequired(false).setMinValue(5).setMaxValue(1440)
+          .setDescription('[Head Admin/Owner] Configure Daily Matchday Autopilot (runs each MD one after another)')
+          .addBooleanOption((o) => o.setName('enabled').setDescription('Turn Daily Autopilot ON or OFF').setRequired(false))
+          .addStringOption((o) =>
+            o.setName('kickoff_ist').setDescription('Daily IST kickoff clock, e.g. 19:30 or 20:00').setRequired(false)
           )
           .addStringOption((o) =>
             o
@@ -682,7 +685,7 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
             o.setName('innings_break_sec').setDescription('Seconds for innings break tactical pause (5-180, default 30)').setRequired(false).setMinValue(5).setMaxValue(180)
           )
           .addBooleanOption((o) =>
-            o.setName('run_now').setDescription('Start next auto match immediately (within 30s)').setRequired(false)
+            o.setName('run_now').setDescription('Run today active Matchday one-after-another right now!').setRequired(false)
           )
       )
       .addSubcommand((sc) =>
