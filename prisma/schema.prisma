@@ -298,6 +298,7 @@ model MatchFixture {
   awayOvers    String?
   scorecardJson String?      @db.Text
   messageId    String?
+  scheduledAt  DateTime?
   playedAt     DateTime?
   createdAt    DateTime      @default(now())
 

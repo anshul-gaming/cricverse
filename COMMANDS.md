@@ -80,7 +80,9 @@ Unified reference mapping **every Slash Command (`/`)**, exact **Prefix Command 
 
 | Command Name | /command | Prefix Command | Its Use |
 | :--- | :--- | :--- | :--- |
+| Auto-Schedule Season | `/schedule autoseason [interval] [start_in] [mode]` | `-autoschedule [30m\|live\|fast]`, `-schedule auto` | `[Head Admin/Owner]` Auto-draws 96 matches, fills missing XIs, stamps kickoff times, enables Autopilot & posts Multi-Phase `#calendar`. |
 | Generate Schedule | `/schedule generate [format] [reshuffle]` | `-schedule generate [single\|double\|reshuffle]` | `[Head Admin/Owner]` Generate **2-Group 16-Match/Team IPL Schedule** (`96` matches total). |
+| Postpone Schedule | `/schedule postpone <minutes>` | `-postpone [30m\|1h\|2h]`, `-schedule postpone` | `[Head Admin/Owner]` Shift all upcoming scheduled matches & Autopilot forward cleanly. |
 | Group Tables | `/schedule groups` | `-schedule groups`, `-groups` | View Group 1 & Group 2 standings and Top-3 qualification paths. |
 | Playoff Bracket | `/schedule bracket` | `-schedule bracket`, `-bracket` | Render visual **6-Team Page-Playoff Bracket** PNG (`Q1`, `Elim 1 & 2`, `Elim SF`, `Q2`, `Final`). |
 | Fixtures & Mine | `/schedule list [md] [team]` / `/schedule mine` | `-fixtures [1..16\|mine\|team]` | Paginated fixtures or all matches for your own franchise with stadium links. |

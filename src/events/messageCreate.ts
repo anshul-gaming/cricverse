@@ -86,12 +86,14 @@ import {
   cmdPredictWallet,
   cmdRecords,
   cmdScheduleAutopilot,
+  cmdScheduleAutoSeason,
   cmdScheduleBracket,
   cmdScheduleCalendar,
   cmdScheduleGenerate,
   cmdScheduleGroups,
   cmdScheduleList,
   cmdSchedulePlayoffs,
+  cmdSchedulePostpone,
   cmdScheduleSetGroup,
   cmdStandings,
 } from '../handlers/auctionAndMatchHandlers.js';
@@ -656,6 +658,25 @@ export async function onMessageCreate(message: Message): Promise<void> {
           await cmdScheduleBracket(message);
         } else if (sub === 'calendar' || sub === 'cal') {
           await cmdScheduleCalendar(message);
+        } else if (sub === 'auto' || sub === 'autoseason' || sub === 'autoschedule') {
+          const rest = args.slice(1).map((a) => a.toLowerCase());
+          const minsTok = rest.find((a) => /^\d+[mh]?$/.test(a));
+          const intervalMins = minsTok
+            ? minsTok.endsWith('h')
+              ? Number(minsTok.replace(/h$/, '')) * 60
+              : Number(minsTok.replace(/m$/, ''))
+            : undefined;
+          const mode = rest.includes('fast') ? 'FAST' : rest.includes('live') ? 'LIVE' : undefined;
+          const enableAutopilot = rest.includes('off') ? false : true;
+          const reshuffleGroups = rest.includes('reshuffle');
+          const startInMins = rest.includes('now') ? 0 : undefined;
+          await cmdScheduleAutoSeason(message, { intervalMins, startInMins, mode, enableAutopilot, reshuffleGroups });
+        } else if (sub === 'postpone' || sub === 'delay') {
+          const raw = (args[1] || '30m').toLowerCase();
+          const mins = raw.endsWith('h')
+            ? Number(raw.replace(/h$/, '')) * 60
+            : Number(raw.replace(/m$/, ''));
+          await cmdSchedulePostpone(message, Number.isFinite(mins) && mins > 0 ? mins : 30);
         } else if (sub === 'autopilot') {
           const rest = args.slice(1).map((a) => a.toLowerCase());
           const enabled = rest.includes('on') || rest.includes('true') ? true : rest.includes('off') || rest.includes('false') ? false : undefined;
@@ -693,6 +714,30 @@ export async function onMessageCreate(message: Message): Promise<void> {
       case 'calendar':
         await cmdScheduleCalendar(message);
         return;
+
+      case 'autoschedule':
+      case 'autoseason': {
+        const lower = args.map((a) => a.toLowerCase());
+        const minsTok = lower.find((a) => /^\d+[mh]?$/.test(a));
+        const intervalMins = minsTok
+          ? minsTok.endsWith('h')
+            ? Number(minsTok.replace(/h$/, '')) * 60
+            : Number(minsTok.replace(/m$/, ''))
+          : undefined;
+        const mode = lower.includes('fast') ? 'FAST' : lower.includes('live') ? 'LIVE' : undefined;
+        const enableAutopilot = lower.includes('off') ? false : true;
+        const reshuffleGroups = lower.includes('reshuffle');
+        const startInMins = lower.includes('now') ? 0 : undefined;
+        await cmdScheduleAutoSeason(message, { intervalMins, startInMins, mode, enableAutopilot, reshuffleGroups });
+        return;
+      }
+
+      case 'postpone': {
+        const raw = (args[0] || '30m').toLowerCase();
+        const mins = raw.endsWith('h') ? Number(raw.replace(/h$/, '')) * 60 : Number(raw.replace(/m$/, ''));
+        await cmdSchedulePostpone(message, Number.isFinite(mins) && mins > 0 ? mins : 30);
+        return;
+      }
 
       case 'autopilot': {
         const lower = args.map((a) => a.toLowerCase());

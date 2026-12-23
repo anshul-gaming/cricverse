@@ -3,6 +3,7 @@ import { prisma } from '../database/prisma.js';
 import { logger } from '../utils/logger.js';
 import { autoConfigurePlayingXi, parseJsonIdList } from './squadService.js';
 import {
+  cascadePendingFixtureTimestamps,
   generatePlayoffsForSeason,
   publishSeasonCalendarToChannel,
   resolveBroadcastStadiumChannel,
@@ -60,6 +61,12 @@ export async function runAutopilotTickForClient(client: Client): Promise<void> {
         if (playedLeague > 0 && anyPlayoff === 0) {
           const poRes = await generatePlayoffsForSeason(season.id, season.guildId);
           if (poRes.success) {
+            const nextPoAt = new Date(nowMs + season.autoMatchIntervalMins * 60_000);
+            await prisma.leagueSeason.update({
+              where: { id: season.id },
+              data: { autoNextMatchAt: nextPoAt },
+            });
+            await cascadePendingFixtureTimestamps(season.id, nextPoAt, season.autoMatchIntervalMins).catch(() => {});
             await publishSeasonCalendarToChannel(client, season.guildId, season.id).catch(() => {});
             const cfg = await prisma.guildConfig
               .findUnique({ where: { guildId: season.guildId }, select: { announcementChannelId: true } })
@@ -79,16 +86,13 @@ export async function runAutopilotTickForClient(client: Client): Promise<void> {
                 })
                 .catch(() => {});
             }
-            await prisma.leagueSeason.update({
-              where: { id: season.id },
-              data: { autoNextMatchAt: new Date(nowMs + season.autoMatchIntervalMins * 60_000) },
-            });
           }
         } else {
           await prisma.leagueSeason.update({
             where: { id: season.id },
             data: { autoPilotEnabled: false, autoNextMatchAt: null },
           });
+          await publishSeasonCalendarToChannel(client, season.guildId, season.id).catch(() => {});
         }
         continue;
       }
@@ -173,16 +177,20 @@ export async function runAutopilotTickForClient(client: Client): Promise<void> {
           seasonId: season.id,
           fixtureId: nextFx.id,
           liveMode: season.autoMatchMode !== 'FAST',
+          skipCalendarSync: true,
         });
 
+        const nextKickoffAt = new Date(Date.now() + season.autoMatchIntervalMins * 60_000);
         await prisma.leagueSeason
           .update({
             where: { id: season.id },
             data: {
-              autoNextMatchAt: new Date(Date.now() + season.autoMatchIntervalMins * 60_000),
+              autoNextMatchAt: nextKickoffAt,
             },
           })
           .catch(() => {});
+        await cascadePendingFixtureTimestamps(season.id, nextKickoffAt, season.autoMatchIntervalMins).catch(() => {});
+        await publishSeasonCalendarToChannel(client, season.guildId, season.id).catch(() => {});
       } finally {
         activeSeasonMatchLocks.delete(season.id);
       }

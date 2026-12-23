@@ -1353,7 +1353,10 @@ export async function ensureMissingSeasonChannelsOnBoot(client: Client): Promise
         }
       }
 
-      const { publishSeasonCalendarToChannel } = await import('./tournamentService.js');
+      const { maybeAutoScheduleReadySeasonOnBoot, publishSeasonCalendarToChannel } = await import(
+        './tournamentService.js'
+      );
+      await maybeAutoScheduleReadySeasonOnBoot(client, guild.id, season.id).catch(() => false);
       await publishSeasonCalendarToChannel(client, guild.id, season.id).catch(() => {});
     } catch {
       // Keep boot resilient across guilds with restrictive permissions
