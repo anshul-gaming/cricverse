@@ -198,6 +198,7 @@ import {
   cmdOwnerHelp,
   cmdAdminRegistration,
   cmdAdminResetAuction,
+  cmdAdminResetMatches,
   cmdAdminSack,
   cmdAdminSetLogo,
   cmdAdminStimulus,
@@ -739,6 +740,11 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
             await cmdAdminAutoFillSquads(interaction);
           } else if (sub === 'resetauction') {
             await cmdAdminResetAuction(interaction);
+          } else if (sub === 'resetmatches') {
+            await cmdAdminResetMatches(
+              interaction,
+              interaction.options.getBoolean('clear_schedule') ?? false
+            );
           } else if (sub === 'trades') {
             await cmdAdminTrades(interaction, interaction.options.getBoolean('enabled') ?? undefined);
           } else if (sub === 'newseason') {

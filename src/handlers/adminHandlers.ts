@@ -384,6 +384,21 @@ export async function cmdAdminResetAuction(src: CommandSource): Promise<void> {
   );
 }
 
+export async function cmdAdminResetMatches(src: CommandSource, clearSchedule = false): Promise<void> {
+  const state = await requireAdmin(src);
+  if (!state || !src.guild) return;
+
+  await deferIfSlash(src, false);
+  const { wipeMatchesInfoFromServer } = await import('../services/tournamentService.js');
+  const res = await wipeMatchesInfoFromServer({
+    client: src.client,
+    guildId: state.config.guildId,
+    seasonId: state.season.id,
+    clearSchedule,
+  });
+  await replySource(src, res.message);
+}
+
 export async function cmdAdminTrades(src: CommandSource, enabled?: boolean): Promise<void> {
   const state = await requireAdmin(src);
   if (!state) return;

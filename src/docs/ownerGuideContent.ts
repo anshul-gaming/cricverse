@@ -98,6 +98,7 @@ export const CRICVERSE_OWNER_SECTIONS: CricVerseOwnerSection[] = [
       `• \`/lineup lock [locked]\` (\`-lineuplock\`) — Lock/unlock Playing XIs before kickoffs.\n\n` +
       `**Manual Sims & 6-Team Page Playoffs**\n` +
       `• \`/match sim [mode] [#]\`, \`/match sim_matchday [mode]\`, \`/match stop\` (\`-stopmatch\`), \`/match friendly <home> <away>\` — Owner/Head Admin live controls & emergency halt.\n` +
+      `• \`/admin resetmatches [clear_schedule]\` (\`-resetmatches [clear]\`) — Wipe played match results, stadium threads, stats & standings cleanly keeping squads/tactics intact.\n` +
       `• \`/schedule playoffs\` — Seeds **Top 3 from Group 1 & Group 2** (` + '`Q1`' + ` #1v#1, ` + '`Elim 1 & 2`' + ` #2v#3 crossover, ` + '`Elim SF`' + `, ` + '`Q2`' + `, ` + '`Final`' + `) and advances bracket rounds!`,
   },
   {
