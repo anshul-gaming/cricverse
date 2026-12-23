@@ -2311,7 +2311,7 @@ export async function cmdScheduleAutopilot(
         ? updated.autoNextMatchAt
         : null;
     if (cascadeSlot) {
-      await cascadePendingFixtureTimestamps(season.id, cascadeSlot, 24).catch(() => {});
+      await cascadePendingFixtureTimestamps(season.id, cascadeSlot, nextMode === 'FAST' ? 2 : 15).catch(() => {});
     }
     await publishSeasonCalendarToChannel(src.client, guildId, season.id).catch(() => {});
   }
@@ -2323,7 +2323,7 @@ export async function cmdScheduleAutopilot(
     .setTitle(`🤖 Daily Matchday Autopilot — ${updated.autoPilotEnabled ? '🟢 ON' : '⚪ OFF'}`)
     .setDescription(
       (stoppedLiveCount > 0 ? `🛑 Stopped **${stoppedLiveCount}** active live match broadcast(s).\n\n` : '') +
-        `• **Daily Cadence:** **1 Matchday / Day** — all matches of that day run **one after another** sequentially!\n` +
+        `• **Daily Cadence:** **1 Matchday / Day** — matches run at strict **+${updated.autoMatchMode === 'FAST' ? '2m' : '15m'}** kickoff slots (one after another)!\n` +
         `• **Daily Kickoff Clock:** \`${clockDisplay}\`` +
         (nextUnix ? ` • **Next Matchday:** <t:${nextUnix}:f> (<t:${nextUnix}:R>)` : '') +
         `\n• **Broadcast Mode:** \`${updated.autoMatchMode}\` (**${(updated.liveOverGapMs / 1000).toFixed(1)}s**/ov • **${(updated.liveBallGapMs / 1000).toFixed(1)}s**/death ball • **${Math.round(updated.inningsBreakMs / 1000)}s** break)\n` +
