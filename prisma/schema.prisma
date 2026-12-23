@@ -58,9 +58,9 @@ model LeagueSeason {
   dailyKickoffMinIst     Int                  @default(30)
   scheduleVersion        Int                  @default(1)
   autoNextMatchAt        DateTime?
-  liveOverGapMs          Int                  @default(12000) // BTFW-style slow gap between overs
-  liveBallGapMs          Int                  @default(3500)  // BTFW-style gap between live death balls
-  inningsBreakMs         Int                  @default(30000) // Innings break tactical intermission
+  liveOverGapMs          Int                  @default(10000) // Optimal ~10-12s over pacing for WispByte <=35% CPU
+  liveBallGapMs          Int                  @default(2500)  // Optimal 2.5s thriller death-ball pacing
+  inningsBreakMs         Int                  @default(15000) // Innings break tactical intermission
   autoPrePingedFixtureId String?
   teams                  FranchiseTeam[]
   applications          ManagerApplication[]

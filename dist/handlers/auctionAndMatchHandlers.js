@@ -12,7 +12,7 @@ import { getTeamWithSquad, resolveAuthorizedTeam } from '../services/squadServic
 import { buildAuctionHelperMessagePayload, } from '../services/auctionAiHelperService.js';
 import { autoNominateAiUnsoldForTeam, buildAuctionPoolForSeason, buildUnsoldNominationPanelPayload, buildUnsoldNominationsBoardEmbed, continueAuction, getAuctionPoolDetail, getAuctionPoolsOverview, getAuctionSetSneakPeek, launchNominatedUnsoldReauction, nominateUnsoldPlayerForTeam, placeAuctionBid, removeUnsoldNominationForTeam, settleActiveLot, startNextQueuedLot, stopAuctionMidRun, togglePauseAuction, } from '../services/auctionService.js';
 import { buildPoolPickerPanelPayload, buildPoolShortlistBoardEmbed, clearMyPoolPicks, isSeasonPickedOnlyMode, pickOrTogglePlayerInPool, setSeasonPickedOnlyMode, } from '../services/poolPickService.js';
-import { autoScheduleEverythingForSeason, cascadePendingFixtureTimestamps, computeNextEveningKickoff, formatFixtureStageLabel, generatePlayoffsForSeason, generateSeasonSchedule, getGroupedStandings, getSeasonLeaderboards, getSeasonPlayoffBracketSnapshot, parseIstClock, postponeSeasonSchedule, publishSeasonCalendarToChannel, resolveActiveMatchday, runScheduledOrFriendlyMatch, } from '../services/tournamentService.js';
+import { autoScheduleEverythingForSeason, cascadePendingFixtureTimestamps, computeNextEveningKickoff, formatFixtureStageLabel, generatePlayoffsForSeason, generateSeasonSchedule, getGroupedStandings, getSeasonLeaderboards, getSeasonPlayoffBracketSnapshot, parseIstClock, postponeSeasonSchedule, publishSeasonCalendarToChannel, resolveActiveMatchday, runScheduledOrFriendlyMatch, setSeasonFirstMatchTime, } from '../services/tournamentService.js';
 import { renderIplFixturesOrResultsCard, renderIplPlayoffBracketCard, renderIplTableCard, } from '../renderers/tableAndFixturesRenderer.js';
 import { renderCapsLeaderboardCard } from '../renderers/statsAndPlayerRenderer.js';
 import { getActiveFantasyMatchday, getFantasyLeaderboard, getUserFantasyEntries, pickFantasyFive, } from '../services/fantasyService.js';
@@ -1906,5 +1906,31 @@ export async function cmdSchedulePostpone(src, shiftMins) {
     if (res.success) {
         await publishSeasonCalendarToChannel(src.client, guildId, season.id).catch(() => { });
     }
+    await replySource(src, res.message);
+}
+export async function cmdScheduleSetTime(src, opts) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    if (!isHeadAdminOrOwner(src)) {
+        await replySource(src, { content: MATCH_LOCKED_MSG, ephemeral: true });
+        return;
+    }
+    const clock = parseIstClock(opts.timeIst);
+    if (!clock) {
+        await replySource(src, `❌ Invalid IST time \`${opts.timeIst}\`! Use e.g. \`19:30\`, \`20:00\`, or \`7:30pm\`.`);
+        return;
+    }
+    await deferIfSlash(src, false);
+    const { season } = await getOrCreateActiveSeason(guildId);
+    const res = await setSeasonFirstMatchTime({
+        client: src.client,
+        guildId,
+        seasonId: season.id,
+        hourIst: clock.hour,
+        minIst: clock.min,
+        startDate: opts.startDate,
+        onlyToday: opts.onlyToday,
+    });
     await replySource(src, res.message);
 }

@@ -83,6 +83,7 @@ Unified reference mapping **every Slash Command (`/`)**, exact **Prefix Command 
 | Auto-Schedule Season | `/schedule autoseason [kickoff_ist] [start_date] [mode]` | `-autoschedule [19:30] [tomorrow\|YYYY-MM-DD] [fast] [off]` | `[Head Admin/Owner]` Prepares full **1-Matchday/Day** plan (`16` league + `4` playoff days), fills missing XIs, arms daily kickoff & posts Multi-Phase `#calendar`. |
 | Generate Schedule | `/schedule generate [format] [reshuffle]` | `-schedule generate [single\|double\|reshuffle]` | `[Head Admin/Owner]` Generate **2-Group 16-Match/Team IPL Schedule** (`96` matches total). |
 | Postpone Schedule | `/schedule postpone [days] [minutes]` | `-postpone [1d\|2d\|2h\|30m]`, `-schedule postpone` | `[Head Admin/Owner]` Shift all upcoming Matchdays & daily kickoff forward cleanly. |
+| Set Daily Time | `/schedule settime <time_ist> [start_date] [only_today]` | `-settime <19:30\|8:00pm>`, `-kickoff <time>` | `[Head Admin/Owner]` Change First Match IST clock and auto-shift all sequential games of the day. |
 | Group Tables | `/schedule groups` | `-schedule groups`, `-groups` | View Group 1 & Group 2 standings and Top-3 qualification paths. |
 | Playoff Bracket | `/schedule bracket` | `-schedule bracket`, `-bracket` | Render visual **6-Team Page-Playoff Bracket** PNG (`Q1`, `Elim 1 & 2`, `Elim SF`, `Q2`, `Final`). |
 | Fixtures & Mine | `/schedule list [md] [team]` / `/schedule mine` | `-fixtures [1..16\|mine\|team]` | Paginated fixtures or all matches for your own franchise with stadium links. |

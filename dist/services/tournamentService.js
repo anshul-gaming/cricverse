@@ -78,6 +78,39 @@ function buildCircleRoundRobinPairs(teamIds) {
     return rounds;
 }
 function buildCrossGroupRounds(g1Ids, g2Ids) {
+    // Exact 6x6 balanced cross-group schedule: every team gets 3 Home + 3 Away (8H/8A overall),
+    // AND every Cross-Group Matchday hosts 3 Group-1 stadiums + 3 Group-2 stadiums evenly!
+    if (g1Ids.length === 6 && g2Ids.length === 6) {
+        const H0 = [
+            [1, 1, 1, 0, 0, 0],
+            [1, 1, 0, 1, 0, 0],
+            [1, 0, 1, 0, 1, 0],
+            [0, 1, 0, 1, 0, 1],
+            [0, 0, 1, 0, 1, 1],
+            [0, 0, 0, 1, 1, 1],
+        ];
+        const L0 = [
+            [0, 1, 2, 3, 4, 5],
+            [1, 0, 3, 4, 5, 2],
+            [3, 4, 5, 0, 2, 1],
+            [4, 5, 1, 2, 0, 3],
+            [5, 2, 4, 1, 3, 0],
+            [2, 3, 0, 5, 1, 4],
+        ];
+        const colPerm = [0, 5, 1, 4, 2, 3];
+        const g2Shift = 4;
+        return colPerm.map((c) => {
+            const pairs = [];
+            for (let i = 0; i < 6; i++) {
+                const g1 = g1Ids[i];
+                const g2 = g2Ids[(L0[i][c] + g2Shift) % 6];
+                // Flip parity (H0 ^ 1) and keep alternating home/away order across rounds cleanly
+                const g1Home = H0[i][c] === 0;
+                pairs.push(g1Home ? [g1, g2] : [g2, g1]);
+            }
+            return pairs;
+        });
+    }
     const maxLen = Math.max(g1Ids.length, g2Ids.length);
     const aPad = [...g1Ids];
     const bPad = [...g2Ids];
@@ -92,7 +125,6 @@ function buildCrossGroupRounds(g1Ids, g2Ids) {
             const t1 = aPad[i];
             const t2 = bPad[(i + r) % maxLen];
             if (t1 !== 'BYE' && t2 !== 'BYE') {
-                // Flip home/away by round parity so every G1 and G2 team splits cross-group home/away evenly
                 pairs.push(r % 2 === 0 ? [t1, t2] : [t2, t1]);
             }
         }
@@ -101,6 +133,8 @@ function buildCrossGroupRounds(g1Ids, g2Ids) {
     }
     return rounds;
 }
+const SEQ_LIVE_MATCH_SLOT_MINS = 10;
+const SEQ_FAST_MATCH_SLOT_MINS = 1;
 let tournamentSchemaEnsured = false;
 const recentlyHaltedRapidSeasonIds = new Set();
 /** Parses an IST clock string like "19:30", "20:00", "7:30pm" cleanly. */
@@ -185,15 +219,15 @@ export async function ensureTournamentSchemaColumns() {
             await prisma.$executeRawUnsafe(sql.replace('"cricverse".', '')).catch(() => { });
         }
     }
-    // Migrate seasons to scheduleVersion 4: 1 Matchday per Day (24h = 1440m) at daily IST clock (default 19:30 IST)
+    // Migrate seasons to scheduleVersion 5: 1 Matchday/Day at 19:30 IST, optimal 10-12s over pacing, sequential slots
     try {
-        const legacyRows = (await prisma.$queryRawUnsafe(`SELECT id FROM "cricverse"."LeagueSeason" WHERE "scheduleVersion" < 4;`).catch(async () => prisma.$queryRawUnsafe(`SELECT id FROM "LeagueSeason" WHERE "scheduleVersion" < 4;`).catch(() => [])));
+        const legacyRows = (await prisma.$queryRawUnsafe(`SELECT id FROM "cricverse"."LeagueSeason" WHERE "scheduleVersion" < 5;`).catch(async () => prisma.$queryRawUnsafe(`SELECT id FROM "LeagueSeason" WHERE "scheduleVersion" < 5;`).catch(() => [])));
         if (Array.isArray(legacyRows) && legacyRows.length > 0) {
             for (const r of legacyRows) {
                 if (recentlyHaltedRapidSeasonIds.size < 64)
                     recentlyHaltedRapidSeasonIds.add(r.id);
             }
-            const migrateSql = `UPDATE "cricverse"."LeagueSeason" SET "autoPilotEnabled" = false, "autoNextMatchAt" = NULL, "autoPrePingedFixtureId" = NULL, "autoMatchIntervalMins" = 1440, "dailyKickoffHourIst" = 19, "dailyKickoffMinIst" = 30, "scheduleVersion" = 4 WHERE "scheduleVersion" < 4;`;
+            const migrateSql = `UPDATE "cricverse"."LeagueSeason" SET "autoPilotEnabled" = false, "autoNextMatchAt" = NULL, "autoPrePingedFixtureId" = NULL, "autoMatchIntervalMins" = 1440, "dailyKickoffHourIst" = 19, "dailyKickoffMinIst" = 30, "liveOverGapMs" = 10000, "liveBallGapMs" = 2500, "inningsBreakMs" = 15000, "scheduleVersion" = 5 WHERE "scheduleVersion" < 5;`;
             await prisma.$executeRawUnsafe(migrateSql).catch(async () => {
                 await prisma.$executeRawUnsafe(migrateSql.replace('"cricverse".', '')).catch(() => { });
             });
@@ -206,10 +240,10 @@ export async function ensureTournamentSchemaColumns() {
 }
 /**
  * Assigns 1 Matchday per Calendar Day timestamps across all SCHEDULED fixtures:
- * Every match in Matchday M gets the same daily kickoff timestamp (`firstMdKickoffAt + dayIndex * 24h`)
- * so Autopilot / `-runmatchday` executes that entire Matchday sequentially one after another!
+ * First match of Matchday M starts at `firstMdKickoffAt + dayIndex * 24h`, and every subsequent
+ * match on that day shifts cleanly by `slotGapMins` (~10m LIVE / 1m FAST) since matches run one after another!
  */
-export async function cascadePendingFixtureTimestamps(seasonId, firstMatchdayAt, daySpacingHoursOrInterval = 24) {
+export async function cascadePendingFixtureTimestamps(seasonId, firstMatchdayAt, slotGapMins = SEQ_LIVE_MATCH_SLOT_MINS) {
     await ensureTournamentSchemaColumns();
     const pending = await prisma.matchFixture.findMany({
         where: { seasonId, status: 'SCHEDULED' },
@@ -218,24 +252,84 @@ export async function cascadePendingFixtureTimestamps(seasonId, firstMatchdayAt,
     });
     if (pending.length === 0)
         return 0;
-    // Support legacy callers passing minutes (>= 60 treated as minutes if explicit short test, default 24h = 1 day)
-    const stepMs = daySpacingHoursOrInterval >= 60 && daySpacingHoursOrInterval < 1440 && daySpacingHoursOrInterval !== 24
-        ? daySpacingHoursOrInterval * 60_000
-        : 86_400_000;
+    // Backward-compatible: if caller passes 24 (old "24h" day marker), normalize to 10m intra-day sequential slot gap
+    const effectiveSlotMins = slotGapMins === 24 ? SEQ_LIVE_MATCH_SLOT_MINS : Math.max(1, Math.min(180, slotGapMins));
+    const slotStepMs = effectiveSlotMins * 60_000;
     const mdOrder = Array.from(new Set(pending.map((f) => f.matchday))).sort((a, b) => a - b);
-    const mdTimeMap = new Map();
-    const baseMs = firstMatchdayAt.getTime();
-    mdOrder.forEach((md, idx) => {
-        mdTimeMap.set(md, new Date(baseMs + idx * stepMs));
+    const mdDayMap = new Map(mdOrder.map((md, idx) => [md, firstMatchdayAt.getTime() + idx * 86_400_000]));
+    const slotCountInMd = new Map();
+    const updates = pending.map((fx) => {
+        const seqIdx = slotCountInMd.get(fx.matchday) ?? 0;
+        slotCountInMd.set(fx.matchday, seqIdx + 1);
+        const dayStartMs = mdDayMap.get(fx.matchday) ?? firstMatchdayAt.getTime();
+        return { id: fx.id, at: new Date(dayStartMs + seqIdx * slotStepMs) };
     });
-    for (let i = 0; i < pending.length; i += 32) {
-        const slice = pending.slice(i, i + 32);
-        await prisma.$transaction(slice.map((fx) => prisma.matchFixture.update({
-            where: { id: fx.id },
-            data: { scheduledAt: mdTimeMap.get(fx.matchday) || firstMatchdayAt },
-        })));
+    for (let i = 0; i < updates.length; i += 32) {
+        const slice = updates.slice(i, i + 32);
+        await prisma.$transaction(slice.map((u) => prisma.matchFixture.update({ where: { id: u.id }, data: { scheduledAt: u.at } })));
     }
     return pending.length;
+}
+export async function setSeasonFirstMatchTime(opts) {
+    await ensureTournamentSchemaColumns();
+    const season = await prisma.leagueSeason.findUnique({ where: { id: opts.seasonId } });
+    if (!season) {
+        return { success: false, updatedMatches: 0, nextKickoffAt: null, message: '❌ Active season not found.' };
+    }
+    const slotGapMins = season.autoMatchMode === 'FAST' ? SEQ_FAST_MATCH_SLOT_MINS : SEQ_LIVE_MATCH_SLOT_MINS;
+    const firstMdStart = (opts.startDate ? resolveIstDateKickoff(opts.startDate, opts.hourIst, opts.minIst) : null) ||
+        computeNextEveningKickoff(opts.hourIst, opts.minIst, 15, 0);
+    let updatedMatches = 0;
+    if (opts.onlyToday) {
+        const firstPending = await prisma.matchFixture.findFirst({
+            where: { seasonId: opts.seasonId, status: 'SCHEDULED' },
+            select: { matchday: true },
+            orderBy: [{ matchday: 'asc' }, { matchNumber: 'asc' }],
+        });
+        if (firstPending) {
+            const todayFixtures = await prisma.matchFixture.findMany({
+                where: { seasonId: opts.seasonId, matchday: firstPending.matchday, status: 'SCHEDULED' },
+                select: { id: true },
+                orderBy: { matchNumber: 'asc' },
+            });
+            await prisma.$transaction(todayFixtures.map((fx, idx) => prisma.matchFixture.update({
+                where: { id: fx.id },
+                data: { scheduledAt: new Date(firstMdStart.getTime() + idx * slotGapMins * 60_000) },
+            })));
+            updatedMatches = todayFixtures.length;
+        }
+        await prisma.leagueSeason.update({
+            where: { id: opts.seasonId },
+            data: {
+                autoNextMatchAt: season.autoPilotEnabled ? firstMdStart : season.autoNextMatchAt,
+                autoPrePingedFixtureId: null,
+            },
+        });
+    }
+    else {
+        updatedMatches = await cascadePendingFixtureTimestamps(opts.seasonId, firstMdStart, slotGapMins);
+        await prisma.leagueSeason.update({
+            where: { id: opts.seasonId },
+            data: {
+                dailyKickoffHourIst: opts.hourIst,
+                dailyKickoffMinIst: opts.minIst,
+                autoNextMatchAt: season.autoPilotEnabled ? firstMdStart : season.autoNextMatchAt,
+                autoPrePingedFixtureId: null,
+            },
+        });
+    }
+    await publishSeasonCalendarToChannel(opts.client, opts.guildId, opts.seasonId).catch(() => { });
+    const ux = Math.floor(firstMdStart.getTime() / 1000);
+    const hh = String(opts.hourIst).padStart(2, '0');
+    const mm = String(opts.minIst).padStart(2, '0');
+    return {
+        success: true,
+        updatedMatches,
+        nextKickoffAt: firstMdStart,
+        message: `⏰ **First Match Time Updated to \`${hh}:${mm} IST\` (<t:${ux}:t>)**!\n` +
+            `• Shifted **${updatedMatches}** upcoming match(es) ${opts.onlyToday ? 'for **today’s Matchday** only' : 'across **all upcoming Matchdays**'} automatically (*sequential one after another: Game 1 at <t:${ux}:t>, Game 2 +${slotGapMins}m, ...*).\n` +
+            `• **Next Kickoff:** <t:${ux}:f> (<t:${ux}:R>) • Refreshed \`#calendar\`.`,
+    };
 }
 export async function postponeSeasonSchedule(seasonId, guildId, shiftMins) {
     await ensureTournamentSchemaColumns();
@@ -316,7 +410,7 @@ export async function generateSeasonSchedule(seasonId, guildId, mode = 'GROUP_IP
     const [season, teams] = await Promise.all([
         prisma.leagueSeason.findUnique({
             where: { id: seasonId },
-            select: { dailyKickoffHourIst: true, dailyKickoffMinIst: true },
+            select: { dailyKickoffHourIst: true, dailyKickoffMinIst: true, autoMatchMode: true },
         }),
         prisma.franchiseTeam.findMany({
             where: { seasonId },
@@ -327,6 +421,7 @@ export async function generateSeasonSchedule(seasonId, guildId, mode = 'GROUP_IP
     const md1StartAt = opts.startAt ||
         computeNextEveningKickoff(season?.dailyKickoffHourIst ?? 19, season?.dailyKickoffMinIst ?? 30);
     const startAtMs = md1StartAt.getTime();
+    const slotStepMs = (season?.autoMatchMode === 'FAST' ? SEQ_FAST_MATCH_SLOT_MINS : SEQ_LIVE_MATCH_SLOT_MINS) * 60_000;
     const useGroupedFormat = mode === 'GROUP_IPL' && teams.length >= 6;
     const scheduledEntries = [];
     if (useGroupedFormat) {
@@ -375,9 +470,12 @@ export async function generateSeasonSchedule(seasonId, guildId, mode = 'GROUP_IP
             for (const [h, a] of g2Leg1[r] || [])
                 scheduledEntries.push({ homeId: a, awayId: h, stage: 'LEAGUE_G2', matchday: md });
         }
+        const slotCounters = new Map();
         await prisma.matchFixture.createMany({
             data: scheduledEntries.map((m, idx) => {
                 const home = byId.get(m.homeId);
+                const seqInDay = slotCounters.get(m.matchday) ?? 0;
+                slotCounters.set(m.matchday, seqInDay + 1);
                 return {
                     seasonId,
                     guildId,
@@ -389,7 +487,7 @@ export async function generateSeasonSchedule(seasonId, guildId, mode = 'GROUP_IP
                     venue: home.homeVenue,
                     pitchType: home.homePitchType,
                     dewActive: Math.random() < 0.45,
-                    scheduledAt: new Date(startAtMs + (m.matchday - 1) * 86_400_000),
+                    scheduledAt: new Date(startAtMs + (m.matchday - 1) * 86_400_000 + seqInDay * slotStepMs),
                     status: 'SCHEDULED',
                 };
             }),
@@ -424,9 +522,12 @@ export async function generateSeasonSchedule(seasonId, guildId, mode = 'GROUP_IP
                 scheduledEntries.push({ homeId: a, awayId: h, stage: 'LEAGUE', matchday: rounds.length + idx + 1 });
         });
     }
+    const slotCountersFallback = new Map();
     await prisma.matchFixture.createMany({
         data: scheduledEntries.map((m, idx) => {
             const home = byId.get(m.homeId);
+            const seqInDay = slotCountersFallback.get(m.matchday) ?? 0;
+            slotCountersFallback.set(m.matchday, seqInDay + 1);
             return {
                 seasonId,
                 guildId,
@@ -438,7 +539,7 @@ export async function generateSeasonSchedule(seasonId, guildId, mode = 'GROUP_IP
                 venue: home.homeVenue,
                 pitchType: home.homePitchType,
                 dewActive: Math.random() < 0.45,
-                scheduledAt: new Date(startAtMs + (m.matchday - 1) * 86_400_000),
+                scheduledAt: new Date(startAtMs + (m.matchday - 1) * 86_400_000 + seqInDay * slotStepMs),
                 status: 'SCHEDULED',
             };
         }),
@@ -505,7 +606,7 @@ export async function generatePlayoffsForSeason(seasonId, guildId) {
                     venue: 'MA Chidambaram Stadium, Chepauk',
                     pitchType: 'SPIN_TURNER',
                     dewActive: false,
-                    scheduledAt: poSlot,
+                    scheduledAt: new Date(poSlot.getTime() + SEQ_LIVE_MATCH_SLOT_MINS * 60_000),
                     status: 'SCHEDULED',
                 },
                 {
@@ -519,7 +620,7 @@ export async function generatePlayoffsForSeason(seasonId, guildId) {
                     venue: 'Wankhede Stadium, Mumbai',
                     pitchType: 'FLAT_HIGHWAY',
                     dewActive: true,
-                    scheduledAt: poSlot,
+                    scheduledAt: new Date(poSlot.getTime() + 2 * SEQ_LIVE_MATCH_SLOT_MINS * 60_000),
                     status: 'SCHEDULED',
                 },
             ],
@@ -1253,11 +1354,11 @@ async function dispatchFullTimeCards(opts) {
 }
 export async function runLiveInteractiveMatch(opts) {
     const { channel, homeTeam, awayTeam, venue } = opts;
-    const overDelay = opts.overDelayMs ?? 12_000;
-    const deathBallDelay = opts.deathBallDelayMs ?? 3_500;
-    const inningsBreakWait = opts.inningsBreakMs ?? 30_000;
-    const timeoutWaitMs = opts.timeoutWaitMs ?? 10_000;
-    const drsWaitMs = opts.drsWaitMs ?? 15_000;
+    const overDelay = opts.overDelayMs ?? 10_000;
+    const deathBallDelay = opts.deathBallDelayMs ?? 2_500;
+    const inningsBreakWait = opts.inningsBreakMs ?? 15_000;
+    const timeoutWaitMs = opts.timeoutWaitMs ?? 6_000;
+    const drsWaitMs = opts.drsWaitMs ?? 12_000;
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const session = createMatchSessionRuntime({
         homeTeam,
@@ -1909,9 +2010,9 @@ export async function publishSeasonCalendarToChannel(client, guildId, seasonId) 
     const clockSample = computeNextEveningKickoff(season.dailyKickoffHourIst ?? 19, season.dailyKickoffMinIst ?? 30, 5, 0);
     const clockUnix = Math.floor(clockSample.getTime() / 1000);
     const autopilotLine = season.autoPilotEnabled
-        ? `🟢 **ON (1 Matchday/Day · Sequential)** · \`${season.autoMatchMode}\` (${(season.liveOverGapMs / 1000).toFixed(0)}s/ov) · Daily <t:${clockUnix}:t>` +
+        ? `🟢 **ON (1 Matchday/Day · One After Another)** · \`${season.autoMatchMode}\` (${(season.liveOverGapMs / 1000).toFixed(0)}s/ov · ~10m/match) · Daily First Match <t:${clockUnix}:t>` +
             (season.autoNextMatchAt ? ` · Next <t:${Math.floor(season.autoNextMatchAt.getTime() / 1000)}:R>` : '')
-        : `⚪ OFF *(/schedule autopilot or /schedule autoseason)*`;
+        : `⚪ OFF *(/schedule autopilot or /schedule settime)*`;
     // Pre-Season cleanly formatted board when 0 fixtures exist yet
     if (fixtures.length === 0) {
         const readyCount = teams.filter((t) => t._count.roster >= 11).length;
@@ -1954,8 +2055,9 @@ export async function publishSeasonCalendarToChannel(client, guildId, seasonId) 
         .setColor('#38BDF8')
         .setTitle(`📅 ${season.name} — Official Season Hub & Stadiums`)
         .setDescription(groupDesc +
+        `\n**Fairness & Format:** **16 Matches/Team** (**Equal 8 Home · 8 Away** · *12 Official Team Stadiums*)` +
         `\n**Progress:** **${completedCount}/${fixtures.length}** Played` +
-        (firstScheduled ? ` · **Kickoff:** <t:${Math.floor(firstScheduled.getTime() / 1000)}:f>` : '') +
+        (firstScheduled ? ` · **First Match:** <t:${Math.floor(firstScheduled.getTime() / 1000)}:f>` : '') +
         (lastLeagueScheduled ? ` · **League Ends:** <t:${Math.floor(lastLeagueScheduled.getTime() / 1000)}:d>` : '') +
         `\n**Trade Window:** ${tradeStatusTag}` +
         `\n**Autopilot:** ${autopilotLine}` +
@@ -2067,7 +2169,8 @@ export async function publishSeasonCalendarToChannel(client, guildId, seasonId) 
         if (f.status === 'COMPLETED') {
             return `• ✅ **#${f.matchNumber}** [${compactStageTag(f.stage)}] **${f.homeTeam.code}** ${f.homeRuns}/${f.homeWickets} v **${f.awayTeam.code}** ${f.awayRuns}/${f.awayWickets} — *${f.winMargin}*`;
         }
-        return `• **#${f.matchNumber}** [${compactStageTag(f.stage)}] ${f.homeTeam.emoji}**${f.homeTeam.code}** v ${f.awayTeam.emoji}**${f.awayTeam.code}** · ${stLink}`;
+        const tsTxt = f.scheduledAt ? ` · <t:${Math.floor(f.scheduledAt.getTime() / 1000)}:t>` : '';
+        return `• **#${f.matchNumber}** [${compactStageTag(f.stage)}] ${f.homeTeam.emoji}**${f.homeTeam.code}** v ${f.awayTeam.emoji}**${f.awayTeam.code}** · ${stLink}${tsTxt}`;
     };
     const appendPhaseFixtureCards = (phaseTitle, color, mds, sourceList) => {
         if (mds.length === 0)
@@ -2079,9 +2182,9 @@ export async function publishSeasonCalendarToChannel(client, guildId, seasonId) 
                 return '';
             const mdTs = list.find((f) => f.scheduledAt)?.scheduledAt;
             const done = list.filter((f) => f.status === 'COMPLETED').length;
-            const hdrTs = mdTs ? ` · <t:${Math.floor(mdTs.getTime() / 1000)}:D> at <t:${Math.floor(mdTs.getTime() / 1000)}:t>` : '';
+            const hdrTs = mdTs ? ` · <t:${Math.floor(mdTs.getTime() / 1000)}:D> (1st Match <t:${Math.floor(mdTs.getTime() / 1000)}:t>)` : '';
             const hdrIcon = done === list.length ? '✅' : md === activeMd ? '🟢' : '📅';
-            return [`${hdrIcon} **Matchday ${String(md).padStart(2, '0')}**${hdrTs} *(${list.length} sequential)*`, ...list.map(formatDetailedMatchLine)].join('\n');
+            return [`${hdrIcon} **Matchday ${String(md).padStart(2, '0')}**${hdrTs}`, ...list.map(formatDetailedMatchLine)].join('\n');
         })
             .filter(Boolean);
         const chunks = splitMarkdownBlocks(mdBlocks, 3600);
@@ -2218,7 +2321,8 @@ export async function autoScheduleEverythingForSeason(opts) {
         genBanner = gen.message;
     }
     else {
-        const updatedPending = await cascadePendingFixtureTimestamps(season.id, firstStartAt, dayIntervalMins === 1440 ? 24 : dayIntervalMins);
+        const slotGapMins = targetMode === 'FAST' ? SEQ_FAST_MATCH_SLOT_MINS : SEQ_LIVE_MATCH_SLOT_MINS;
+        const updatedPending = await cascadePendingFixtureTimestamps(season.id, firstStartAt, slotGapMins);
         totalMatches = updatedPending || existingCount;
     }
     // Ensure every franchise with enough players has a default 11-player XI ready (without touching saved XIs)
@@ -2601,7 +2705,7 @@ export async function maybeAutoScheduleReadySeasonOnBoot(client, guildId, season
     const hourIst = season.dailyKickoffHourIst ?? 19;
     const minIst = season.dailyKickoffMinIst ?? 30;
     const md1Start = computeNextEveningKickoff(hourIst, minIst, 60, 0);
-    // Case 0: One-time server cleanup + 1-Matchday-Per-Day re-alignment on upgrade to scheduleVersion 4
+    // Case 0: One-time cleanup + balanced 8H/8A 1-Matchday-Per-Day re-alignment on upgrade to scheduleVersion 5
     if (recentlyHaltedRapidSeasonIds.has(seasonId)) {
         recentlyHaltedRapidSeasonIds.delete(seasonId);
         const hasMatchArtifacts = fixturesCount > 0 || completedCount > 0 || teams.some((t) => t.played > 0) || season.status === 'PLAYOFFS';
@@ -2610,9 +2714,23 @@ export async function maybeAutoScheduleReadySeasonOnBoot(client, guildId, season
                 client,
                 guildId,
                 seasonId,
-                clearSchedule: false,
+                clearSchedule: completedCount === 0,
             });
-            if (allSquadsReady && !liveAuctionActive) {
+            if (completedCount === 0 && allSquadsReady && !liveAuctionActive) {
+                await autoScheduleEverythingForSeason({
+                    client,
+                    guildId,
+                    seasonId,
+                    format: 'GROUP_IPL',
+                    kickoffHourIst: hourIst,
+                    kickoffMinIst: minIst,
+                    intervalMins: 1440,
+                    mode: season.autoMatchMode === 'FAST' ? 'FAST' : 'LIVE',
+                    enableAutopilot: true,
+                    announceInChannel: false,
+                });
+            }
+            else if (allSquadsReady && !liveAuctionActive) {
                 await prisma.leagueSeason.update({
                     where: { id: seasonId },
                     data: {
@@ -2620,6 +2738,9 @@ export async function maybeAutoScheduleReadySeasonOnBoot(client, guildId, season
                         autoMatchIntervalMins: 1440,
                         dailyKickoffHourIst: hourIst,
                         dailyKickoffMinIst: minIst,
+                        liveOverGapMs: 10_000,
+                        liveBallGapMs: 2_500,
+                        inningsBreakMs: 15_000,
                         autoNextMatchAt: md1Start,
                         autoPrePingedFixtureId: null,
                     },
@@ -2635,7 +2756,7 @@ export async function maybeAutoScheduleReadySeasonOnBoot(client, guildId, season
             where: { seasonId, status: 'SCHEDULED', scheduledAt: null },
         });
         if (missingTsCount > 0) {
-            await cascadePendingFixtureTimestamps(seasonId, season.autoNextMatchAt || md1Start, 24);
+            await cascadePendingFixtureTimestamps(seasonId, season.autoNextMatchAt || md1Start, season.autoMatchMode === 'FAST' ? SEQ_FAST_MATCH_SLOT_MINS : SEQ_LIVE_MATCH_SLOT_MINS);
             return true;
         }
         return false;
@@ -2781,9 +2902,9 @@ export async function runScheduledOrFriendlyMatch(opts) {
                 dewActive: fixture?.dewActive,
                 isNeutralVenue: isNeutral,
                 formEmojis,
-                overDelayMs: season?.liveOverGapMs ?? 12_000,
-                deathBallDelayMs: season?.liveBallGapMs ?? 3_500,
-                inningsBreakMs: season?.inningsBreakMs ?? 30_000,
+                overDelayMs: season?.liveOverGapMs ?? 10_000,
+                deathBallDelayMs: season?.liveBallGapMs ?? 2_500,
+                inningsBreakMs: season?.inningsBreakMs ?? 15_000,
             });
         }
         catch (err) {
