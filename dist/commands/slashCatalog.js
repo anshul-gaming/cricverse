@@ -312,7 +312,11 @@ export function buildSlashCommands() {
             .addSubcommand((sc) => sc
             .setName('keeper')
             .setDescription('Appoint designated Wicketkeeper (WK)')
-            .addStringOption((o) => o.setName('player').setDescription('Player name').setRequired(true))),
+            .addStringOption((o) => o.setName('player').setDescription('Player name').setRequired(true)))
+            .addSubcommand((sc) => sc
+            .setName('lock')
+            .setDescription('[Head Admin/Owner] Lock or unlock all franchise Playing XIs before Matchday')
+            .addBooleanOption((o) => o.setName('locked').setDescription('Lock lineups? (omit to toggle)').setRequired(false))),
         new SlashCommandBuilder()
             .setName('tactics')
             .setDescription('Open interactive tactical control panel for Batting, Bowling & Impact Sub'),
@@ -341,6 +345,19 @@ export function buildSlashCommands() {
             .setDescription('View completed match results (optional matchday filter)')
             .addIntegerOption((o) => o.setName('matchday').setDescription('Specific matchday number').setRequired(false)))
             .addSubcommand((sc) => sc.setName('calendar').setDescription('[Head Admin/Owner] Refresh official #calendar season & stadium post'))
+            .addSubcommand((sc) => sc
+            .setName('setgroup')
+            .setDescription('[Head Admin/Owner] Place a franchise into Group 1 or Group 2')
+            .addStringOption((o) => o.setName('team').setDescription('Team code').setRequired(true).addChoices(...TEAM_CHOICES))
+            .addStringOption((o) => o
+            .setName('group')
+            .setDescription('Target group')
+            .setRequired(true)
+            .addChoices({ name: 'Group 1', value: '1' }, { name: 'Group 2', value: '2' })))
+            .addSubcommand((sc) => sc
+            .setName('digest')
+            .setDescription('View Matchday Digest recap & Player of the Matchday card')
+            .addIntegerOption((o) => o.setName('matchday').setDescription('Specific matchday number').setRequired(false)))
             .addSubcommand((sc) => sc.setName('playoffs').setDescription('[Head Admin/Owner] Seed & start 6-Team Group Playoffs (Q1, Elim 1 & 2)')),
         new SlashCommandBuilder()
             .setName('match')
@@ -354,6 +371,15 @@ export function buildSlashCommands() {
             .setRequired(false)
             .addChoices({ name: 'Live Over-by-Over & Ball-by-Ball (Default)', value: 'LIVE' }, { name: 'Fast Sim (Instant Scorecard)', value: 'FAST' }))
             .addIntegerOption((o) => o.setName('number').setDescription('Specific match #').setRequired(false)))
+            .addSubcommand((sc) => sc
+            .setName('sim_matchday')
+            .setDescription('[Head Admin/Owner] Simulate all remaining matches in a Matchday')
+            .addStringOption((o) => o
+            .setName('mode')
+            .setDescription('Fast (instant) or Live ball-by-ball')
+            .setRequired(false)
+            .addChoices({ name: 'Fast Sim (Recommended for 6 games)', value: 'FAST' }, { name: 'Live Over-by-Over', value: 'LIVE' }))
+            .addIntegerOption((o) => o.setName('matchday').setDescription('Specific matchday #').setRequired(false)))
             .addSubcommand((sc) => sc
             .setName('friendly')
             .setDescription('[Head Admin/Owner] Simulate an exhibition T20 match between two franchises')
@@ -383,7 +409,19 @@ export function buildSlashCommands() {
             .setName('category')
             .setDescription('Leaderboard card to render')
             .setRequired(false)
-            .addChoices({ name: 'Orange Cap (Runs)', value: 'ORANGE' }, { name: 'Purple Cap (Wickets)', value: 'PURPLE' }, { name: 'MVP Race', value: 'MVP' }, { name: 'Most Sixes', value: 'SIXES' })),
+            .addChoices({ name: 'Orange Cap (Runs)', value: 'ORANGE' }, { name: 'Purple Cap (Wickets)', value: 'PURPLE' }, { name: 'MVP Race', value: 'MVP' }, { name: 'Most Sixes', value: 'SIXES' }, { name: 'Full Season Awards (Striker, Econ, Figures)', value: 'AWARDS' })),
+        new SlashCommandBuilder()
+            .setName('form')
+            .setDescription('View 5-Arrow Player Form Tracker, League Hot/Cold streaks & 5-Match Trend PNG')
+            .addStringOption((o) => o.setName('target').setDescription('Team code (mi), player name (Kohli), or omit for league board').setRequired(false)),
+        new SlashCommandBuilder()
+            .setName('h2h')
+            .setDescription('View club Head-to-Head record & recent scores between two franchises')
+            .addStringOption((o) => o.setName('team1').setDescription('First team').setRequired(true).addChoices(...TEAM_CHOICES))
+            .addStringOption((o) => o.setName('team2').setDescription('Second team').setRequired(true).addChoices(...TEAM_CHOICES)),
+        new SlashCommandBuilder()
+            .setName('records')
+            .setDescription('View Official Season Record Book (Highest Totals, Centuries, Best Spells & Margins)'),
         new SlashCommandBuilder()
             .setName('fantasy')
             .setDescription('IPL Fantasy 5 — Pick 3 Starters (2x Captain) + 2 Bench players')
@@ -485,7 +523,20 @@ export function buildSlashCommands() {
             .setName('setlogo')
             .setDescription('Customize a franchise logo URL (or reset to bundled official logo)')
             .addStringOption((o) => o.setName('team').setDescription('Team').setRequired(true).addChoices(...TEAM_CHOICES))
-            .addStringOption((o) => o.setName('url').setDescription('Logo image URL (omit to restore default)').setRequired(false))),
+            .addStringOption((o) => o.setName('url').setDescription('Logo image URL (omit to restore default)').setRequired(false)))
+            .addSubcommand((sc) => sc
+            .setName('formemojis')
+            .setDescription('Auto-detect or override the 5 Form Arrow custom server emojis')
+            .addStringOption((o) => o.setName('up').setDescription('Top/Peak Form arrow (+5 OVR) emoji/ID/name').setRequired(false))
+            .addStringOption((o) => o.setName('upright').setDescription('Good Form diagonal arrow (+3 OVR)').setRequired(false))
+            .addStringOption((o) => o.setName('right').setDescription('Steady flat arrow (0 OVR)').setRequired(false))
+            .addStringOption((o) => o.setName('downright').setDescription('Poor Form diagonal arrow (-3 OVR)').setRequired(false))
+            .addStringOption((o) => o.setName('down').setDescription('Slump down arrow (-6 OVR)').setRequired(false))
+            .addBooleanOption((o) => o.setName('reset').setDescription('Reset manual overrides to auto-detect').setRequired(false)))
+            .addSubcommand((sc) => sc
+            .setName('tradedeadline')
+            .setDescription('Set which Matchday auto-closes the Trade Window (0 = never auto-close)')
+            .addIntegerOption((o) => o.setName('matchday').setDescription('Matchday number (e.g. 9 for mid-season, 0 for none)').setRequired(true).setMinValue(0).setMaxValue(20))),
     ];
     return cmds.map((c) => c.toJSON());
 }

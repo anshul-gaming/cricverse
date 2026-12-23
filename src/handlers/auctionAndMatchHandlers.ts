@@ -101,6 +101,12 @@ import {
   parseCoinStake,
   placeMatchPrediction,
 } from '../services/predictionService.js';
+import {
+  buildMatchdayDigestAndPotd,
+  computeExpandedSeasonAwards,
+  computeSeasonRecords,
+  computeTeamH2H,
+} from '../services/tournamentReportService.js';
 import type { InningsResult, TeamInput } from '../services/matchEngine.js';
 
 export async function cmdAuctionStart(src: CommandSource, setFilter?: string, modeArg?: string): Promise<void> {
@@ -1296,14 +1302,56 @@ export async function cmdStandings(src: CommandSource): Promise<void> {
 
 export async function cmdCaps(
   src: CommandSource,
-  category: 'ORANGE' | 'PURPLE' | 'MVP' | 'SIXES' = 'ORANGE'
+  category: 'ORANGE' | 'PURPLE' | 'MVP' | 'SIXES' | 'AWARDS' = 'ORANGE'
 ): Promise<void> {
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
   await deferIfSlash(src, false);
 
   const { season } = await getOrCreateActiveSeason(guildId);
-  const { orangeCap, purpleCap, mvpRace, mostSixes } = await getSeasonLeaderboards(season.id);
+  const [{ orangeCap, purpleCap, mvpRace, mostSixes }, expanded] = await Promise.all([
+    getSeasonLeaderboards(season.id),
+    computeExpandedSeasonAwards(season.id),
+  ]);
+
+  if (category === 'AWARDS') {
+    const lines = [
+      expanded.orangeCap
+        ? `🧡 **Orange Cap:** **${expanded.orangeCap.player.name}** (${expanded.orangeCap.team.code}) — **${expanded.orangeCap.runs} runs**`
+        : '🧡 **Orange Cap:** *TBD*',
+      expanded.purpleCap
+        ? `💜 **Purple Cap:** **${expanded.purpleCap.player.name}** (${expanded.purpleCap.team.code}) — **${expanded.purpleCap.wickets} wkts**`
+        : '💜 **Purple Cap:** *TBD*',
+      expanded.seasonMvp
+        ? `⭐ **Season MVP:** **${expanded.seasonMvp.player.name}** (${expanded.seasonMvp.team.code}) — **${Math.round(expanded.seasonMvp.mvpPoints)} pts**`
+        : '⭐ **Season MVP:** *TBD*',
+      expanded.superStriker
+        ? `⚡ **Super Striker** *(min 30b)*: **${expanded.superStriker.player.name}** (${expanded.superStriker.team.code}) — **SR ${((expanded.superStriker.runs / expanded.superStriker.ballsFaced) * 100).toFixed(1)}**`
+        : '⚡ **Super Striker:** *Min 30 balls faced*',
+      expanded.bestEconomy
+        ? `🎯 **Best Economy** *(min 6 ov)*: **${expanded.bestEconomy.player.name}** (${expanded.bestEconomy.team.code}) — **${(expanded.bestEconomy.runsConceded / (expanded.bestEconomy.ballsBowled / 6)).toFixed(2)} ER**`
+        : '🎯 **Best Economy:** *Min 6 overs bowled*',
+      expanded.bestFigures
+        ? `🔥 **Best Bowling Figures:** **${expanded.bestFigures.player.name}** (${expanded.bestFigures.team.code}) — **${expanded.bestFigures.bestWickets}/${expanded.bestFigures.bestRuns}**`
+        : '🔥 **Best Bowling Figures:** *TBD*',
+      expanded.mostSixes
+        ? `💥 **Maximum Sixes:** **${expanded.mostSixes.player.name}** (${expanded.mostSixes.team.code}) — **${expanded.mostSixes.sixes} sixes**`
+        : '💥 **Maximum Sixes:** *TBD*',
+      expanded.mostPotm
+        ? `🌟 **Most POTM Awards:** **${expanded.mostPotm.player.name}** (${expanded.mostPotm.team.code}) — **${expanded.mostPotm.potmAwards}×**`
+        : '🌟 **Most POTM Awards:** *TBD*',
+      expanded.bestTeamNrr
+        ? `👑 **Table Pace-Setter:** ${expanded.bestTeamNrr.team.emoji} **${expanded.bestTeamNrr.team.code}** (${expanded.bestTeamNrr.team.points} pts • NRR \`${expanded.bestTeamNrr.nrr >= 0 ? '+' : ''}${expanded.bestTeamNrr.nrr.toFixed(3)}\`)`
+        : '👑 **Table Pace-Setter:** *TBD*',
+    ];
+    const awardsEmbed = new EmbedBuilder()
+      .setColor('#FACC15')
+      .setTitle(`🏅 Official Season Honours & Awards — ${season.name}`)
+      .setDescription(lines.join('\n'))
+      .setFooter({ text: 'Use /caps orange | purple | mvp | sixes for leaderboard PNG graphics' });
+    await replySource(src, { embeds: [awardsEmbed] });
+    return;
+  }
 
   const orangeText =
     orangeCap.length > 0
@@ -1870,4 +1918,244 @@ export async function cmdPredictWallet(src: CommandSource): Promise<void> {
     );
 
   await replySource(src, { embeds: [embed] });
+}
+
+export async function cmdMatchSimMatchday(
+  src: CommandSource,
+  opts: { mode?: 'FAST' | 'LIVE'; matchday?: number }
+): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  if (!isHeadAdminOrOwner(src)) {
+    await replySource(src, { content: MATCH_LOCKED_MSG, ephemeral: true });
+    return;
+  }
+  await deferIfSlash(src, false);
+
+  const { season } = await getOrCreateActiveSeason(guildId);
+  const targetMd = opts.matchday ?? (await resolveActiveMatchday(season.id));
+  const pending = await prisma.matchFixture.findMany({
+    where: { seasonId: season.id, matchday: targetMd, status: 'SCHEDULED' },
+    include: { homeTeam: true, awayTeam: true },
+    orderBy: { matchNumber: 'asc' },
+  });
+
+  if (pending.length === 0) {
+    await replySource(src, `ℹ️ No scheduled matches remain on **Matchday ${targetMd}**.`);
+    return;
+  }
+
+  const liveMode = opts.mode === 'LIVE';
+  const summaryLines: string[] = [];
+  for (const fx of pending) {
+    const res = await runScheduledOrFriendlyMatch({
+      client: src.client,
+      seasonId: season.id,
+      fixtureId: fx.id,
+      liveMode,
+      channelId: src.channelId || undefined,
+    });
+    if (!res.success || !res.sim) {
+      summaryLines.push(`❌ **#${fx.matchNumber}** (${fx.homeTeam.code} vs ${fx.awayTeam.code}): ${res.message}`);
+      continue;
+    }
+    const chNote = res.stadiumChannelId ? ` (<#${res.stadiumChannelId}>)` : '';
+    summaryLines.push(
+      `✅ **#${fx.matchNumber}** ${fx.homeTeam.code} vs ${fx.awayTeam.code} → **${res.sim.winnerTeamCode} ${res.sim.winMargin}** • 🌟 POTM: **${res.sim.potmPlayerName}**${chNote}`
+    );
+  }
+
+  const mdEmbed = new EmbedBuilder()
+    .setColor('#22C55E')
+    .setTitle(`🎬 Matchday ${targetMd} Batch Complete (${pending.length} Matches)`)
+    .setDescription(summaryLines.join('\n').slice(0, 4000))
+    .setFooter({ text: 'Updated #points-table-and-caps, #announcements Digest/POTD & #calendar automatically!' });
+  await replySource(src, { embeds: [mdEmbed] });
+}
+
+export async function cmdH2H(src: CommandSource, teamAArg: string, teamBArg: string): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const codeA = resolveTeamCode(teamAArg);
+  const codeB = resolveTeamCode(teamBArg);
+  if (!codeA || !codeB || codeA === codeB) {
+    await replySource(src, '❌ Specify two distinct IPL franchises (e.g. `/h2h MI CSK` or `-h2h rcb kkr`).');
+    return;
+  }
+  await deferIfSlash(src, false);
+  const { season } = await getOrCreateActiveSeason(guildId);
+  const h2h = await computeTeamH2H(guildId, season.id, codeA, codeB);
+
+  const emojiA = h2h.teamA?.emoji || '';
+  const emojiB = h2h.teamB?.emoji || '';
+  const recentText =
+    h2h.recent.length > 0
+      ? h2h.recent
+          .map(
+            (m) =>
+              `• **#${m.matchNumber}** (MD ${m.matchday}): ${m.homeTeam.code} ${m.homeRuns}/${m.homeWickets} vs ${m.awayTeam.code} ${m.awayRuns}/${m.awayWickets} (*${m.winMargin}*)`
+          )
+          .join('\n')
+      : '*These rivals have not met yet.*';
+
+  const h2hEmbed = new EmbedBuilder()
+    .setColor('#38BDF8')
+    .setTitle(`⚔️ Club Head-to-Head — ${emojiA} ${codeA} vs ${emojiB} ${codeB}`)
+    .setDescription(
+      `**All-Time Meetings:** **${h2h.totalMatches}** *(This Season: ${h2h.seasonMatches})*\n\n` +
+        `${emojiA} **${codeA} Wins:** **${h2h.winsA}**${h2h.superOverWinsA > 0 ? ` (${h2h.superOverWinsA} SO)` : ''} • Best Score: **${h2h.highestA?.score || '—'}**\n` +
+        `${emojiB} **${codeB} Wins:** **${h2h.winsB}**${h2h.superOverWinsB > 0 ? ` (${h2h.superOverWinsB} SO)` : ''} • Best Score: **${h2h.highestB?.score || '—'}**\n\n` +
+        `**Recent Meetings:**\n${recentText}`
+    );
+  await replySource(src, { embeds: [h2hEmbed] });
+}
+
+export async function cmdRecords(src: CommandSource): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  await deferIfSlash(src, false);
+  const { season } = await getOrCreateActiveSeason(guildId);
+  const rec = await computeSeasonRecords(season.id);
+
+  if (rec.matchesCompleted === 0) {
+    await replySource(src, 'ℹ️ No completed matches recorded yet this season.');
+    return;
+  }
+
+  const recEmbed = new EmbedBuilder()
+    .setColor('#A855F7')
+    .setTitle(`📜 Official Season Record Book — ${season.name}`)
+    .setDescription(
+      `**${rec.matchesCompleted} matches played** • Centuries: **${rec.milestones.totalHundreds}** • Fifties: **${rec.milestones.totalFifties}** • 5-Wicket Hauls: **${rec.milestones.totalFiveFers}** • Total Sixes: **${rec.milestones.totalSixes}**`
+    )
+    .addFields(
+      {
+        name: '🏟️ Highest Team Total',
+        value: rec.highestTeamTotal
+          ? `**${rec.highestTeamTotal.runs}/${rec.highestTeamTotal.wkts}** by **${rec.highestTeamTotal.teamCode}** vs ${rec.highestTeamTotal.vsCode} *(M#${rec.highestTeamTotal.matchNo})*`
+          : '—',
+        inline: true,
+      },
+      {
+        name: '🧱 Lowest Team Total',
+        value: rec.lowestAllOutOrFullTotal
+          ? `**${rec.lowestAllOutOrFullTotal.runs}/${rec.lowestAllOutOrFullTotal.wkts}** by **${rec.lowestAllOutOrFullTotal.teamCode}** vs ${rec.lowestAllOutOrFullTotal.vsCode} *(M#${rec.lowestAllOutOrFullTotal.matchNo})*`
+          : '—',
+        inline: true,
+      },
+      {
+        name: '🔥 Highest Match Aggregate',
+        value: rec.highestMatchAgg ? `**${rec.highestMatchAgg.totalRuns} runs** (${rec.highestMatchAgg.label}, M#${rec.highestMatchAgg.matchNo})` : '—',
+        inline: true,
+      },
+      {
+        name: '🏏 Highest Individual Score',
+        value: rec.bestBatterInnings
+          ? `**${rec.bestBatterInnings.name}** (${rec.bestBatterInnings.teamCode}) — **${rec.bestBatterInnings.runs}(${rec.bestBatterInnings.balls})** *(M#${rec.bestBatterInnings.matchNo})*`
+          : '—',
+        inline: true,
+      },
+      {
+        name: '🎳 Best Bowling Spell',
+        value: rec.bestBowlerSpell
+          ? `**${rec.bestBowlerSpell.name}** (${rec.bestBowlerSpell.teamCode}) — **${rec.bestBowlerSpell.wkts}/${rec.bestBowlerSpell.runs}** *(M#${rec.bestBowlerSpell.matchNo})*`
+          : '—',
+        inline: true,
+      },
+      {
+        name: '💥 Most Sixes (Innings)',
+        value: rec.mostSixesInnings
+          ? `**${rec.mostSixesInnings.name}** (${rec.mostSixesInnings.teamCode}) — **${rec.mostSixesInnings.sixes} sixes** (${rec.mostSixesInnings.runs} runs, M#${rec.mostSixesInnings.matchNo})`
+          : '—',
+        inline: true,
+      },
+      {
+        name: '⚔️ Biggest Victory Margins',
+        value:
+          `• **By Runs:** ${rec.biggestRunMargin ? `**${rec.biggestRunMargin.winnerCode}** bt ${rec.biggestRunMargin.loserCode} ${rec.biggestRunMargin.text} (M#${rec.biggestRunMargin.matchNo})` : '—'}\n` +
+          `• **By Wickets:** ${rec.biggestWktMargin ? `**${rec.biggestWktMargin.winnerCode}** bt ${rec.biggestWktMargin.loserCode} ${rec.biggestWktMargin.text} (M#${rec.biggestWktMargin.matchNo})` : '—'}`,
+      }
+    );
+
+  await replySource(src, { embeds: [recEmbed] });
+}
+
+export async function cmdScheduleSetGroup(src: CommandSource, teamArg: string, groupNum: string): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  if (!isHeadAdminOrOwner(src)) {
+    await replySource(src, { content: MATCH_LOCKED_MSG, ephemeral: true });
+    return;
+  }
+  const code = resolveTeamCode(teamArg);
+  const gNorm = groupNum.trim().toUpperCase().replace(/^GROUP\s*/i, '');
+  const groupCode = gNorm === '1' || gNorm === 'G1' || gNorm === 'A' ? 'G1' : gNorm === '2' || gNorm === 'G2' || gNorm === 'B' ? 'G2' : null;
+  if (!code || !groupCode) {
+    await replySource(src, '❌ Usage: `-setgroup <team> <1|2>` (e.g. `-setgroup mi 1`).');
+    return;
+  }
+
+  const { season } = await getOrCreateActiveSeason(guildId);
+  const team = await prisma.franchiseTeam.findUnique({ where: { seasonId_code: { seasonId: season.id, code } } });
+  if (!team) {
+    await replySource(src, `❌ Team \`${code}\` not found.`);
+    return;
+  }
+
+  await prisma.franchiseTeam.update({ where: { id: team.id }, data: { leagueGroup: groupCode } });
+  await replySource(
+    src,
+    `✅ Placed ${team.emoji} **${team.name}** into **${groupCode === 'G1' ? '🔹 Group 1' : '🔸 Group 2'}**!\n` +
+      '*(Tip: If fixtures have not started yet, run `/schedule generate` without reshuffle to regenerate fixtures with your custom groups.)*'
+  );
+}
+
+export async function cmdLineupLock(src: CommandSource, lockedArg?: boolean): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  if (!isHeadAdminOrOwner(src)) {
+    await replySource(src, { content: MATCH_LOCKED_MSG, ephemeral: true });
+    return;
+  }
+  const { season } = await getOrCreateActiveSeason(guildId);
+  const nextVal = lockedArg ?? !season.lineupsLocked;
+  await prisma.leagueSeason.update({
+    where: { id: season.id },
+    data: { lineupsLocked: nextVal },
+  });
+  await replySource(
+    src,
+    nextVal
+      ? '🔒 **All Franchise Playing XIs are now LOCKED!** Managers cannot swap XI/Order/Subs until unlocked by Head Admin / Owner.'
+      : '🔓 **Franchise Lineups UNLOCKED!** Managers can update their Playing XI, Batting Order & Impact Subs via `/lineup builder`.'
+  );
+}
+
+export async function cmdMatchdayDigest(src: CommandSource, matchdayArg?: number): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  await deferIfSlash(src, false);
+  const { season } = await getOrCreateActiveSeason(guildId);
+
+  let targetMd = matchdayArg;
+  if (!targetMd) {
+    const latestDone = await prisma.matchFixture.findFirst({
+      where: { seasonId: season.id, status: 'COMPLETED', stage: { not: 'FRIENDLY' } },
+      orderBy: [{ matchday: 'desc' }, { matchNumber: 'desc' }],
+      select: { matchday: true },
+    });
+    targetMd = latestDone?.matchday || 1;
+  }
+
+  const res = await buildMatchdayDigestAndPotd(season.id, targetMd);
+  if (!res) {
+    await replySource(src, `ℹ️ No completed matches found yet for **Matchday ${targetMd}**.`);
+    return;
+  }
+
+  const embeds: EmbedBuilder[] = [res.digestEmbed];
+  const files: AttachmentBuilder[] = [];
+  if (res.potdEmbed) embeds.push(res.potdEmbed);
+  if (res.potdPng) files.push(new AttachmentBuilder(res.potdPng, { name: 'potd_card.png' }));
+  await replySource(src, { embeds, ...(files.length > 0 ? { files } : {}) });
 }

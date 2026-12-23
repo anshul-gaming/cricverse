@@ -15,9 +15,9 @@ import { respondToPlayerTrade } from '../services/tradeService.js';
 import { handleLiveMatchInteraction } from '../services/liveMatchConsole.js';
 import { renderFieldSettingMap } from '../renderers/cricketGifRenderer.js';
 import { assignBowlerToOvers, assignTeamLeadershipRole, autoConfigurePlayingXi, buildAutoPlayingXi, parseJsonIdList, parseTeamTactics, reorderPlayingXiPlayer, resetTeamTacticsToDefault, resolveAuthorizedTeam, resolvePlannedOverTactics, setBatterTacticalPlan, setBowlerTacticalPlan, setImpactSubsFromIds, setOppositionMatchupPlan, setPlayingXiFromIds, swapPlayingXiPlayers, updateTeamTactics, } from '../services/squadService.js';
-import { buildCoManagerPanelPayload, buildLineupBuilderPayload, buildLineupCardPayload, buildTacticsMessagePayload, cmdCoManagerAssign, cmdCoManagerLeave, cmdCoManagerPanel, cmdCoManagerRemove, cmdCoManagerWork, cmdHelp, cmdIconBoard, cmdIconList, cmdIconPick, cmdIconRelease, cmdIconToggle, cmdLineupAuto, cmdLineupBuilder, cmdLineupLeadership, cmdLineupSet, cmdLineupView, cmdPlayerSearch, cmdPlayerView, cmdRegister, cmdRelease, cmdRetain, cmdRetainables, cmdRetentionsList, cmdSetup, cmdSquad, cmdTactics, cmdTeamInfo, cmdTeams, cmdTradeList, cmdTradePropose, cmdTradeRespond, computeBalancedOverBowlerPlan, } from '../handlers/leagueHandlers.js';
-import { buildMatchdaySchedulePayload, buildTeamFixturesPayload, cmdAuctionBidder, cmdAuctionContinue, cmdAuctionHelper, cmdAuctionNext, cmdAuctionNominate, cmdAuctionPause, cmdAuctionPick, cmdAuctionPoolMode, cmdAuctionPools, cmdAuctionRoomLock, cmdAuctionSneakPeek, cmdAuctionSold, cmdAuctionStart, cmdAuctionStatus, cmdAuctionStop, cmdAuctionTimer, cmdAuctionUnsold, cmdBid, cmdCaps, cmdFantasyLb, cmdFantasyMy, cmdFantasyPick, cmdMatchFriendly, cmdMatchScorecard, cmdMatchSim, cmdOdds, cmdPredictPlace, cmdPredictWallet, cmdScheduleBracket, cmdScheduleCalendar, cmdScheduleGenerate, cmdScheduleGroups, cmdScheduleList, cmdSchedulePlayoffs, cmdStandings, } from '../handlers/auctionAndMatchHandlers.js';
-import { cmdAdminAdvisor, cmdAdminAssign, cmdAdminAssistant, cmdAdminAutoFillSquads, cmdAdminLoadEftp, cmdAdminLockRetentions, cmdAdminMegaAuction, cmdAdminNewSeason, cmdAdminPurse, cmdAdminRegistration, cmdAdminResetAuction, cmdAdminSack, cmdAdminSetLogo, cmdAdminStimulus, cmdAdminTrades, } from '../handlers/adminHandlers.js';
+import { buildCoManagerPanelPayload, buildLineupBuilderPayload, buildLineupCardPayload, buildTacticsMessagePayload, cmdCoManagerAssign, cmdCoManagerLeave, cmdCoManagerPanel, cmdCoManagerRemove, cmdCoManagerWork, cmdForm, cmdHelp, cmdIconBoard, cmdIconList, cmdIconPick, cmdIconRelease, cmdIconToggle, cmdLineupAuto, cmdLineupBuilder, cmdLineupLeadership, cmdLineupSet, cmdLineupView, cmdPlayerSearch, cmdPlayerView, cmdRegister, cmdRelease, cmdRetain, cmdRetainables, cmdRetentionsList, cmdSetup, cmdSquad, cmdTactics, cmdTeamInfo, cmdTeams, cmdTradeList, cmdTradePropose, cmdTradeRespond, computeBalancedOverBowlerPlan, } from '../handlers/leagueHandlers.js';
+import { buildMatchdaySchedulePayload, buildTeamFixturesPayload, cmdAuctionBidder, cmdAuctionContinue, cmdAuctionHelper, cmdAuctionNext, cmdAuctionNominate, cmdAuctionPause, cmdAuctionPick, cmdAuctionPoolMode, cmdAuctionPools, cmdAuctionRoomLock, cmdAuctionSneakPeek, cmdAuctionSold, cmdAuctionStart, cmdAuctionStatus, cmdAuctionStop, cmdAuctionTimer, cmdAuctionUnsold, cmdBid, cmdCaps, cmdFantasyLb, cmdFantasyMy, cmdFantasyPick, cmdH2H, cmdLineupLock, cmdMatchFriendly, cmdMatchScorecard, cmdMatchSim, cmdMatchSimMatchday, cmdMatchdayDigest, cmdOdds, cmdPredictPlace, cmdPredictWallet, cmdRecords, cmdScheduleBracket, cmdScheduleCalendar, cmdScheduleGenerate, cmdScheduleGroups, cmdScheduleList, cmdSchedulePlayoffs, cmdScheduleSetGroup, cmdStandings, } from '../handlers/auctionAndMatchHandlers.js';
+import { cmdAdminAdvisor, cmdAdminAssign, cmdAdminAssistant, cmdAdminAutoFillSquads, cmdAdminFormEmojis, cmdAdminLoadEftp, cmdAdminLockRetentions, cmdAdminMegaAuction, cmdAdminNewSeason, cmdAdminPurse, cmdAdminRegistration, cmdAdminResetAuction, cmdAdminSack, cmdAdminSetLogo, cmdAdminStimulus, cmdAdminTradeDeadline, cmdAdminTrades, } from '../handlers/adminHandlers.js';
 function resolveInitialSlashEphemeral(interaction) {
     const cmd = interaction.commandName;
     const chName = interaction.channel && 'name' in interaction.channel && typeof interaction.channel.name === 'string'
@@ -304,6 +304,9 @@ export async function onInteractionCreate(interaction) {
                     else if (sub === 'keeper') {
                         await cmdLineupLeadership(interaction, 'WICKETKEEPER', interaction.options.getString('player', true));
                     }
+                    else if (sub === 'lock') {
+                        await cmdLineupLock(interaction, interaction.options.getBoolean('locked') ?? undefined);
+                    }
                     return;
                 }
                 case 'tactics':
@@ -327,6 +330,12 @@ export async function onInteractionCreate(interaction) {
                     }
                     else if (sub === 'calendar') {
                         await cmdScheduleCalendar(interaction);
+                    }
+                    else if (sub === 'setgroup') {
+                        await cmdScheduleSetGroup(interaction, interaction.options.getString('team', true), interaction.options.getString('group', true));
+                    }
+                    else if (sub === 'digest') {
+                        await cmdMatchdayDigest(interaction, interaction.options.getInteger('matchday') || undefined);
                     }
                     else if (sub === 'list') {
                         await cmdScheduleList(interaction, 'FIXTURES', {
@@ -352,6 +361,12 @@ export async function onInteractionCreate(interaction) {
                             matchNumber: interaction.options.getInteger('number') || undefined,
                         });
                     }
+                    else if (sub === 'sim_matchday') {
+                        await cmdMatchSimMatchday(interaction, {
+                            mode: interaction.options.getString('mode') || 'FAST',
+                            matchday: interaction.options.getInteger('matchday') || undefined,
+                        });
+                    }
                     else if (sub === 'friendly') {
                         await cmdMatchFriendly(interaction, {
                             home: interaction.options.getString('home', true),
@@ -370,6 +385,15 @@ export async function onInteractionCreate(interaction) {
                     return;
                 case 'caps':
                     await cmdCaps(interaction, interaction.options.getString('category') || 'ORANGE');
+                    return;
+                case 'form':
+                    await cmdForm(interaction, interaction.options.getString('target') || undefined);
+                    return;
+                case 'h2h':
+                    await cmdH2H(interaction, interaction.options.getString('team1', true), interaction.options.getString('team2', true));
+                    return;
+                case 'records':
+                    await cmdRecords(interaction);
                     return;
                 case 'fantasy': {
                     const sub = interaction.options.getSubcommand();
@@ -450,6 +474,19 @@ export async function onInteractionCreate(interaction) {
                     }
                     else if (sub === 'setlogo') {
                         await cmdAdminSetLogo(interaction, interaction.options.getString('team', true), interaction.options.getString('url') || null);
+                    }
+                    else if (sub === 'formemojis') {
+                        await cmdAdminFormEmojis(interaction, {
+                            up: interaction.options.getString('up') || undefined,
+                            upright: interaction.options.getString('upright') || undefined,
+                            right: interaction.options.getString('right') || undefined,
+                            downright: interaction.options.getString('downright') || undefined,
+                            down: interaction.options.getString('down') || undefined,
+                            reset: interaction.options.getBoolean('reset') ?? undefined,
+                        });
+                    }
+                    else if (sub === 'tradedeadline') {
+                        await cmdAdminTradeDeadline(interaction, interaction.options.getInteger('matchday', true));
                     }
                     return;
                 }
@@ -1019,6 +1056,7 @@ export async function onInteractionCreate(interaction) {
                 const isTab = sub === 'tab';
                 const isMove = sub === 'move';
                 const teamId = isTab || isMove ? parts[3] : parts[2];
+                const bypassLock = interaction.guild ? isStaffOrAdmin(interaction, undefined) : false;
                 if (sub === 'card') {
                     await interaction.deferReply({ ephemeral: !interaction.channel || !('name' in interaction.channel) || !interaction.channel.name?.toLowerCase().includes('war-room') }).catch(() => { });
                 }
@@ -1036,7 +1074,7 @@ export async function onInteractionCreate(interaction) {
                 if (isMove) {
                     const dir = parts[2];
                     const playerId = parts[4];
-                    const res = await reorderPlayingXiPlayer(teamId, playerId, dir);
+                    const res = await reorderPlayingXiPlayer(teamId, playerId, dir, { bypassLock });
                     await interaction.editReply(await buildLineupBuilderPayload(teamId, {
                         tab: 'ORDER',
                         selectedPlayerId: playerId,
@@ -1045,7 +1083,7 @@ export async function onInteractionCreate(interaction) {
                     return;
                 }
                 if (sub === 'auto') {
-                    const res = await autoConfigurePlayingXi(teamId);
+                    const res = await autoConfigurePlayingXi(teamId, { bypassLock });
                     await interaction.editReply(await buildLineupBuilderPayload(teamId, { tab: 'ORDER', notice: res.message }));
                     return;
                 }
@@ -1472,6 +1510,7 @@ export async function onInteractionCreate(interaction) {
                 const team = await authorizeLineupInteraction(interaction, teamId);
                 if (!team)
                     return;
+                const bypassLock = interaction.guild ? isStaffOrAdmin(interaction, undefined) : false;
                 if (kind === 'pick') {
                     const pickedId = interaction.values[0];
                     await interaction.editReply(await buildLineupBuilderPayload(teamId, { tab: 'ORDER', selectedPlayerId: pickedId }));
@@ -1480,7 +1519,7 @@ export async function onInteractionCreate(interaction) {
                 if (kind === 'slot') {
                     const playerId = parts[3];
                     const targetIdx = Number(interaction.values[0]);
-                    const res = await reorderPlayingXiPlayer(teamId, playerId, targetIdx);
+                    const res = await reorderPlayingXiPlayer(teamId, playerId, targetIdx, { bypassLock });
                     await interaction.editReply(await buildLineupBuilderPayload(teamId, {
                         tab: 'ORDER',
                         selectedPlayerId: playerId,
@@ -1491,7 +1530,7 @@ export async function onInteractionCreate(interaction) {
                 if (kind === 'swap') {
                     const playerId = parts[3];
                     const otherId = interaction.values[0];
-                    const res = await swapPlayingXiPlayers(teamId, playerId, otherId);
+                    const res = await swapPlayingXiPlayers(teamId, playerId, otherId, { bypassLock });
                     await interaction.editReply(await buildLineupBuilderPayload(teamId, {
                         tab: 'ORDER',
                         selectedPlayerId: playerId,
@@ -1500,7 +1539,7 @@ export async function onInteractionCreate(interaction) {
                     return;
                 }
                 if (kind === 'xi') {
-                    const res = await setPlayingXiFromIds(teamId, interaction.values);
+                    const res = await setPlayingXiFromIds(teamId, interaction.values, { bypassLock });
                     await interaction.editReply(await buildLineupBuilderPayload(teamId, {
                         tab: res.success ? 'ORDER' : 'XI',
                         notice: res.message,
@@ -1509,12 +1548,12 @@ export async function onInteractionCreate(interaction) {
                 }
                 if (kind === 'cap' || kind === 'vc' || kind === 'wk') {
                     const role = kind === 'cap' ? 'CAPTAIN' : kind === 'vc' ? 'VICE_CAPTAIN' : 'WICKETKEEPER';
-                    const res = await assignTeamLeadershipRole(teamId, role, interaction.values[0]);
+                    const res = await assignTeamLeadershipRole(teamId, role, interaction.values[0], { bypassLock });
                     await interaction.editReply(await buildLineupBuilderPayload(teamId, { tab: 'ROLES', notice: res.message }));
                     return;
                 }
                 if (kind === 'subs') {
-                    const res = await setImpactSubsFromIds(teamId, interaction.values);
+                    const res = await setImpactSubsFromIds(teamId, interaction.values, { bypassLock });
                     await interaction.editReply(await buildLineupBuilderPayload(teamId, { tab: 'ROLES', notice: res.message }));
                     return;
                 }

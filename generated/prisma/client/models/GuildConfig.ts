@@ -42,6 +42,7 @@ export type GuildConfigMinAggregateOutputType = {
   bidderRoleId: string | null
   advisorRoleId: string | null
   staffRoleId: string | null
+  formEmojisJson: string | null
   slashSignature: string | null
   createdAt: Date | null
   updatedAt: Date | null
@@ -65,6 +66,7 @@ export type GuildConfigMaxAggregateOutputType = {
   bidderRoleId: string | null
   advisorRoleId: string | null
   staffRoleId: string | null
+  formEmojisJson: string | null
   slashSignature: string | null
   createdAt: Date | null
   updatedAt: Date | null
@@ -88,6 +90,7 @@ export type GuildConfigCountAggregateOutputType = {
   bidderRoleId: number
   advisorRoleId: number
   staffRoleId: number
+  formEmojisJson: number
   slashSignature: number
   createdAt: number
   updatedAt: number
@@ -113,6 +116,7 @@ export type GuildConfigMinAggregateInputType = {
   bidderRoleId?: true
   advisorRoleId?: true
   staffRoleId?: true
+  formEmojisJson?: true
   slashSignature?: true
   createdAt?: true
   updatedAt?: true
@@ -136,6 +140,7 @@ export type GuildConfigMaxAggregateInputType = {
   bidderRoleId?: true
   advisorRoleId?: true
   staffRoleId?: true
+  formEmojisJson?: true
   slashSignature?: true
   createdAt?: true
   updatedAt?: true
@@ -159,6 +164,7 @@ export type GuildConfigCountAggregateInputType = {
   bidderRoleId?: true
   advisorRoleId?: true
   staffRoleId?: true
+  formEmojisJson?: true
   slashSignature?: true
   createdAt?: true
   updatedAt?: true
@@ -255,6 +261,7 @@ export type GuildConfigGroupByOutputType = {
   bidderRoleId: string | null
   advisorRoleId: string | null
   staffRoleId: string | null
+  formEmojisJson: string
   slashSignature: string | null
   createdAt: Date
   updatedAt: Date
@@ -299,6 +306,7 @@ export type GuildConfigWhereInput = {
   bidderRoleId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   advisorRoleId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   staffRoleId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
+  formEmojisJson?: Prisma.StringFilter<"GuildConfig"> | string
   slashSignature?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   createdAt?: Prisma.DateTimeFilter<"GuildConfig"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"GuildConfig"> | Date | string
@@ -322,6 +330,7 @@ export type GuildConfigOrderByWithRelationInput = {
   bidderRoleId?: Prisma.SortOrderInput | Prisma.SortOrder
   advisorRoleId?: Prisma.SortOrderInput | Prisma.SortOrder
   staffRoleId?: Prisma.SortOrderInput | Prisma.SortOrder
+  formEmojisJson?: Prisma.SortOrder
   slashSignature?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
@@ -348,6 +357,7 @@ export type GuildConfigWhereUniqueInput = Prisma.AtLeast<{
   bidderRoleId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   advisorRoleId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   staffRoleId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
+  formEmojisJson?: Prisma.StringFilter<"GuildConfig"> | string
   slashSignature?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   createdAt?: Prisma.DateTimeFilter<"GuildConfig"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"GuildConfig"> | Date | string
@@ -371,6 +381,7 @@ export type GuildConfigOrderByWithAggregationInput = {
   bidderRoleId?: Prisma.SortOrderInput | Prisma.SortOrder
   advisorRoleId?: Prisma.SortOrderInput | Prisma.SortOrder
   staffRoleId?: Prisma.SortOrderInput | Prisma.SortOrder
+  formEmojisJson?: Prisma.SortOrder
   slashSignature?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
@@ -400,6 +411,7 @@ export type GuildConfigScalarWhereWithAggregatesInput = {
   bidderRoleId?: Prisma.StringNullableWithAggregatesFilter<"GuildConfig"> | string | null
   advisorRoleId?: Prisma.StringNullableWithAggregatesFilter<"GuildConfig"> | string | null
   staffRoleId?: Prisma.StringNullableWithAggregatesFilter<"GuildConfig"> | string | null
+  formEmojisJson?: Prisma.StringWithAggregatesFilter<"GuildConfig"> | string
   slashSignature?: Prisma.StringNullableWithAggregatesFilter<"GuildConfig"> | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"GuildConfig"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"GuildConfig"> | Date | string
@@ -423,6 +435,7 @@ export type GuildConfigCreateInput = {
   bidderRoleId?: string | null
   advisorRoleId?: string | null
   staffRoleId?: string | null
+  formEmojisJson?: string
   slashSignature?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -446,6 +459,7 @@ export type GuildConfigUncheckedCreateInput = {
   bidderRoleId?: string | null
   advisorRoleId?: string | null
   staffRoleId?: string | null
+  formEmojisJson?: string
   slashSignature?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -469,6 +483,7 @@ export type GuildConfigUpdateInput = {
   bidderRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   advisorRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   staffRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  formEmojisJson?: Prisma.StringFieldUpdateOperationsInput | string
   slashSignature?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -492,6 +507,7 @@ export type GuildConfigUncheckedUpdateInput = {
   bidderRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   advisorRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   staffRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  formEmojisJson?: Prisma.StringFieldUpdateOperationsInput | string
   slashSignature?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -515,6 +531,7 @@ export type GuildConfigCreateManyInput = {
   bidderRoleId?: string | null
   advisorRoleId?: string | null
   staffRoleId?: string | null
+  formEmojisJson?: string
   slashSignature?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -538,6 +555,7 @@ export type GuildConfigUpdateManyMutationInput = {
   bidderRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   advisorRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   staffRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  formEmojisJson?: Prisma.StringFieldUpdateOperationsInput | string
   slashSignature?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -561,6 +579,7 @@ export type GuildConfigUncheckedUpdateManyInput = {
   bidderRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   advisorRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   staffRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  formEmojisJson?: Prisma.StringFieldUpdateOperationsInput | string
   slashSignature?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -584,6 +603,7 @@ export type GuildConfigCountOrderByAggregateInput = {
   bidderRoleId?: Prisma.SortOrder
   advisorRoleId?: Prisma.SortOrder
   staffRoleId?: Prisma.SortOrder
+  formEmojisJson?: Prisma.SortOrder
   slashSignature?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
@@ -607,6 +627,7 @@ export type GuildConfigMaxOrderByAggregateInput = {
   bidderRoleId?: Prisma.SortOrder
   advisorRoleId?: Prisma.SortOrder
   staffRoleId?: Prisma.SortOrder
+  formEmojisJson?: Prisma.SortOrder
   slashSignature?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
@@ -630,6 +651,7 @@ export type GuildConfigMinOrderByAggregateInput = {
   bidderRoleId?: Prisma.SortOrder
   advisorRoleId?: Prisma.SortOrder
   staffRoleId?: Prisma.SortOrder
+  formEmojisJson?: Prisma.SortOrder
   slashSignature?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
@@ -671,6 +693,7 @@ export type GuildConfigSelect<ExtArgs extends runtime.Types.Extensions.InternalA
   bidderRoleId?: boolean
   advisorRoleId?: boolean
   staffRoleId?: boolean
+  formEmojisJson?: boolean
   slashSignature?: boolean
   createdAt?: boolean
   updatedAt?: boolean
@@ -694,6 +717,7 @@ export type GuildConfigSelectCreateManyAndReturn<ExtArgs extends runtime.Types.E
   bidderRoleId?: boolean
   advisorRoleId?: boolean
   staffRoleId?: boolean
+  formEmojisJson?: boolean
   slashSignature?: boolean
   createdAt?: boolean
   updatedAt?: boolean
@@ -717,6 +741,7 @@ export type GuildConfigSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.E
   bidderRoleId?: boolean
   advisorRoleId?: boolean
   staffRoleId?: boolean
+  formEmojisJson?: boolean
   slashSignature?: boolean
   createdAt?: boolean
   updatedAt?: boolean
@@ -740,12 +765,13 @@ export type GuildConfigSelectScalar = {
   bidderRoleId?: boolean
   advisorRoleId?: boolean
   staffRoleId?: boolean
+  formEmojisJson?: boolean
   slashSignature?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }
 
-export type GuildConfigOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"guildId" | "guildName" | "activeSeasonId" | "registrationOpen" | "autoApproveApps" | "registrationChannelId" | "auctionChannelId" | "auctionLogChannelId" | "tradeChannelId" | "calendarChannelId" | "announcementChannelId" | "matchChannelId" | "standingsChannelId" | "coachRoleId" | "bidderRoleId" | "advisorRoleId" | "staffRoleId" | "slashSignature" | "createdAt" | "updatedAt", ExtArgs["result"]["guildConfig"]>
+export type GuildConfigOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"guildId" | "guildName" | "activeSeasonId" | "registrationOpen" | "autoApproveApps" | "registrationChannelId" | "auctionChannelId" | "auctionLogChannelId" | "tradeChannelId" | "calendarChannelId" | "announcementChannelId" | "matchChannelId" | "standingsChannelId" | "coachRoleId" | "bidderRoleId" | "advisorRoleId" | "staffRoleId" | "formEmojisJson" | "slashSignature" | "createdAt" | "updatedAt", ExtArgs["result"]["guildConfig"]>
 
 export type $GuildConfigPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "GuildConfig"
@@ -768,6 +794,7 @@ export type $GuildConfigPayload<ExtArgs extends runtime.Types.Extensions.Interna
     bidderRoleId: string | null
     advisorRoleId: string | null
     staffRoleId: string | null
+    formEmojisJson: string
     slashSignature: string | null
     createdAt: Date
     updatedAt: Date
@@ -1211,6 +1238,7 @@ export interface GuildConfigFieldRefs {
   readonly bidderRoleId: Prisma.FieldRef<"GuildConfig", 'String'>
   readonly advisorRoleId: Prisma.FieldRef<"GuildConfig", 'String'>
   readonly staffRoleId: Prisma.FieldRef<"GuildConfig", 'String'>
+  readonly formEmojisJson: Prisma.FieldRef<"GuildConfig", 'String'>
   readonly slashSignature: Prisma.FieldRef<"GuildConfig", 'String'>
   readonly createdAt: Prisma.FieldRef<"GuildConfig", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"GuildConfig", 'DateTime'>

@@ -3,6 +3,7 @@ import { formatLakhs, formatPlayerRoleTag } from '../utils/formatters.js';
 import { loadTeamLogoImage, loadThemeBackgroundImage } from '../utils/teamAssets.js';
 import { loadPlayerPortraitImage } from '../services/playerImageService.js';
 import { cleanCanvasText, drawCircularPortrait, drawContainedLogo, ensureRendererFonts, roundRect, truncateText, } from './canvasHelpers.js';
+import { drawFormArrowBadge } from './formRenderer.js';
 ensureRendererFonts();
 /**
  * Renders a LeagueMaster Meridian Stats (1152x864) Player Card with 0-100 ratings,
@@ -125,6 +126,9 @@ export async function renderIplPlayerStatsCard(opts) {
     const cx = 876;
     const cy = 418.5;
     drawCircularPortrait(ctx, portrait, cx, cy, 92, p.name, '#facc15');
+    if (opts.formTier) {
+        drawFormArrowBadge(ctx, cx + 76, cy + 68, 22, opts.formTier);
+    }
     ctx.save();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';

@@ -5,9 +5,9 @@ import { beginPendingAuctionBid, getPendingSeasonIdForChannel, placeAuctionBid, 
 import { handleCricVerseGitPull, handleCricVerseGitPullBack } from '../services/gitService.js';
 import { GENERAL_COMMANDS_LOCKED_MSG, isAuctionHallChannel, isGeneralChannel, isGeneralCommandAttempt, isOwnerUser, } from '../utils/discordHelpers.js';
 import { logger } from '../utils/logger.js';
-import { cmdCoManagerAssign, cmdCoManagerLeave, cmdCoManagerPanel, cmdCoManagerRemove, cmdCoManagerWork, cmdHelp, cmdIconBoard, cmdIconList, cmdIconPick, cmdIconRelease, cmdIconToggle, cmdLineupAuto, cmdLineupBuilder, cmdLineupLeadership, cmdLineupSet, cmdLineupView, cmdPlayerSearch, cmdPlayerView, cmdRegister, cmdRelease, cmdRetain, cmdRetainables, cmdRetentionsList, cmdSetup, cmdSquad, cmdTactics, cmdTeamInfo, cmdTeams, cmdTradeList, cmdTradePropose, cmdTradeRespond, } from '../handlers/leagueHandlers.js';
-import { cmdAuctionBidder, cmdAuctionContinue, cmdAuctionHelper, cmdAuctionNext, cmdAuctionNominate, cmdAuctionPause, cmdAuctionPick, cmdAuctionPoolMode, cmdAuctionPools, cmdAuctionRoomLock, cmdAuctionSneakPeek, cmdAuctionSold, cmdAuctionStart, cmdAuctionStatus, cmdAuctionStop, cmdAuctionTimer, cmdAuctionUnsold, cmdBid, cmdCaps, cmdFantasyLb, cmdFantasyMy, cmdFantasyPick, cmdMatchFriendly, cmdMatchScorecard, cmdMatchSim, cmdOdds, cmdPredictPlace, cmdPredictWallet, cmdScheduleBracket, cmdScheduleCalendar, cmdScheduleGenerate, cmdScheduleGroups, cmdScheduleList, cmdSchedulePlayoffs, cmdStandings, } from '../handlers/auctionAndMatchHandlers.js';
-import { cmdAdminAdvisor, cmdAdminAssign, cmdAdminAssistant, cmdAdminAutoFillSquads, cmdAdminLoadEftp, cmdAdminLockRetentions, cmdAdminMegaAuction, cmdAdminNewSeason, cmdAdminPurse, cmdAdminRegistration, cmdAdminResetAuction, cmdAdminSack, cmdAdminSetLogo, cmdAdminStimulus, cmdAdminTrades, } from '../handlers/adminHandlers.js';
+import { cmdCoManagerAssign, cmdCoManagerLeave, cmdCoManagerPanel, cmdCoManagerRemove, cmdCoManagerWork, cmdForm, cmdHelp, cmdIconBoard, cmdIconList, cmdIconPick, cmdIconRelease, cmdIconToggle, cmdLineupAuto, cmdLineupBuilder, cmdLineupLeadership, cmdLineupSet, cmdLineupView, cmdPlayerSearch, cmdPlayerView, cmdRegister, cmdRelease, cmdRetain, cmdRetainables, cmdRetentionsList, cmdSetup, cmdSquad, cmdTactics, cmdTeamInfo, cmdTeams, cmdTradeList, cmdTradePropose, cmdTradeRespond, } from '../handlers/leagueHandlers.js';
+import { cmdAuctionBidder, cmdAuctionContinue, cmdAuctionHelper, cmdAuctionNext, cmdAuctionNominate, cmdAuctionPause, cmdAuctionPick, cmdAuctionPoolMode, cmdAuctionPools, cmdAuctionRoomLock, cmdAuctionSneakPeek, cmdAuctionSold, cmdAuctionStart, cmdAuctionStatus, cmdAuctionStop, cmdAuctionTimer, cmdAuctionUnsold, cmdBid, cmdCaps, cmdFantasyLb, cmdFantasyMy, cmdFantasyPick, cmdH2H, cmdLineupLock, cmdMatchFriendly, cmdMatchScorecard, cmdMatchSim, cmdMatchSimMatchday, cmdMatchdayDigest, cmdOdds, cmdPredictPlace, cmdPredictWallet, cmdRecords, cmdScheduleBracket, cmdScheduleCalendar, cmdScheduleGenerate, cmdScheduleGroups, cmdScheduleList, cmdSchedulePlayoffs, cmdScheduleSetGroup, cmdStandings, } from '../handlers/auctionAndMatchHandlers.js';
+import { cmdAdminAdvisor, cmdAdminAssign, cmdAdminAssistant, cmdAdminAutoFillSquads, cmdAdminFormEmojis, cmdAdminLoadEftp, cmdAdminLockRetentions, cmdAdminMegaAuction, cmdAdminNewSeason, cmdAdminPurse, cmdAdminRegistration, cmdAdminResetAuction, cmdAdminSack, cmdAdminSetLogo, cmdAdminStimulus, cmdAdminTradeDeadline, cmdAdminTrades, } from '../handlers/adminHandlers.js';
 const PREFIX = '-';
 const AUCTION_CHAT_BID_REGEX = /^₹?\s*(\d+(?:\.\d+)?)\s*(?:cr|crores?|l|lakhs?)?$/i;
 async function tryHandleAuctionChatBid(message, content) {
@@ -580,6 +580,43 @@ export async function onMessageCreate(message) {
             case 'playoffs':
                 await cmdSchedulePlayoffs(message);
                 return;
+            case 'setgroup':
+                await cmdScheduleSetGroup(message, args[0] || '', args[1] || '');
+                return;
+            case 'lineuplock': {
+                const arg0 = args[0]?.toLowerCase();
+                const locked = arg0 ? !['off', 'false', 'unlock', '0'].includes(arg0) : undefined;
+                await cmdLineupLock(message, locked);
+                return;
+            }
+            case 'digest':
+            case 'potd': {
+                const md = args[0] && /^\d+$/.test(args[0]) ? Number(args[0]) : undefined;
+                await cmdMatchdayDigest(message, md);
+                return;
+            }
+            case 'form':
+                await cmdForm(message, args.join(' ') || undefined);
+                return;
+            case 'h2h':
+                await cmdH2H(message, args[0] || '', args[1] || '');
+                return;
+            case 'records':
+                await cmdRecords(message);
+                return;
+            case 'awards':
+                await cmdCaps(message, 'AWARDS');
+                return;
+            case 'simmd':
+            case 'simmatchday': {
+                const live = args.some((a) => a.toLowerCase() === 'live');
+                const md = args.find((a) => /^\d+$/.test(a));
+                await cmdMatchSimMatchday(message, {
+                    mode: live ? 'LIVE' : 'FAST',
+                    matchday: md ? Number(md) : undefined,
+                });
+                return;
+            }
             case 'sim':
             case 'match': {
                 if (args[0]?.toLowerCase() === 'friendly') {
@@ -638,7 +675,9 @@ export async function onMessageCreate(message) {
                         ? 'MVP'
                         : args[0]?.toLowerCase() === 'sixes'
                             ? 'SIXES'
-                            : 'ORANGE');
+                            : args[0]?.toLowerCase() === 'awards'
+                                ? 'AWARDS'
+                                : 'ORANGE');
                 return;
             case 'orange':
                 await cmdCaps(message, 'ORANGE');
@@ -769,6 +808,21 @@ export async function onMessageCreate(message) {
                         return;
                     }
                     await cmdAdminSetLogo(message, args[0], args[1] || null);
+                }
+                else if (sub === 'formemojis') {
+                    const reset = args.some((a) => a.toLowerCase() === 'reset');
+                    await cmdAdminFormEmojis(message, {
+                        up: args[0] && !reset ? args[0] : undefined,
+                        upright: args[1] && !reset ? args[1] : undefined,
+                        right: args[2] && !reset ? args[2] : undefined,
+                        downright: args[3] && !reset ? args[3] : undefined,
+                        down: args[4] && !reset ? args[4] : undefined,
+                        reset,
+                    });
+                }
+                else if (sub === 'tradedeadline' || sub === 'deadline') {
+                    const md = args[0] && /^\d+$/.test(args[0]) ? Number(args[0]) : 9;
+                    await cmdAdminTradeDeadline(message, md);
                 }
                 else {
                     await cmdHelp(message);

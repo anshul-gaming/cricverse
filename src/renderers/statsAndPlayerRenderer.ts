@@ -11,6 +11,7 @@ import {
   roundRect,
   truncateText,
 } from './canvasHelpers.js';
+import { drawFormArrowBadge } from './formRenderer.js';
 
 ensureRendererFonts();
 
@@ -37,6 +38,7 @@ export async function renderIplPlayerStatsCard(opts: {
   teamLogoUrl?: string | null;
   priceLakhs?: number | null;
   seasonStats?: PlayerSeasonStatsInput | null;
+  formTier?: number | null;
 }): Promise<Buffer> {
   const { player: p } = opts;
   const [portrait, teamLogo, bgImg] = await Promise.all([
@@ -169,6 +171,9 @@ export async function renderIplPlayerStatsCard(opts: {
   const cx = 876;
   const cy = 418.5;
   drawCircularPortrait(ctx, portrait, cx, cy, 92, p.name, '#facc15');
+  if (opts.formTier) {
+    drawFormArrowBadge(ctx, cx + 76, cy + 68, 22, opts.formTier);
+  }
 
   ctx.save();
   ctx.textAlign = 'center';

@@ -7,11 +7,13 @@ import { computeNetRunRate, formatBowlingStyleLabel, formatLakhs, formatNrr, for
 import { renderIplPlayerStatsCard } from '../renderers/statsAndPlayerRenderer.js';
 import { renderTeamInfoCard } from '../renderers/teamInfoRenderer.js';
 import { mapPlayersToLineupCard, renderTeamLineupShowcaseCard } from '../renderers/lineupRenderer.js';
+import { renderPlayerFormTrendCard, renderSeasonFormBoardCard } from '../renderers/formRenderer.js';
 import { getTeamLogoAttachment } from '../utils/teamAssets.js';
 import { getPlayerPhotoUrl } from '../services/playerImageService.js';
 import { syncEftpServerStructure } from '../services/serverSetupService.js';
 import { deferIfSlash, getSourceGuildId, getSourceUser, isStaffOrAdmin, replySource, } from '../utils/discordHelpers.js';
 import { getActiveLiveConditionSnapshotForTeam } from '../services/liveMatchConsole.js';
+import { clampFormTier, defaultFallbackEmojiMap, getFormMeta, getSeasonFormOverview, parseRecentFormJson, resolveGuildFormEmojis, } from '../services/formService.js';
 import { getOrCreateActiveSeason } from '../services/seasonService.js';
 import { findPlayerByQuery, searchPlayers } from '../services/playerService.js';
 import { CO_MANAGER_PRESETS, DUTY_META, MAX_CO_MANAGERS_PER_TEAM, assignOrUpdateTeamCoManager, formatTeamStaffInline, getEffectiveBidderId, isMemberAdvisor, parseCoManagers, removeTeamCoManager, resolveCoManagerPresetKey, resolveUserTeam, submitManagerApplication, updateCoManagerDuties, } from '../services/registrationService.js';
@@ -56,12 +58,13 @@ export async function cmdHelp(src) {
             '• `/lineup view|auto` (`-lineup`) — Broadcast XI PNG graphic & Auto-Optimal XI *(max 4 Overseas + 5th Impact Sub)*\n' +
             '• `/tactics` (`-tactics`) — **Private War Room** phase tactics, per-batter tempo/intent, per-bowler fields/plans, vs-batsman matchups & Over 1–20 planner',
     }, {
-        name: '🏆 Season, Calendar, Stadiums & Playoffs',
+        name: '🏆 Season, Calendar, Stadiums & Official Reports',
         value: '• `-fixtures [1..16]` / `-fixtures mine` / `-fixtures <team>` (`/schedule list|mine`) — Matchdays & Stadium links\n' +
+            '• `/form [target]` (`-form [team|hot|cold|player]`) — **5-Arrow Form Tracker** & 5-match trend graphs\n' +
+            '• `/h2h <team1> <team2>` (`-h2h mi csk`) • `/records` (`-records`) — Club Rivalries & League Record Book\n' +
             '• `/schedule groups` (`-groups`) • `/schedule bracket` (`-bracket`) • `-results [md]` • `#calendar`\n' +
-            '• `/match sim|friendly` • `/schedule generate|calendar|playoffs` — *(Head Admin & Owner only; streams in Home Stadium channels!)*\n' +
-            '• `/standings` (`-pt`) • `/caps` (`-caps`) • `/match scorecard` (`-scorecard`)\n' +
-            '• `/fantasy pick|my|list|lb` (`-fantasy ...`) • `/predict` & `/odds` (`-bet`, `-odds`)',
+            '• `/match sim|sim_matchday|friendly` • `/schedule generate|setgroup|calendar|playoffs` — *(Head Admin & Owner only)*\n' +
+            '• `/standings` (`-pt`) • `/caps` (`-caps`) • `/match scorecard` (`-scorecard`) • `/fantasy` & `/predict`',
     }, {
         name: '⚙️ Commissioner / Admin',
         value: '• `/setup` • `/admin megaauction` • `/admin loadeftp` • `/admin stimulus <bonus> [threshold]`\n' +
@@ -438,7 +441,7 @@ export async function cmdPlayerView(src, query) {
         await replySource(src, `❌ Player matching \`${query}\` not found in the real player database.`);
         return;
     }
-    const [owner, seasonStat, photoUrl] = await Promise.all([
+    const [owner, seasonStat, photoUrl, emojiMap] = await Promise.all([
         prisma.teamRosterPlayer.findUnique({
             where: { seasonId_playerId: { seasonId: season.id, playerId: player.id } },
             include: { team: true },
@@ -447,13 +450,18 @@ export async function cmdPlayerView(src, query) {
             where: { seasonId_playerId: { seasonId: season.id, playerId: player.id } },
         }),
         getPlayerPhotoUrl(player.name).catch(() => null),
+        resolveGuildFormEmojis({ guildId, guild: src.guild, client: src.client }),
     ]);
+    const playerFormTier = clampFormTier(owner?.formTier ?? 3);
+    const playerFormMeta = getFormMeta(playerFormTier);
+    const playerFormEmoji = emojiMap[playerFormTier];
     const png = await renderIplPlayerStatsCard({
         player,
         teamCode: owner?.team.code || null,
         teamName: owner?.team.name || null,
         teamLogoUrl: owner?.team.logoUrl || null,
         priceLakhs: owner?.priceLakhs || null,
+        formTier: owner ? playerFormTier : null,
         seasonStats: seasonStat
             ? {
                 runs: seasonStat.runs,
@@ -473,6 +481,7 @@ export async function cmdPlayerView(src, query) {
         .setTitle(`🏏 ${player.name} — OVR ${player.overallRating}/100`)
         .setDescription(`**${formatPlayerRoleTag(player)}** • ${player.isOverseas ? `✈️ ${player.country}` : '🇮🇳 India'}${player.isUncapped ? ' (Uncapped)' : ''} • Age ${player.age}\n` +
         `**Batting:** ${player.battingHand} (${player.battingOrderHint.replace('_', ' ')}) • **Bowling:** ${formatBowlingStyleLabel(player.bowlingStyle)}\n` +
+        (owner ? `**Form:** ${playerFormEmoji} **${playerFormMeta.label}** (${playerFormMeta.ovrDelta >= 0 ? '+' : ''}${playerFormMeta.ovrDelta} OVR) • **Fatigue:** ${owner.fatigueLoad}%\n` : '') +
         `**Status:** ${owner ? `${owner.team.emoji} **${owner.team.name}** (${formatLakhs(owner.priceLakhs)})` : `🔨 Auction Pool — Base ${formatLakhs(player.basePriceLakhs)} • Est. Retention ${formatLakhs(computeStatBasedRetentionPriceLakhs(player))}`}`)
         .addFields({
         name: 'Core Ratings (0–100)',
@@ -646,6 +655,7 @@ export async function cmdSquad(src, teamArg) {
         await replySource(src, `❌ Team \`${code}\` not found.`);
         return;
     }
+    const emojiMap = await resolveGuildFormEmojis({ guildId, guild: src.guild, client: src.client });
     const byCat = {
         Batters: [],
         Wicketkeepers: [],
@@ -656,7 +666,9 @@ export async function cmdSquad(src, teamArg) {
     for (const r of team.roster) {
         if (r.player.isOverseas)
             overseasCount++;
+        const fTier = clampFormTier(r.formTier);
         const badges = [
+            emojiMap[fTier],
             r.player.isOverseas ? '✈️' : '🇮🇳',
             r.player.id === team.captainPlayerId ? '**(C)**' : '',
             r.player.id === team.viceCaptainPlayerId ? '**(VC)**' : '',
@@ -664,7 +676,7 @@ export async function cmdSquad(src, teamArg) {
         ]
             .filter(Boolean)
             .join(' ');
-        const line = `• **${r.player.name}** ${badges} — OVR **${r.player.overallRating}** (${formatLakhs(r.priceLakhs)})`;
+        const line = `• **${r.player.name}** ${badges} — OVR **${r.player.overallRating}**${r.fatigueLoad >= 60 ? ` *(😴${r.fatigueLoad}%)*` : ''} (${formatLakhs(r.priceLakhs)})`;
         const key = r.player.retentionCategory || 'Batters';
         (byCat[key] || byCat.Batters).push(line);
     }
@@ -712,9 +724,16 @@ export async function cmdLineupView(src, teamArg) {
 }
 export async function buildLineupCardPayload(team, opts = {}) {
     const { xi, subs, capId, vcId, wkId, isSavedCustom } = resolveTeamXiAndSubs(team);
+    const emojiMap = opts.emojiMap ||
+        (await resolveGuildFormEmojis({ guildId: team.guildId }).catch(() => defaultFallbackEmojiMap()));
+    const rosterByPlayerId = new Map(team.roster.map((r) => [r.playerId, r]));
+    const formTierByPlayerId = new Map(team.roster.map((r) => [r.playerId, clampFormTier(r.formTier)]));
     const xiText = xi
         .map((p, i) => {
+        const fEmoji = emojiMap[formTierByPlayerId.get(p.id) ?? 3] || '';
+        const fat = rosterByPlayerId.get(p.id)?.fatigueLoad ?? 0;
         const tags = [
+            fEmoji,
             p.id === capId ? '(C)' : '',
             p.id === vcId ? '(VC)' : '',
             p.id === wkId ? '(WK)' : '',
@@ -722,11 +741,11 @@ export async function buildLineupCardPayload(team, opts = {}) {
         ]
             .filter(Boolean)
             .join(' ');
-        return `${String(i + 1).padStart(2, '0')}. **${p.name}** ${tags} — ${formatPlayerRoleTag(p)} (OVR ${p.overallRating})`;
+        return `${String(i + 1).padStart(2, '0')}. **${p.name}** ${tags} — ${formatPlayerRoleTag(p)} (OVR ${p.overallRating}${fat >= 60 ? ` • 😴${fat}%` : ''})`;
     })
         .join('\n');
     const subsText = subs
-        .map((p) => `• **${p.name}** ${p.isOverseas ? '✈️' : ''} (${formatPlayerRoleTag(p)} • OVR ${p.overallRating})`)
+        .map((p) => `• **${p.name}** ${emojiMap[formTierByPlayerId.get(p.id) ?? 3] || ''}${p.isOverseas ? ' ✈️' : ''} (${formatPlayerRoleTag(p)} • OVR ${p.overallRating})`)
         .join('\n');
     const lineupPng = await renderTeamLineupShowcaseCard({
         code: team.code,
@@ -735,8 +754,8 @@ export async function buildLineupCardPayload(team, opts = {}) {
         logoUrl: team.logoUrl,
         subtitle: `${isSavedCustom ? 'CONFIDENTIAL MANAGER XI' : 'AUTO-OPTIMAL XI'} • HOME: ${team.homeVenue}`,
         badgeText: `${team.code} PLAYING XI`,
-        xi: mapPlayersToLineupCard(xi, { captainId: capId, viceCaptainId: vcId, keeperId: wkId }),
-        subs: mapPlayersToLineupCard(subs, {}),
+        xi: mapPlayersToLineupCard(xi, { captainId: capId, viceCaptainId: vcId, keeperId: wkId, formTierByPlayerId }),
+        subs: mapPlayersToLineupCard(subs, { formTierByPlayerId }),
     }).catch(() => null);
     const xiOsCount = xi.filter((p) => p.isOverseas).length;
     const embed = new EmbedBuilder()
@@ -776,6 +795,8 @@ export async function buildLineupBuilderPayload(teamId, opts = {}) {
     const { xi, subs, bench, capId, vcId, wkId, isSavedCustom } = resolveTeamXiAndSubs(team);
     const xiOsCount = xi.filter((p) => p.isOverseas).length;
     const subSet = new Set(subs.map((s) => s.id));
+    const emojiMap = await resolveGuildFormEmojis({ guildId: team.guildId }).catch(() => defaultFallbackEmojiMap());
+    const rosterByPlayerId = new Map(team.roster.map((r) => [r.playerId, r]));
     const selectedPlayer = (opts.selectedPlayerId && xi.find((p) => p.id === opts.selectedPlayerId)) ||
         xi[0] ||
         null;
@@ -783,7 +804,9 @@ export async function buildLineupBuilderPayload(teamId, opts = {}) {
     const xiLines = xi
         .map((p, i) => {
         const isSelected = tab === 'ORDER' && selectedPlayer?.id === p.id;
+        const fEmoji = emojiMap[clampFormTier(rosterByPlayerId.get(p.id)?.formTier)] || '';
         const tags = [
+            fEmoji,
             p.id === capId ? '(C)' : '',
             p.id === vcId ? '(VC)' : '',
             p.id === wkId ? '(WK)' : '',
@@ -801,7 +824,7 @@ export async function buildLineupBuilderPayload(teamId, opts = {}) {
             .slice()
             .sort((a, b) => Number(subSet.has(b.id)) - Number(subSet.has(a.id)) || b.overallRating - a.overallRating)
             .slice(0, 14)
-            .map((p) => `${subSet.has(p.id) ? '🔄' : '•'} ${p.name}${p.isOverseas ? ' ✈️' : ''} (${formatPlayerRoleTag(p)} ${p.overallRating})`)
+            .map((p) => `${subSet.has(p.id) ? '🔄' : '•'} ${emojiMap[clampFormTier(rosterByPlayerId.get(p.id)?.formTier)] || ''} ${p.name}${p.isOverseas ? ' ✈️' : ''} (${formatPlayerRoleTag(p)} ${p.overallRating})`)
             .join(', ')
         : '*No extra bench players*';
     const navRow = new ActionRowBuilder().addComponents(new ButtonBuilder()
@@ -2209,4 +2232,130 @@ export async function cmdTradeRespond(src, tradeId, action) {
         memberRoleIds: getSourceRoleIds(src),
     });
     await replySource(src, { content: res.message, ephemeral: !res.success || action !== 'ACCEPT' });
+}
+export async function cmdForm(src, targetArg) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    await deferIfSlash(src, false);
+    const [{ season }, emojis] = await Promise.all([
+        getOrCreateActiveSeason(guildId),
+        resolveGuildFormEmojis({ guildId, guild: src.guild, client: src.client }),
+    ]);
+    const query = targetArg?.trim();
+    const teamCode = query ? resolveTeamCode(query) : null;
+    // 1) Franchise-wide form tracker (e.g. `-form mi` or `-form mine`)
+    if (teamCode || (query && ['mine', 'my'].includes(query.toLowerCase()))) {
+        const code = teamCode ||
+            (await resolveUserTeam(season.id, getSourceUser(src).id, getSourceRoleIds(src)))?.code;
+        if (!code) {
+            await replySource(src, '❌ Specify a team code (e.g. `-form mi`) or player name (e.g. `-form Kohli`).');
+            return;
+        }
+        const team = await getTeamWithSquad(season.id, code);
+        if (!team) {
+            await replySource(src, `❌ Franchise \`${code}\` not found.`);
+            return;
+        }
+        const sortedRoster = [...team.roster].sort((a, b) => b.formTier - a.formTier || b.formScore - a.formScore || b.player.overallRating - a.player.overallRating);
+        const lines = sortedRoster.map((r) => {
+            const fTier = clampFormTier(r.formTier);
+            const meta = getFormMeta(fTier);
+            const recent = parseRecentFormJson(r.recentFormJson);
+            const trend = recent.length > 0 ? recent.map((m) => emojis[m.tier]).join(' ') : '*No matches yet*';
+            const fatTag = r.fatigueLoad >= 60 ? ` • 😴 ${r.fatigueLoad}%` : '';
+            return `${emojis[fTier]} **${r.player.name}** — ${meta.label} (\`${meta.ovrDelta >= 0 ? '+' : ''}${meta.ovrDelta} OVR\`) • Recent: ${trend}${fatTag}`;
+        });
+        const embed = new EmbedBuilder()
+            .setColor(team.colorHex)
+            .setTitle(`📈 ${team.emoji} ${team.name} — Squad Form & Fatigue Tracker`)
+            .setDescription(`**5-Tier Legend:** ${emojis[5]} Peak (+5) • ${emojis[4]} Good (+3) • ${emojis[3]} Steady (0) • ${emojis[2]} Cold (-3) • ${emojis[1]} Slump (-6)\n\n` +
+            (lines.join('\n').slice(0, 3850) || '*Empty squad*'))
+            .setFooter({ text: 'Use /form <player name> for a 5-match Form Graph PNG!' });
+        await replySource(src, { embeds: [embed] });
+        return;
+    }
+    // 2) Single-player 5-match Form Trend Graph PNG
+    if (query && !['hot', 'cold', 'all', 'league', 'leaders'].includes(query.toLowerCase())) {
+        const player = await findPlayerByQuery(query);
+        if (player) {
+            const rosterRow = await prisma.teamRosterPlayer.findUnique({
+                where: { seasonId_playerId: { seasonId: season.id, playerId: player.id } },
+                include: { team: true },
+            });
+            const fTier = clampFormTier(rosterRow?.formTier ?? 3);
+            const fMeta = getFormMeta(fTier);
+            const recent = parseRecentFormJson(rosterRow?.recentFormJson);
+            const png = await renderPlayerFormTrendCard({
+                playerName: player.name,
+                teamCode: rosterRow?.team.code || null,
+                teamName: rosterRow?.team.name || null,
+                teamLogoUrl: rosterRow?.team.logoUrl || null,
+                baseOvr: player.overallRating,
+                formTier: fTier,
+                formScore: rosterRow?.formScore ?? 0,
+                fatigueLoad: rosterRow?.fatigueLoad ?? 0,
+                recentMatches: recent,
+            }).catch(() => null);
+            const recentLines = recent.length > 0
+                ? recent.map((m) => `${emojis[m.tier]} **MD ${m.md} (#${m.matchNo}):** **${m.rating.toFixed(1)}/10** — ${m.summary}`).join('\n')
+                : '*No completed matches yet this season.*';
+            const embed = new EmbedBuilder()
+                .setColor(fMeta.colorHex)
+                .setTitle(`${emojis[fTier]} ${player.name} — Match Form Profile`)
+                .setDescription(`**Current Form:** ${emojis[fTier]} **${fMeta.label}** (\`${fMeta.ovrDelta >= 0 ? '+' : ''}${fMeta.ovrDelta} OVR\` • Momentum \`${(rosterRow?.formScore ?? 0).toFixed(1)}\`)\n` +
+                `**Workload Fatigue:** **${rosterRow?.fatigueLoad ?? 0}%**\n\n` +
+                `**Last 5 Matches:**\n${recentLines}`);
+            if (png) {
+                const att = new AttachmentBuilder(png, { name: `form_${player.slug}.png` });
+                embed.setImage(`attachment://form_${player.slug}.png`);
+                await replySource(src, { embeds: [embed], files: [att] });
+            }
+            else {
+                await replySource(src, { embeds: [embed] });
+            }
+            return;
+        }
+    }
+    // 3) League-wide Hot Form vs Slump Leaderboard + Visual Form Board PNG
+    const overview = await getSeasonFormOverview(season.id);
+    const fmtEntry = (e) => {
+        const t = clampFormTier(e.formTier);
+        const meta = getFormMeta(t);
+        const last = parseRecentFormJson(e.recentFormJson).slice(-1)[0];
+        return `${emojis[t]} **${e.player.name}** (${e.team.code}) — ${meta.ovrDelta >= 0 ? '+' : ''}${meta.ovrDelta} OVR • Score \`${e.formScore >= 0 ? '+' : ''}${e.formScore.toFixed(1)}\`${last ? ` *(${last.summary})*` : ''}`;
+    };
+    const hotList = (overview.hotPlayers.length > 0 ? overview.hotPlayers : overview.allEntries).slice(0, 6);
+    const coldList = (overview.coldPlayers.length > 0 ? overview.coldPlayers : overview.allEntries.slice().reverse()).slice(0, 6);
+    const toBoardRows = (list) => list.map((e) => {
+        const last = parseRecentFormJson(e.recentFormJson).slice(-1)[0];
+        return {
+            playerName: e.player.name,
+            teamCode: e.team.code,
+            teamLogoUrl: e.team.logoUrl,
+            formTier: clampFormTier(e.formTier),
+            formScore: e.formScore,
+            baseOvr: e.player.overallRating,
+            fatigueLoad: e.fatigueLoad,
+            lastSummary: last?.summary || 'Ready',
+        };
+    });
+    const png = await renderSeasonFormBoardCard(season.name, toBoardRows(hotList), toBoardRows(coldList)).catch(() => null);
+    const fatigueLines = overview.highFatigue.length > 0
+        ? overview.highFatigue.map((f) => `😴 **${f.player.name}** (${f.team.code}) — **${f.fatigueLoad}%** strain`).join('\n')
+        : '*All squads well rested.*';
+    const embed = new EmbedBuilder()
+        .setColor('#00E59B')
+        .setTitle(`📈 ${season.name} — League Form & Workload Tracker`)
+        .setDescription(`**Form Arrow Legend:** ${emojis[5]} Peak (+5) • ${emojis[4]} Good (+3) • ${emojis[3]} Steady (0) • ${emojis[2]} Cold (-3) • ${emojis[1]} Slump (-6)\n` +
+        `Use \`/form <team>\` for squad arrows or \`/form <player>\` for a 5-Match Trend PNG!`)
+        .addFields({ name: `${emojis[5]} Hottest Form`, value: hotList.map(fmtEntry).join('\n').slice(0, 1020) || '*Play matches to build form!*' }, { name: `${emojis[1]} Cold & Slump Watch`, value: coldList.map(fmtEntry).join('\n').slice(0, 1020) || '*None yet.*' }, { name: '🔋 High Workload / Rest Watch', value: fatigueLines.slice(0, 1020) });
+    if (png) {
+        const att = new AttachmentBuilder(png, { name: 'league_form_board.png' });
+        embed.setImage('attachment://league_form_board.png');
+        await replySource(src, { embeds: [embed], files: [att] });
+    }
+    else {
+        await replySource(src, { embeds: [embed] });
+    }
 }

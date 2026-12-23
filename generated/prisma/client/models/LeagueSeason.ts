@@ -34,6 +34,7 @@ export type LeagueSeasonAvgAggregateOutputType = {
   minSquadSize: number | null
   maxSquadSize: number | null
   maxOverseasSquad: number | null
+  tradeDeadlineMd: number | null
 }
 
 export type LeagueSeasonSumAggregateOutputType = {
@@ -44,6 +45,7 @@ export type LeagueSeasonSumAggregateOutputType = {
   minSquadSize: number | null
   maxSquadSize: number | null
   maxOverseasSquad: number | null
+  tradeDeadlineMd: number | null
 }
 
 export type LeagueSeasonMinAggregateOutputType = {
@@ -64,6 +66,8 @@ export type LeagueSeasonMinAggregateOutputType = {
   maxSquadSize: number | null
   maxOverseasSquad: number | null
   retentionLocked: boolean | null
+  lineupsLocked: boolean | null
+  tradeDeadlineMd: number | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -86,6 +90,8 @@ export type LeagueSeasonMaxAggregateOutputType = {
   maxSquadSize: number | null
   maxOverseasSquad: number | null
   retentionLocked: boolean | null
+  lineupsLocked: boolean | null
+  tradeDeadlineMd: number | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -108,6 +114,8 @@ export type LeagueSeasonCountAggregateOutputType = {
   maxSquadSize: number
   maxOverseasSquad: number
   retentionLocked: number
+  lineupsLocked: number
+  tradeDeadlineMd: number
   createdAt: number
   updatedAt: number
   _all: number
@@ -122,6 +130,7 @@ export type LeagueSeasonAvgAggregateInputType = {
   minSquadSize?: true
   maxSquadSize?: true
   maxOverseasSquad?: true
+  tradeDeadlineMd?: true
 }
 
 export type LeagueSeasonSumAggregateInputType = {
@@ -132,6 +141,7 @@ export type LeagueSeasonSumAggregateInputType = {
   minSquadSize?: true
   maxSquadSize?: true
   maxOverseasSquad?: true
+  tradeDeadlineMd?: true
 }
 
 export type LeagueSeasonMinAggregateInputType = {
@@ -152,6 +162,8 @@ export type LeagueSeasonMinAggregateInputType = {
   maxSquadSize?: true
   maxOverseasSquad?: true
   retentionLocked?: true
+  lineupsLocked?: true
+  tradeDeadlineMd?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -174,6 +186,8 @@ export type LeagueSeasonMaxAggregateInputType = {
   maxSquadSize?: true
   maxOverseasSquad?: true
   retentionLocked?: true
+  lineupsLocked?: true
+  tradeDeadlineMd?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -196,6 +210,8 @@ export type LeagueSeasonCountAggregateInputType = {
   maxSquadSize?: true
   maxOverseasSquad?: true
   retentionLocked?: true
+  lineupsLocked?: true
+  tradeDeadlineMd?: true
   createdAt?: true
   updatedAt?: true
   _all?: true
@@ -305,6 +321,8 @@ export type LeagueSeasonGroupByOutputType = {
   maxSquadSize: number
   maxOverseasSquad: number
   retentionLocked: boolean
+  lineupsLocked: boolean
+  tradeDeadlineMd: number
   createdAt: Date
   updatedAt: Date
   _count: LeagueSeasonCountAggregateOutputType | null
@@ -350,6 +368,8 @@ export type LeagueSeasonWhereInput = {
   maxSquadSize?: Prisma.IntFilter<"LeagueSeason"> | number
   maxOverseasSquad?: Prisma.IntFilter<"LeagueSeason"> | number
   retentionLocked?: Prisma.BoolFilter<"LeagueSeason"> | boolean
+  lineupsLocked?: Prisma.BoolFilter<"LeagueSeason"> | boolean
+  tradeDeadlineMd?: Prisma.IntFilter<"LeagueSeason"> | number
   createdAt?: Prisma.DateTimeFilter<"LeagueSeason"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"LeagueSeason"> | Date | string
   teams?: Prisma.FranchiseTeamListRelationFilter
@@ -383,6 +403,8 @@ export type LeagueSeasonOrderByWithRelationInput = {
   maxSquadSize?: Prisma.SortOrder
   maxOverseasSquad?: Prisma.SortOrder
   retentionLocked?: Prisma.SortOrder
+  lineupsLocked?: Prisma.SortOrder
+  tradeDeadlineMd?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   teams?: Prisma.FranchiseTeamOrderByRelationAggregateInput
@@ -420,6 +442,8 @@ export type LeagueSeasonWhereUniqueInput = Prisma.AtLeast<{
   maxSquadSize?: Prisma.IntFilter<"LeagueSeason"> | number
   maxOverseasSquad?: Prisma.IntFilter<"LeagueSeason"> | number
   retentionLocked?: Prisma.BoolFilter<"LeagueSeason"> | boolean
+  lineupsLocked?: Prisma.BoolFilter<"LeagueSeason"> | boolean
+  tradeDeadlineMd?: Prisma.IntFilter<"LeagueSeason"> | number
   createdAt?: Prisma.DateTimeFilter<"LeagueSeason"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"LeagueSeason"> | Date | string
   teams?: Prisma.FranchiseTeamListRelationFilter
@@ -453,6 +477,8 @@ export type LeagueSeasonOrderByWithAggregationInput = {
   maxSquadSize?: Prisma.SortOrder
   maxOverseasSquad?: Prisma.SortOrder
   retentionLocked?: Prisma.SortOrder
+  lineupsLocked?: Prisma.SortOrder
+  tradeDeadlineMd?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   _count?: Prisma.LeagueSeasonCountOrderByAggregateInput
@@ -483,6 +509,8 @@ export type LeagueSeasonScalarWhereWithAggregatesInput = {
   maxSquadSize?: Prisma.IntWithAggregatesFilter<"LeagueSeason"> | number
   maxOverseasSquad?: Prisma.IntWithAggregatesFilter<"LeagueSeason"> | number
   retentionLocked?: Prisma.BoolWithAggregatesFilter<"LeagueSeason"> | boolean
+  lineupsLocked?: Prisma.BoolWithAggregatesFilter<"LeagueSeason"> | boolean
+  tradeDeadlineMd?: Prisma.IntWithAggregatesFilter<"LeagueSeason"> | number
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"LeagueSeason"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"LeagueSeason"> | Date | string
 }
@@ -505,6 +533,8 @@ export type LeagueSeasonCreateInput = {
   maxSquadSize?: number
   maxOverseasSquad?: number
   retentionLocked?: boolean
+  lineupsLocked?: boolean
+  tradeDeadlineMd?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamCreateNestedManyWithoutSeasonInput
@@ -538,6 +568,8 @@ export type LeagueSeasonUncheckedCreateInput = {
   maxSquadSize?: number
   maxOverseasSquad?: number
   retentionLocked?: boolean
+  lineupsLocked?: boolean
+  tradeDeadlineMd?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamUncheckedCreateNestedManyWithoutSeasonInput
@@ -571,6 +603,8 @@ export type LeagueSeasonUpdateInput = {
   maxSquadSize?: Prisma.IntFieldUpdateOperationsInput | number
   maxOverseasSquad?: Prisma.IntFieldUpdateOperationsInput | number
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUpdateManyWithoutSeasonNestedInput
@@ -604,6 +638,8 @@ export type LeagueSeasonUncheckedUpdateInput = {
   maxSquadSize?: Prisma.IntFieldUpdateOperationsInput | number
   maxOverseasSquad?: Prisma.IntFieldUpdateOperationsInput | number
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUncheckedUpdateManyWithoutSeasonNestedInput
@@ -637,6 +673,8 @@ export type LeagueSeasonCreateManyInput = {
   maxSquadSize?: number
   maxOverseasSquad?: number
   retentionLocked?: boolean
+  lineupsLocked?: boolean
+  tradeDeadlineMd?: number
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -659,6 +697,8 @@ export type LeagueSeasonUpdateManyMutationInput = {
   maxSquadSize?: Prisma.IntFieldUpdateOperationsInput | number
   maxOverseasSquad?: Prisma.IntFieldUpdateOperationsInput | number
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -681,6 +721,8 @@ export type LeagueSeasonUncheckedUpdateManyInput = {
   maxSquadSize?: Prisma.IntFieldUpdateOperationsInput | number
   maxOverseasSquad?: Prisma.IntFieldUpdateOperationsInput | number
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -708,6 +750,8 @@ export type LeagueSeasonCountOrderByAggregateInput = {
   maxSquadSize?: Prisma.SortOrder
   maxOverseasSquad?: Prisma.SortOrder
   retentionLocked?: Prisma.SortOrder
+  lineupsLocked?: Prisma.SortOrder
+  tradeDeadlineMd?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -720,6 +764,7 @@ export type LeagueSeasonAvgOrderByAggregateInput = {
   minSquadSize?: Prisma.SortOrder
   maxSquadSize?: Prisma.SortOrder
   maxOverseasSquad?: Prisma.SortOrder
+  tradeDeadlineMd?: Prisma.SortOrder
 }
 
 export type LeagueSeasonMaxOrderByAggregateInput = {
@@ -740,6 +785,8 @@ export type LeagueSeasonMaxOrderByAggregateInput = {
   maxSquadSize?: Prisma.SortOrder
   maxOverseasSquad?: Prisma.SortOrder
   retentionLocked?: Prisma.SortOrder
+  lineupsLocked?: Prisma.SortOrder
+  tradeDeadlineMd?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -762,6 +809,8 @@ export type LeagueSeasonMinOrderByAggregateInput = {
   maxSquadSize?: Prisma.SortOrder
   maxOverseasSquad?: Prisma.SortOrder
   retentionLocked?: Prisma.SortOrder
+  lineupsLocked?: Prisma.SortOrder
+  tradeDeadlineMd?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -774,6 +823,7 @@ export type LeagueSeasonSumOrderByAggregateInput = {
   minSquadSize?: Prisma.SortOrder
   maxSquadSize?: Prisma.SortOrder
   maxOverseasSquad?: Prisma.SortOrder
+  tradeDeadlineMd?: Prisma.SortOrder
 }
 
 export type LeagueSeasonScalarRelationFilter = {
@@ -961,6 +1011,8 @@ export type LeagueSeasonCreateWithoutTeamsInput = {
   maxSquadSize?: number
   maxOverseasSquad?: number
   retentionLocked?: boolean
+  lineupsLocked?: boolean
+  tradeDeadlineMd?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   applications?: Prisma.ManagerApplicationCreateNestedManyWithoutSeasonInput
@@ -993,6 +1045,8 @@ export type LeagueSeasonUncheckedCreateWithoutTeamsInput = {
   maxSquadSize?: number
   maxOverseasSquad?: number
   retentionLocked?: boolean
+  lineupsLocked?: boolean
+  tradeDeadlineMd?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   applications?: Prisma.ManagerApplicationUncheckedCreateNestedManyWithoutSeasonInput
@@ -1041,6 +1095,8 @@ export type LeagueSeasonUpdateWithoutTeamsInput = {
   maxSquadSize?: Prisma.IntFieldUpdateOperationsInput | number
   maxOverseasSquad?: Prisma.IntFieldUpdateOperationsInput | number
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   applications?: Prisma.ManagerApplicationUpdateManyWithoutSeasonNestedInput
@@ -1073,6 +1129,8 @@ export type LeagueSeasonUncheckedUpdateWithoutTeamsInput = {
   maxSquadSize?: Prisma.IntFieldUpdateOperationsInput | number
   maxOverseasSquad?: Prisma.IntFieldUpdateOperationsInput | number
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   applications?: Prisma.ManagerApplicationUncheckedUpdateManyWithoutSeasonNestedInput
@@ -1105,6 +1163,8 @@ export type LeagueSeasonCreateWithoutApplicationsInput = {
   maxSquadSize?: number
   maxOverseasSquad?: number
   retentionLocked?: boolean
+  lineupsLocked?: boolean
+  tradeDeadlineMd?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamCreateNestedManyWithoutSeasonInput
@@ -1137,6 +1197,8 @@ export type LeagueSeasonUncheckedCreateWithoutApplicationsInput = {
   maxSquadSize?: number
   maxOverseasSquad?: number
   retentionLocked?: boolean
+  lineupsLocked?: boolean
+  tradeDeadlineMd?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamUncheckedCreateNestedManyWithoutSeasonInput
@@ -1185,6 +1247,8 @@ export type LeagueSeasonUpdateWithoutApplicationsInput = {
   maxSquadSize?: Prisma.IntFieldUpdateOperationsInput | number
   maxOverseasSquad?: Prisma.IntFieldUpdateOperationsInput | number
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUpdateManyWithoutSeasonNestedInput
@@ -1217,6 +1281,8 @@ export type LeagueSeasonUncheckedUpdateWithoutApplicationsInput = {
   maxSquadSize?: Prisma.IntFieldUpdateOperationsInput | number
   maxOverseasSquad?: Prisma.IntFieldUpdateOperationsInput | number
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUncheckedUpdateManyWithoutSeasonNestedInput
@@ -1249,6 +1315,8 @@ export type LeagueSeasonCreateWithoutRosterEntriesInput = {
   maxSquadSize?: number
   maxOverseasSquad?: number
   retentionLocked?: boolean
+  lineupsLocked?: boolean
+  tradeDeadlineMd?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamCreateNestedManyWithoutSeasonInput
@@ -1281,6 +1349,8 @@ export type LeagueSeasonUncheckedCreateWithoutRosterEntriesInput = {
   maxSquadSize?: number
   maxOverseasSquad?: number
   retentionLocked?: boolean
+  lineupsLocked?: boolean
+  tradeDeadlineMd?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamUncheckedCreateNestedManyWithoutSeasonInput
@@ -1329,6 +1399,8 @@ export type LeagueSeasonUpdateWithoutRosterEntriesInput = {
   maxSquadSize?: Prisma.IntFieldUpdateOperationsInput | number
   maxOverseasSquad?: Prisma.IntFieldUpdateOperationsInput | number
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUpdateManyWithoutSeasonNestedInput
@@ -1361,6 +1433,8 @@ export type LeagueSeasonUncheckedUpdateWithoutRosterEntriesInput = {
   maxSquadSize?: Prisma.IntFieldUpdateOperationsInput | number
   maxOverseasSquad?: Prisma.IntFieldUpdateOperationsInput | number
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUncheckedUpdateManyWithoutSeasonNestedInput
@@ -1393,6 +1467,8 @@ export type LeagueSeasonCreateWithoutAuctionStateInput = {
   maxSquadSize?: number
   maxOverseasSquad?: number
   retentionLocked?: boolean
+  lineupsLocked?: boolean
+  tradeDeadlineMd?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamCreateNestedManyWithoutSeasonInput
@@ -1425,6 +1501,8 @@ export type LeagueSeasonUncheckedCreateWithoutAuctionStateInput = {
   maxSquadSize?: number
   maxOverseasSquad?: number
   retentionLocked?: boolean
+  lineupsLocked?: boolean
+  tradeDeadlineMd?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamUncheckedCreateNestedManyWithoutSeasonInput
@@ -1473,6 +1551,8 @@ export type LeagueSeasonUpdateWithoutAuctionStateInput = {
   maxSquadSize?: Prisma.IntFieldUpdateOperationsInput | number
   maxOverseasSquad?: Prisma.IntFieldUpdateOperationsInput | number
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUpdateManyWithoutSeasonNestedInput
@@ -1505,6 +1585,8 @@ export type LeagueSeasonUncheckedUpdateWithoutAuctionStateInput = {
   maxSquadSize?: Prisma.IntFieldUpdateOperationsInput | number
   maxOverseasSquad?: Prisma.IntFieldUpdateOperationsInput | number
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUncheckedUpdateManyWithoutSeasonNestedInput
@@ -1537,6 +1619,8 @@ export type LeagueSeasonCreateWithoutAuctionLotsInput = {
   maxSquadSize?: number
   maxOverseasSquad?: number
   retentionLocked?: boolean
+  lineupsLocked?: boolean
+  tradeDeadlineMd?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamCreateNestedManyWithoutSeasonInput
@@ -1569,6 +1653,8 @@ export type LeagueSeasonUncheckedCreateWithoutAuctionLotsInput = {
   maxSquadSize?: number
   maxOverseasSquad?: number
   retentionLocked?: boolean
+  lineupsLocked?: boolean
+  tradeDeadlineMd?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamUncheckedCreateNestedManyWithoutSeasonInput
@@ -1617,6 +1703,8 @@ export type LeagueSeasonUpdateWithoutAuctionLotsInput = {
   maxSquadSize?: Prisma.IntFieldUpdateOperationsInput | number
   maxOverseasSquad?: Prisma.IntFieldUpdateOperationsInput | number
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUpdateManyWithoutSeasonNestedInput
@@ -1649,6 +1737,8 @@ export type LeagueSeasonUncheckedUpdateWithoutAuctionLotsInput = {
   maxSquadSize?: Prisma.IntFieldUpdateOperationsInput | number
   maxOverseasSquad?: Prisma.IntFieldUpdateOperationsInput | number
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUncheckedUpdateManyWithoutSeasonNestedInput
@@ -1681,6 +1771,8 @@ export type LeagueSeasonCreateWithoutFixturesInput = {
   maxSquadSize?: number
   maxOverseasSquad?: number
   retentionLocked?: boolean
+  lineupsLocked?: boolean
+  tradeDeadlineMd?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamCreateNestedManyWithoutSeasonInput
@@ -1713,6 +1805,8 @@ export type LeagueSeasonUncheckedCreateWithoutFixturesInput = {
   maxSquadSize?: number
   maxOverseasSquad?: number
   retentionLocked?: boolean
+  lineupsLocked?: boolean
+  tradeDeadlineMd?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamUncheckedCreateNestedManyWithoutSeasonInput
@@ -1761,6 +1855,8 @@ export type LeagueSeasonUpdateWithoutFixturesInput = {
   maxSquadSize?: Prisma.IntFieldUpdateOperationsInput | number
   maxOverseasSquad?: Prisma.IntFieldUpdateOperationsInput | number
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUpdateManyWithoutSeasonNestedInput
@@ -1793,6 +1889,8 @@ export type LeagueSeasonUncheckedUpdateWithoutFixturesInput = {
   maxSquadSize?: Prisma.IntFieldUpdateOperationsInput | number
   maxOverseasSquad?: Prisma.IntFieldUpdateOperationsInput | number
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUncheckedUpdateManyWithoutSeasonNestedInput
@@ -1825,6 +1923,8 @@ export type LeagueSeasonCreateWithoutPlayerStatsInput = {
   maxSquadSize?: number
   maxOverseasSquad?: number
   retentionLocked?: boolean
+  lineupsLocked?: boolean
+  tradeDeadlineMd?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamCreateNestedManyWithoutSeasonInput
@@ -1857,6 +1957,8 @@ export type LeagueSeasonUncheckedCreateWithoutPlayerStatsInput = {
   maxSquadSize?: number
   maxOverseasSquad?: number
   retentionLocked?: boolean
+  lineupsLocked?: boolean
+  tradeDeadlineMd?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamUncheckedCreateNestedManyWithoutSeasonInput
@@ -1905,6 +2007,8 @@ export type LeagueSeasonUpdateWithoutPlayerStatsInput = {
   maxSquadSize?: Prisma.IntFieldUpdateOperationsInput | number
   maxOverseasSquad?: Prisma.IntFieldUpdateOperationsInput | number
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUpdateManyWithoutSeasonNestedInput
@@ -1937,6 +2041,8 @@ export type LeagueSeasonUncheckedUpdateWithoutPlayerStatsInput = {
   maxSquadSize?: Prisma.IntFieldUpdateOperationsInput | number
   maxOverseasSquad?: Prisma.IntFieldUpdateOperationsInput | number
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUncheckedUpdateManyWithoutSeasonNestedInput
@@ -1969,6 +2075,8 @@ export type LeagueSeasonCreateWithoutFantasyEntriesInput = {
   maxSquadSize?: number
   maxOverseasSquad?: number
   retentionLocked?: boolean
+  lineupsLocked?: boolean
+  tradeDeadlineMd?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamCreateNestedManyWithoutSeasonInput
@@ -2001,6 +2109,8 @@ export type LeagueSeasonUncheckedCreateWithoutFantasyEntriesInput = {
   maxSquadSize?: number
   maxOverseasSquad?: number
   retentionLocked?: boolean
+  lineupsLocked?: boolean
+  tradeDeadlineMd?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamUncheckedCreateNestedManyWithoutSeasonInput
@@ -2049,6 +2159,8 @@ export type LeagueSeasonUpdateWithoutFantasyEntriesInput = {
   maxSquadSize?: Prisma.IntFieldUpdateOperationsInput | number
   maxOverseasSquad?: Prisma.IntFieldUpdateOperationsInput | number
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUpdateManyWithoutSeasonNestedInput
@@ -2081,6 +2193,8 @@ export type LeagueSeasonUncheckedUpdateWithoutFantasyEntriesInput = {
   maxSquadSize?: Prisma.IntFieldUpdateOperationsInput | number
   maxOverseasSquad?: Prisma.IntFieldUpdateOperationsInput | number
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUncheckedUpdateManyWithoutSeasonNestedInput
@@ -2113,6 +2227,8 @@ export type LeagueSeasonCreateWithoutPredictionsInput = {
   maxSquadSize?: number
   maxOverseasSquad?: number
   retentionLocked?: boolean
+  lineupsLocked?: boolean
+  tradeDeadlineMd?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamCreateNestedManyWithoutSeasonInput
@@ -2145,6 +2261,8 @@ export type LeagueSeasonUncheckedCreateWithoutPredictionsInput = {
   maxSquadSize?: number
   maxOverseasSquad?: number
   retentionLocked?: boolean
+  lineupsLocked?: boolean
+  tradeDeadlineMd?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamUncheckedCreateNestedManyWithoutSeasonInput
@@ -2193,6 +2311,8 @@ export type LeagueSeasonUpdateWithoutPredictionsInput = {
   maxSquadSize?: Prisma.IntFieldUpdateOperationsInput | number
   maxOverseasSquad?: Prisma.IntFieldUpdateOperationsInput | number
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUpdateManyWithoutSeasonNestedInput
@@ -2225,6 +2345,8 @@ export type LeagueSeasonUncheckedUpdateWithoutPredictionsInput = {
   maxSquadSize?: Prisma.IntFieldUpdateOperationsInput | number
   maxOverseasSquad?: Prisma.IntFieldUpdateOperationsInput | number
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUncheckedUpdateManyWithoutSeasonNestedInput
@@ -2257,6 +2379,8 @@ export type LeagueSeasonCreateWithoutUnsoldNominationsInput = {
   maxSquadSize?: number
   maxOverseasSquad?: number
   retentionLocked?: boolean
+  lineupsLocked?: boolean
+  tradeDeadlineMd?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamCreateNestedManyWithoutSeasonInput
@@ -2289,6 +2413,8 @@ export type LeagueSeasonUncheckedCreateWithoutUnsoldNominationsInput = {
   maxSquadSize?: number
   maxOverseasSquad?: number
   retentionLocked?: boolean
+  lineupsLocked?: boolean
+  tradeDeadlineMd?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamUncheckedCreateNestedManyWithoutSeasonInput
@@ -2337,6 +2463,8 @@ export type LeagueSeasonUpdateWithoutUnsoldNominationsInput = {
   maxSquadSize?: Prisma.IntFieldUpdateOperationsInput | number
   maxOverseasSquad?: Prisma.IntFieldUpdateOperationsInput | number
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUpdateManyWithoutSeasonNestedInput
@@ -2369,6 +2497,8 @@ export type LeagueSeasonUncheckedUpdateWithoutUnsoldNominationsInput = {
   maxSquadSize?: Prisma.IntFieldUpdateOperationsInput | number
   maxOverseasSquad?: Prisma.IntFieldUpdateOperationsInput | number
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUncheckedUpdateManyWithoutSeasonNestedInput
@@ -2401,6 +2531,8 @@ export type LeagueSeasonCreateWithoutTradesInput = {
   maxSquadSize?: number
   maxOverseasSquad?: number
   retentionLocked?: boolean
+  lineupsLocked?: boolean
+  tradeDeadlineMd?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamCreateNestedManyWithoutSeasonInput
@@ -2433,6 +2565,8 @@ export type LeagueSeasonUncheckedCreateWithoutTradesInput = {
   maxSquadSize?: number
   maxOverseasSquad?: number
   retentionLocked?: boolean
+  lineupsLocked?: boolean
+  tradeDeadlineMd?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   teams?: Prisma.FranchiseTeamUncheckedCreateNestedManyWithoutSeasonInput
@@ -2481,6 +2615,8 @@ export type LeagueSeasonUpdateWithoutTradesInput = {
   maxSquadSize?: Prisma.IntFieldUpdateOperationsInput | number
   maxOverseasSquad?: Prisma.IntFieldUpdateOperationsInput | number
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUpdateManyWithoutSeasonNestedInput
@@ -2513,6 +2649,8 @@ export type LeagueSeasonUncheckedUpdateWithoutTradesInput = {
   maxSquadSize?: Prisma.IntFieldUpdateOperationsInput | number
   maxOverseasSquad?: Prisma.IntFieldUpdateOperationsInput | number
   retentionLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lineupsLocked?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tradeDeadlineMd?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   teams?: Prisma.FranchiseTeamUncheckedUpdateManyWithoutSeasonNestedInput
@@ -2657,6 +2795,8 @@ export type LeagueSeasonSelect<ExtArgs extends runtime.Types.Extensions.Internal
   maxSquadSize?: boolean
   maxOverseasSquad?: boolean
   retentionLocked?: boolean
+  lineupsLocked?: boolean
+  tradeDeadlineMd?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   teams?: boolean | Prisma.LeagueSeason$teamsArgs<ExtArgs>
@@ -2691,6 +2831,8 @@ export type LeagueSeasonSelectCreateManyAndReturn<ExtArgs extends runtime.Types.
   maxSquadSize?: boolean
   maxOverseasSquad?: boolean
   retentionLocked?: boolean
+  lineupsLocked?: boolean
+  tradeDeadlineMd?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }, ExtArgs["result"]["leagueSeason"]>
@@ -2713,6 +2855,8 @@ export type LeagueSeasonSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.
   maxSquadSize?: boolean
   maxOverseasSquad?: boolean
   retentionLocked?: boolean
+  lineupsLocked?: boolean
+  tradeDeadlineMd?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }, ExtArgs["result"]["leagueSeason"]>
@@ -2735,11 +2879,13 @@ export type LeagueSeasonSelectScalar = {
   maxSquadSize?: boolean
   maxOverseasSquad?: boolean
   retentionLocked?: boolean
+  lineupsLocked?: boolean
+  tradeDeadlineMd?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }
 
-export type LeagueSeasonOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "guildId" | "seasonNumber" | "name" | "auctionType" | "megaAuctionEnabled" | "iconPicksEnabled" | "rtmEnabled" | "tradesEnabled" | "status" | "totalPurseLakhs" | "maxRetentions" | "maxOverseasRetentions" | "minSquadSize" | "maxSquadSize" | "maxOverseasSquad" | "retentionLocked" | "createdAt" | "updatedAt", ExtArgs["result"]["leagueSeason"]>
+export type LeagueSeasonOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "guildId" | "seasonNumber" | "name" | "auctionType" | "megaAuctionEnabled" | "iconPicksEnabled" | "rtmEnabled" | "tradesEnabled" | "status" | "totalPurseLakhs" | "maxRetentions" | "maxOverseasRetentions" | "minSquadSize" | "maxSquadSize" | "maxOverseasSquad" | "retentionLocked" | "lineupsLocked" | "tradeDeadlineMd" | "createdAt" | "updatedAt", ExtArgs["result"]["leagueSeason"]>
 export type LeagueSeasonInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   teams?: boolean | Prisma.LeagueSeason$teamsArgs<ExtArgs>
   applications?: boolean | Prisma.LeagueSeason$applicationsArgs<ExtArgs>
@@ -2790,6 +2936,8 @@ export type $LeagueSeasonPayload<ExtArgs extends runtime.Types.Extensions.Intern
     maxSquadSize: number
     maxOverseasSquad: number
     retentionLocked: boolean
+    lineupsLocked: boolean
+    tradeDeadlineMd: number
     createdAt: Date
     updatedAt: Date
   }, ExtArgs["result"]["leagueSeason"]>
@@ -3243,6 +3391,8 @@ export interface LeagueSeasonFieldRefs {
   readonly maxSquadSize: Prisma.FieldRef<"LeagueSeason", 'Int'>
   readonly maxOverseasSquad: Prisma.FieldRef<"LeagueSeason", 'Int'>
   readonly retentionLocked: Prisma.FieldRef<"LeagueSeason", 'Boolean'>
+  readonly lineupsLocked: Prisma.FieldRef<"LeagueSeason", 'Boolean'>
+  readonly tradeDeadlineMd: Prisma.FieldRef<"LeagueSeason", 'Int'>
   readonly createdAt: Prisma.FieldRef<"LeagueSeason", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"LeagueSeason", 'DateTime'>
 }

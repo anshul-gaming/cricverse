@@ -1598,6 +1598,7 @@ export const GuildConfigScalarFieldEnum = {
   bidderRoleId: 'bidderRoleId',
   advisorRoleId: 'advisorRoleId',
   staffRoleId: 'staffRoleId',
+  formEmojisJson: 'formEmojisJson',
   slashSignature: 'slashSignature',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
@@ -1624,6 +1625,8 @@ export const LeagueSeasonScalarFieldEnum = {
   maxSquadSize: 'maxSquadSize',
   maxOverseasSquad: 'maxOverseasSquad',
   retentionLocked: 'retentionLocked',
+  lineupsLocked: 'lineupsLocked',
+  tradeDeadlineMd: 'tradeDeadlineMd',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const
@@ -1746,6 +1749,10 @@ export const TeamRosterPlayerScalarFieldEnum = {
   acquiredVia: 'acquiredVia',
   priceLakhs: 'priceLakhs',
   retentionSlot: 'retentionSlot',
+  formTier: 'formTier',
+  formScore: 'formScore',
+  recentFormJson: 'recentFormJson',
+  fatigueLoad: 'fatigueLoad',
   createdAt: 'createdAt'
 } as const
 

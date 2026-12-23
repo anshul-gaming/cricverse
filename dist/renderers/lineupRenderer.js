@@ -2,6 +2,7 @@ import { createCanvas } from '@napi-rs/canvas';
 import { loadPlayerPortraitsBatched } from '../services/playerImageService.js';
 import { loadTeamLogoImage } from '../utils/teamAssets.js';
 import { cleanCanvasText, drawCircularPortrait, drawContainedLogo, ensureRendererFonts, roundRect, truncateText, } from './canvasHelpers.js';
+import { drawFormArrowBadge } from './formRenderer.js';
 ensureRendererFonts();
 export function mapPlayersToLineupCard(players, leaders) {
     return players.map((p) => ({
@@ -13,6 +14,7 @@ export function mapPlayersToLineupCard(players, leaders) {
         battingOvr: p.battingOvr,
         bowlingOvr: p.bowlingOvr,
         isOverseas: p.isOverseas,
+        formTier: leaders.formTierByPlayerId?.get(p.id) ?? 3,
         isCaptain: Boolean(leaders.captainId && p.id === leaders.captainId),
         isViceCaptain: Boolean(leaders.viceCaptainId && p.id === leaders.viceCaptainId),
         isWicketkeeper: Boolean(leaders.keeperId && p.id === leaders.keeperId),
@@ -166,8 +168,11 @@ export async function renderTeamLineupShowcaseCard(input) {
             ctx.fillStyle = p.isCaptain ? '#facc15' : accentHex;
             ctx.fill();
             ctx.restore();
-            // Top-left order pill (#1..#11)
-            drawPill(ctx, cardX + 10, cardY + 12, `#${orderNum}`, orderNum <= 2 ? 'rgba(217, 119, 6, 0.35)' : 'rgba(30, 41, 59, 0.95)', orderNum <= 2 ? '#fde047' : '#e2e8f0', 'rgba(148, 163, 184, 0.35)');
+            // Top-left order pill (#1..#11) + Form Arrow badge
+            const orderPillW = drawPill(ctx, cardX + 10, cardY + 12, `#${orderNum}`, orderNum <= 2 ? 'rgba(217, 119, 6, 0.35)' : 'rgba(30, 41, 59, 0.95)', orderNum <= 2 ? '#fde047' : '#e2e8f0', 'rgba(148, 163, 184, 0.35)');
+            if (p.formTier) {
+                drawFormArrowBadge(ctx, cardX + 24 + orderPillW, cardY + 22, 10, p.formTier);
+            }
             // Top-right leader / OS pills (drawn right-to-left cleanly)
             let rxCursor = cardX + cardW - 10;
             const badgeItems = [];
@@ -239,6 +244,9 @@ export async function renderTeamLineupShowcaseCard(input) {
             ctx.font = 'bold 11px Roboto, sans-serif';
             const osTag = s.isOverseas ? ' • OS' : '';
             ctx.fillText(`${shortRoleBadge(s)} • OVR ${s.overallRating}${osTag}`, sx + 72, subCardY + 50);
+            if (s.formTier) {
+                drawFormArrowBadge(ctx, sx + subW - 22, subCardY + 24, 10, s.formTier);
+            }
         });
     }
     return canvas.toBuffer('image/png');

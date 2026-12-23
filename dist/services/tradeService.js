@@ -426,6 +426,12 @@ export async function respondToPlayerTrade(opts) {
     if (trade.status !== 'PENDING') {
         return { success: false, message: `ℹ️ Trade \`${trade.id}\` is already **${trade.status}**.` };
     }
+    if (opts.action === 'ACCEPT' && !trade.season.tradesEnabled) {
+        return {
+            success: false,
+            message: '🔒 The **Trade Window is currently CLOSED**! Ask the Commissioner to reopen `/admin trades` before accepting.',
+        };
+    }
     const requiredTeam = opts.action === 'CANCEL' ? trade.proposerTeam : trade.targetTeam;
     const auth = await resolveAuthorizedTeam(opts.seasonId, opts.actorUserId, opts.isAdmin, requiredTeam.code, opts.memberRoleIds, 'AUCTION');
     if (!auth.team || auth.team.id !== requiredTeam.id) {

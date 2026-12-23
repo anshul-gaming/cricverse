@@ -1141,14 +1141,6 @@ export type SeasonPlayerStatUncheckedUpdateManyWithoutTeamNestedInput = {
   deleteMany?: Prisma.SeasonPlayerStatScalarWhereInput | Prisma.SeasonPlayerStatScalarWhereInput[]
 }
 
-export type FloatFieldUpdateOperationsInput = {
-  set?: number
-  increment?: number
-  decrement?: number
-  multiply?: number
-  divide?: number
-}
-
 export type SeasonPlayerStatCreateWithoutSeasonInput = {
   id?: string
   matches?: number

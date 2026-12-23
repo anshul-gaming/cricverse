@@ -334,7 +334,15 @@ export function createMatchSessionRuntime(opts) {
     });
     const conditionsByPlayerId = new Map();
     for (const r of [...opts.homeTeam.roster, ...opts.awayTeam.roster]) {
-        conditionsByPlayerId.set(r.player.id, rollPlayerConditionForMatch(r.player));
+        conditionsByPlayerId.set(r.player.id, rollPlayerConditionForMatch({
+            id: r.player.id,
+            name: r.player.name,
+            overallRating: r.player.overallRating,
+            fitness: r.player.fitness,
+            temperament: r.player.temperament,
+            formTier: r.formTier,
+            fatigueLoad: r.fatigueLoad,
+        }, opts.formEmojis));
     }
     const effHomeOvr = Math.round((homeLineup.xi.reduce((s, p) => s + (conditionsByPlayerId.get(p.id)?.effectiveOvr ?? p.overallRating), 0) /
         Math.max(1, homeLineup.xi.length)) *
@@ -348,6 +356,7 @@ export function createMatchSessionRuntime(opts) {
         awayTeam: opts.awayTeam,
         overridesByTeamId,
         conditionsByPlayerId,
+        formEmojis: opts.formEmojis,
         pitchType,
         weather: weatherRoll.weather,
         weatherLabel: weatherRoll.label,

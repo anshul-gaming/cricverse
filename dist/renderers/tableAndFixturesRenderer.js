@@ -2,6 +2,34 @@ import { createCanvas } from '@napi-rs/canvas';
 import { loadTeamLogoImage, loadThemeBackgroundImage } from '../utils/teamAssets.js';
 import { cleanCanvasText, drawContainedLogo, ensureRendererFonts, roundRect, truncateText, } from './canvasHelpers.js';
 ensureRendererFonts();
+function drawTeamFormBadges(ctx, form, centerX, cy, pillSize) {
+    const arr = (form || []).slice(-5);
+    const gap = 2;
+    const totalSlots = Math.max(1, arr.length || 5);
+    const startX = centerX - ((totalSlots * pillSize + (totalSlots - 1) * gap) / 2);
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `bold ${Math.max(8, Math.round(pillSize * 0.68))}px Roboto, sans-serif`;
+    if (arr.length === 0) {
+        ctx.fillStyle = '#64748b';
+        ctx.fillText('-', centerX, cy);
+        ctx.restore();
+        return;
+    }
+    arr.forEach((res, idx) => {
+        const x = startX + idx * (pillSize + gap);
+        const y = cy - pillSize / 2;
+        const isWin = res === 'W';
+        const isLoss = res === 'L';
+        ctx.fillStyle = isWin ? '#16a34a' : isLoss ? '#dc2626' : '#475569';
+        roundRect(ctx, x, y, pillSize, pillSize, 3);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(res, x + pillSize / 2, cy);
+    });
+    ctx.restore();
+}
 export async function renderIplTableCard(seasonName, rows, grouped) {
     const bgImg = await loadThemeBackgroundImage('CROWN');
     if (!bgImg)
@@ -75,14 +103,15 @@ export async function renderIplTableCard(seasonName, rows, grouped) {
             ctx.textBaseline = 'middle';
             ctx.fillText(title, sx + colW / 2, boxY + 30);
             const subHdrY = boxY + 52;
-            const cPos = sx + 18;
-            const cLogo = sx + 48;
-            const cTeam = sx + 70;
-            const cP = sx + 158;
-            const cW = sx + 190;
-            const cL = sx + 222;
-            const cNrr = sx + 278;
-            const cPts = sx + 346;
+            const cPos = sx + 16;
+            const cLogo = sx + 40;
+            const cTeam = sx + 58;
+            const cP = sx + 124;
+            const cW = sx + 148;
+            const cL = sx + 172;
+            const cNrr = sx + 220;
+            const cForm = sx + 292;
+            const cPts = sx + 354;
             ctx.fillStyle = '#cbd5e1';
             ctx.font = 'bold 11px Roboto, sans-serif';
             ctx.textAlign = 'center';
@@ -94,6 +123,7 @@ export async function renderIplTableCard(seasonName, rows, grouped) {
             ctx.fillText('W', cW, subHdrY + 10);
             ctx.fillText('L', cL, subHdrY + 10);
             ctx.fillText('NRR', cNrr, subHdrY + 10);
+            ctx.fillText('FORM', cForm, subHdrY + 10);
             ctx.fillText('PTS', cPts, subHdrY + 10);
             const startY = boxY + 76;
             const avail = boxH - (startY - boxY) - 14;
@@ -143,7 +173,8 @@ export async function renderIplTableCard(seasonName, rows, grouped) {
                 ctx.fillText(String(r.lost), cL, cy);
                 ctx.fillStyle = r.nrrLabel.startsWith('-') ? '#fda4af' : '#93c5fd';
                 ctx.fillText(r.nrrLabel, cNrr, cy);
-                const pillW = 44;
+                drawTeamFormBadges(ctx, r.form, cForm, cy, 12);
+                const pillW = 40;
                 const pillH = Math.min(24, rowH - 10);
                 ctx.fillStyle = isLeader ? 'rgba(250, 204, 21, 0.28)' : 'rgba(234, 179, 8, 0.18)';
                 roundRect(ctx, cPts - pillW / 2, cy - pillH / 2, pillW, pillH, 5);
@@ -171,14 +202,15 @@ export async function renderIplTableCard(seasonName, rows, grouped) {
     ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)';
     ctx.lineWidth = 1.2;
     ctx.stroke();
-    const colPos = boxX + 46;
-    const colLogo = boxX + 92;
-    const colTeam = boxX + 122;
-    const colP = boxX + 478;
-    const colW = boxX + 530;
-    const colL = boxX + 582;
-    const colNrr = boxX + 656;
-    const colPts = boxX + 752;
+    const colPos = boxX + 42;
+    const colLogo = boxX + 86;
+    const colTeam = boxX + 114;
+    const colP = boxX + 408;
+    const colW = boxX + 454;
+    const colL = boxX + 500;
+    const colNrr = boxX + 568;
+    const colForm = boxX + 668;
+    const colPts = boxX + 764;
     ctx.fillStyle = '#fef08a';
     ctx.font = 'bold 14px Roboto, sans-serif';
     ctx.textBaseline = 'middle';
@@ -191,6 +223,7 @@ export async function renderIplTableCard(seasonName, rows, grouped) {
     ctx.fillText('W', colW, headerY + headerH / 2);
     ctx.fillText('L', colL, headerY + headerH / 2);
     ctx.fillText('NRR', colNrr, headerY + headerH / 2);
+    ctx.fillText('FORM', colForm, headerY + headerH / 2);
     ctx.fillText('PTS', colPts, headerY + headerH / 2);
     const rowStartY = headerY + headerH + 6;
     const availableH = boxH - (rowStartY - boxY) - 10;
@@ -225,7 +258,7 @@ export async function renderIplTableCard(seasonName, rows, grouped) {
         ctx.textAlign = 'left';
         ctx.font = 'bold 16px Roboto, sans-serif';
         ctx.fillStyle = '#ffffff';
-        ctx.fillText(truncateText(ctx, `${cleanCanvasText(r.name)} [${r.code}]`, 335), colTeam, cy);
+        ctx.fillText(truncateText(ctx, `${cleanCanvasText(r.name)} [${r.code}]`, 265), colTeam, cy);
         ctx.textAlign = 'center';
         ctx.font = 'bold 15px Roboto, sans-serif';
         ctx.fillStyle = '#cbd5e1';
@@ -236,7 +269,8 @@ export async function renderIplTableCard(seasonName, rows, grouped) {
         ctx.fillText(String(r.lost), colL, cy);
         ctx.fillStyle = r.nrrLabel.startsWith('-') ? '#fda4af' : '#93c5fd';
         ctx.fillText(r.nrrLabel, colNrr, cy);
-        const pillW = 54;
+        drawTeamFormBadges(ctx, r.form, colForm, cy, 15);
+        const pillW = 50;
         const pillH = Math.min(26, rowH - 6);
         ctx.fillStyle = 'rgba(234, 179, 8, 0.25)';
         roundRect(ctx, colPts - pillW / 2, cy - pillH / 2, pillW, pillH, 6);
