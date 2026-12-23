@@ -942,6 +942,17 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
       )
       .addSubcommand((sc) =>
         sc
+          .setName('resetmatches')
+          .setDescription('Delete match results, stadium threads, stats & standings while keeping squads/lineups intact')
+          .addBooleanOption((o) =>
+            o
+              .setName('clear_schedule')
+              .setDescription('Also delete upcoming unplayed fixture list from #calendar? (default False)')
+              .setRequired(false)
+          )
+      )
+      .addSubcommand((sc) =>
+        sc
           .setName('trades')
           .setDescription('Open or close the IPL Player Trade Window')
           .addBooleanOption((o) =>

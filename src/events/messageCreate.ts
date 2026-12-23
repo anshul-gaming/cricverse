@@ -115,6 +115,7 @@ import {
   cmdOwnerHelp,
   cmdAdminRegistration,
   cmdAdminResetAuction,
+  cmdAdminResetMatches,
   cmdAdminSack,
   cmdAdminSetLogo,
   cmdAdminStimulus,
@@ -1011,6 +1012,9 @@ export async function onMessageCreate(message: Message): Promise<void> {
           await cmdAdminAutoFillSquads(message);
         } else if (sub === 'resetauction') {
           await cmdAdminResetAuction(message);
+        } else if (sub === 'resetmatches' || sub === 'wipematches') {
+          const clear = args.some((a) => ['clear', 'all', 'true', 'wipe'].includes(a.toLowerCase()));
+          await cmdAdminResetMatches(message, clear);
         } else if (sub === 'trades' || sub === 'trade') {
           const arg0 = args[0]?.toLowerCase();
           const val = arg0 ? !['off', 'false', 'close', '0'].includes(arg0) : undefined;
@@ -1048,6 +1052,13 @@ export async function onMessageCreate(message: Message): Promise<void> {
         } else {
           await cmdHelp(message);
         }
+        return;
+      }
+
+      case 'resetmatches':
+      case 'wipematches': {
+        const clear = args.some((a) => ['clear', 'all', 'true', 'wipe'].includes(a.toLowerCase()));
+        await cmdAdminResetMatches(message, clear);
         return;
       }
 

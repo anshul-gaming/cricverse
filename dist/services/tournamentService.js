@@ -10,7 +10,7 @@ import { renderIplPlayerStatsCard } from '../renderers/statsAndPlayerRenderer.js
 import { mapPlayersToLineupCard, renderTeamLineupShowcaseCard } from '../renderers/lineupRenderer.js';
 import { renderCricketEventGif, renderOverHighlightReelGif, } from '../renderers/cricketGifRenderer.js';
 import { computeDlsRevisedTarget, getPowerplayOversCount } from './matchVariance.js';
-import { buildOverQuickActionRows, buildPlayerConditionsEmbed, isLiveMatchAborted, postLiveManagerConsole, registerActiveLiveMatch, runInteractiveDrsWindow, runStrategicTimeoutPause, unregisterActiveLiveMatch, } from './liveMatchConsole.js';
+import { buildOverQuickActionRows, buildPlayerConditionsEmbed, isLiveMatchAborted, postLiveManagerConsole, registerActiveLiveMatch, requestStopAllActiveMatches, runInteractiveDrsWindow, runStrategicTimeoutPause, unregisterActiveLiveMatch, } from './liveMatchConsole.js';
 import { applyDrsVerdictToDelivery, buildInningsResultFromRuntime, completeOverRuntime, createInningsRuntime, createMatchSessionRuntime, executeNextDelivery, finalizeMatchResult, prepareOverRuntime, resolveLineup, simulateT20Match, } from './matchEngine.js';
 import { scoreFantasyAfterMatch } from './fantasyService.js';
 import { settlePredictionsForMatch } from './predictionService.js';
@@ -129,15 +129,15 @@ export async function ensureTournamentSchemaColumns() {
             await prisma.$executeRawUnsafe(sql.replace('"cricverse".', '')).catch(() => { });
         }
     }
-    // One-time safety migration (v1 -> v2): stop any rapid (<2h) accidental boot autopilot and set 4h (240m) default
+    // One-time safety migration (v1..v2 -> v3): halt any accidental rapid auto-matches & trigger clean server match wipe on boot
     try {
-        const legacyRows = (await prisma.$queryRawUnsafe(`SELECT id FROM "cricverse"."LeagueSeason" WHERE "scheduleVersion" < 2;`).catch(async () => prisma.$queryRawUnsafe(`SELECT id FROM "LeagueSeason" WHERE "scheduleVersion" < 2;`).catch(() => [])));
+        const legacyRows = (await prisma.$queryRawUnsafe(`SELECT id FROM "cricverse"."LeagueSeason" WHERE "scheduleVersion" < 3;`).catch(async () => prisma.$queryRawUnsafe(`SELECT id FROM "LeagueSeason" WHERE "scheduleVersion" < 3;`).catch(() => [])));
         if (Array.isArray(legacyRows) && legacyRows.length > 0) {
             for (const r of legacyRows) {
                 if (recentlyHaltedRapidSeasonIds.size < 64)
                     recentlyHaltedRapidSeasonIds.add(r.id);
             }
-            const haltSql = `UPDATE "cricverse"."LeagueSeason" SET "autoPilotEnabled" = false, "autoNextMatchAt" = NULL, "autoPrePingedFixtureId" = NULL, "autoMatchIntervalMins" = CASE WHEN "autoMatchIntervalMins" < 120 THEN 240 ELSE "autoMatchIntervalMins" END, "scheduleVersion" = 2 WHERE "scheduleVersion" < 2;`;
+            const haltSql = `UPDATE "cricverse"."LeagueSeason" SET "autoPilotEnabled" = false, "autoNextMatchAt" = NULL, "autoPrePingedFixtureId" = NULL, "autoMatchIntervalMins" = CASE WHEN "autoMatchIntervalMins" < 120 THEN 240 ELSE "autoMatchIntervalMins" END, "scheduleVersion" = 3 WHERE "scheduleVersion" < 3;`;
             await prisma.$executeRawUnsafe(haltSql).catch(async () => {
                 await prisma.$executeRawUnsafe(haltSql.replace('"cricverse".', '')).catch(() => { });
             });
@@ -2207,6 +2207,281 @@ export async function autoScheduleEverythingForSeason(opts) {
             (cal.channelId ? `• **Official Calendar:** Synced full Multi-Phase Schedule to <#${cal.channelId}>!` : ''),
     };
 }
+async function purgeBotChannelMatchFeeds(ch, botId, opts) {
+    let deletedMessages = 0;
+    let deletedThreads = 0;
+    if (!ch || !botId)
+        return { deletedMessages, deletedThreads };
+    if (!opts?.onlyMatchAnnouncements && ch.threads) {
+        const active = await ch.threads.fetchActive().catch(() => null);
+        const archived = await ch.threads.fetchArchived({ type: 'public', limit: 50 }).catch(() => null);
+        const threadMap = new Map();
+        for (const th of active?.threads?.values() || [])
+            threadMap.set(th.id, th);
+        for (const th of archived?.threads?.values() || [])
+            threadMap.set(th.id, th);
+        for (const th of threadMap.values()) {
+            if (th.ownerId === botId || (typeof th.name === 'string' && th.name.startsWith('📊'))) {
+                const ok = await th.delete('CricVerse match info reset').then(() => true).catch(() => false);
+                if (ok)
+                    deletedThreads++;
+            }
+        }
+    }
+    if (!ch.messages?.fetch)
+        return { deletedMessages, deletedThreads };
+    const isMatchAnnouncementMsg = (m) => {
+        const txt = String(m.content || '').toUpperCase();
+        const titles = (m.embeds || []).map((e) => String(e?.title || '').toUpperCase()).join(' ');
+        const combined = `${txt} ${titles}`;
+        return [
+            'FULL SCHEDULE LOCKED',
+            'MATCHDAY DIGEST',
+            'PLAYER OF THE MATCHDAY',
+            '6-TEAM PLAYOFFS',
+            'TRADE DEADLINE REACHED',
+            'CHAMPIONS!',
+            'LIVE MATCH BROADCAST',
+            'MATCHDAY LIVE',
+            'AUTOPILOT',
+        ].some((kw) => combined.includes(kw));
+    };
+    let beforeId;
+    for (let pass = 0; pass < 3; pass++) {
+        const batch = await ch.messages.fetch({ limit: 100, ...(beforeId ? { before: beforeId } : {}) }).catch(() => null);
+        if (!batch || batch.size === 0)
+            break;
+        const allFetched = Array.from(batch.values());
+        beforeId = allFetched[allFetched.length - 1]?.id;
+        const toRemove = allFetched.filter((m) => {
+            if (m.author?.id !== botId)
+                return false;
+            if (opts?.onlyMatchAnnouncements)
+                return isMatchAnnouncementMsg(m);
+            return true;
+        });
+        if (toRemove.length === 0) {
+            if (batch.size < 100)
+                break;
+            continue;
+        }
+        const cutoffMs = Date.now() - 13.5 * 24 * 60 * 60_000;
+        const recent = toRemove.filter((m) => m.createdTimestamp > cutoffMs);
+        const older = toRemove.filter((m) => m.createdTimestamp <= cutoffMs);
+        if (recent.length >= 2 && typeof ch.bulkDelete === 'function') {
+            const res = await ch.bulkDelete(recent, true).catch(() => null);
+            if (res) {
+                deletedMessages += res.size;
+            }
+            else {
+                for (const m of recent) {
+                    const ok = await m.delete().then(() => true).catch(() => false);
+                    if (ok)
+                        deletedMessages++;
+                }
+            }
+        }
+        else {
+            for (const m of recent) {
+                const ok = await m.delete().then(() => true).catch(() => false);
+                if (ok)
+                    deletedMessages++;
+            }
+        }
+        for (const m of older) {
+            const ok = await m.delete().then(() => true).catch(() => false);
+            if (ok)
+                deletedMessages++;
+            await new Promise((r) => setTimeout(r, 150));
+        }
+        if (batch.size < 100)
+            break;
+    }
+    return { deletedMessages, deletedThreads };
+}
+/**
+ * Deletes all match results, scorecards, stadium threads, standings, announcements match digests,
+ * player season stats, form/fatigue changes, fantasy points, and prediction records for the season,
+ * while 100% preserving squads, purses, retentions, Icon Legends, trades, co-managers, XIs & tactics.
+ */
+export async function wipeMatchesInfoFromServer(opts) {
+    await ensureTournamentSchemaColumns();
+    requestStopAllActiveMatches();
+    const season = opts.seasonId
+        ? await prisma.leagueSeason.findUnique({ where: { id: opts.seasonId } })
+        : await prisma.leagueSeason.findFirst({
+            where: { guildId: opts.guildId, status: { not: 'COMPLETED' } },
+            orderBy: { seasonNumber: 'desc' },
+        });
+    if (!season) {
+        return {
+            success: false,
+            clearedFixtures: 0,
+            deletedMessages: 0,
+            deletedThreads: 0,
+            refundedPredictions: 0,
+            channelsCleaned: 0,
+            message: '❌ No active season found to reset.',
+        };
+    }
+    const [cfg, teams, pendingPreds, allFixturesCount] = await Promise.all([
+        prisma.guildConfig.findUnique({ where: { guildId: opts.guildId } }),
+        prisma.franchiseTeam.findMany({
+            where: { seasonId: season.id },
+            select: { id: true, stadiumChannelId: true, _count: { select: { roster: true } } },
+        }),
+        prisma.matchPrediction.findMany({
+            where: { seasonId: season.id, status: 'PENDING' },
+            select: { guildId: true, userId: true, stake: true },
+        }),
+        prisma.matchFixture.count({ where: { seasonId: season.id } }),
+    ]);
+    // Refund any pending bets cleanly
+    const refundByUser = new Map();
+    for (const p of pendingPreds) {
+        const key = `${p.guildId}:${p.userId}`;
+        refundByUser.set(key, (refundByUser.get(key) ?? 0n) + p.stake);
+    }
+    for (const [key, amount] of refundByUser.entries()) {
+        const [gId, uId] = key.split(':');
+        await prisma.predictionWallet
+            .updateMany({ where: { guildId: gId, userId: uId }, data: { balance: { increment: amount } } })
+            .catch(() => { });
+    }
+    await prisma.$transaction([
+        prisma.seasonPlayerStat.deleteMany({ where: { seasonId: season.id } }),
+        prisma.matchPrediction.deleteMany({ where: { seasonId: season.id } }),
+        prisma.fantasyEntry.updateMany({
+            where: { seasonId: season.id },
+            data: { totalPoints: 0, breakdownJson: '{}' },
+        }),
+        prisma.franchiseTeam.updateMany({
+            where: { seasonId: season.id },
+            data: {
+                played: 0,
+                won: 0,
+                lost: 0,
+                tied: 0,
+                noResult: 0,
+                points: 0,
+                runsScored: 0,
+                ballsFaced: 0,
+                runsConceded: 0,
+                ballsBowled: 0,
+                formJson: '[]',
+            },
+        }),
+        prisma.teamRosterPlayer.updateMany({
+            where: { seasonId: season.id },
+            data: { formTier: 3, formScore: 0, fatigueLoad: 0, recentFormJson: '[]' },
+        }),
+    ]);
+    let clearedFixtures = allFixturesCount;
+    if (opts.clearSchedule) {
+        await prisma.matchFixture.deleteMany({ where: { seasonId: season.id } });
+    }
+    else if (allFixturesCount > 0) {
+        await prisma.matchFixture.deleteMany({
+            where: { seasonId: season.id, stage: { in: Array.from(PLAYOFF_STAGE_SET) } },
+        });
+        await prisma.matchFixture.updateMany({
+            where: { seasonId: season.id },
+            data: {
+                status: 'SCHEDULED',
+                tossWinnerId: null,
+                tossDecision: null,
+                winnerTeamId: null,
+                winMargin: null,
+                potmPlayerId: null,
+                homeRuns: null,
+                homeWickets: null,
+                homeOvers: null,
+                awayRuns: null,
+                awayWickets: null,
+                awayOvers: null,
+                scorecardJson: null,
+                messageId: null,
+                playedAt: null,
+            },
+        });
+        const calmInterval = Math.max(120, season.autoMatchIntervalMins || 240);
+        await cascadePendingFixtureTimestamps(season.id, computeNextEveningKickoff(19, 30), calmInterval);
+        clearedFixtures = await prisma.matchFixture.count({ where: { seasonId: season.id } });
+    }
+    const allReady = teams.length >= 4 && teams.every((t) => t._count.roster >= 11);
+    await prisma.leagueSeason.update({
+        where: { id: season.id },
+        data: {
+            autoPilotEnabled: false,
+            autoNextMatchAt: null,
+            autoPrePingedFixtureId: null,
+            autoMatchIntervalMins: Math.max(120, season.autoMatchIntervalMins || 240),
+            tradesEnabled: true,
+            status: allReady ? 'SEASON' : season.status === 'COMPLETED' || season.status === 'PLAYOFFS' ? 'SEASON' : season.status,
+        },
+    });
+    let deletedMessages = 0;
+    let deletedThreads = 0;
+    let channelsCleaned = 0;
+    const botId = opts.client.user?.id || '';
+    const guild = await opts.client.guilds.fetch(opts.guildId).catch(() => null);
+    if (guild && botId) {
+        await guild.channels.fetch().catch(() => null);
+        const fullWipeChannelIds = new Set();
+        for (const t of teams) {
+            if (t.stadiumChannelId)
+                fullWipeChannelIds.add(t.stadiumChannelId);
+        }
+        if (cfg?.matchChannelId)
+            fullWipeChannelIds.add(cfg.matchChannelId);
+        if (cfg?.standingsChannelId)
+            fullWipeChannelIds.add(cfg.standingsChannelId);
+        for (const ch of guild.channels.cache.values()) {
+            if (!ch.isTextBased())
+                continue;
+            const slug = ch.name.toLowerCase().replace(/[^a-z0-9-]+/g, '').replace(/^-+|-+$/g, '');
+            const parentName = ch.parent?.name?.toLowerCase() || '';
+            if (parentName.includes('ipl stadiums') ||
+                slug.endsWith('-stadium') ||
+                ['match-arena', 'fixtures-and-results', 'results', 'match-results', 'points-table-and-caps', 'points-table'].includes(slug)) {
+                fullWipeChannelIds.add(ch.id);
+            }
+        }
+        for (const chId of fullWipeChannelIds) {
+            const ch = guild.channels.cache.get(chId);
+            if (!ch)
+                continue;
+            const r = await purgeBotChannelMatchFeeds(ch, botId, { onlyMatchAnnouncements: false });
+            deletedMessages += r.deletedMessages;
+            deletedThreads += r.deletedThreads;
+            channelsCleaned++;
+        }
+        const annCh = (cfg?.announcementChannelId ? guild.channels.cache.get(cfg.announcementChannelId) : null) ||
+            guild.channels.cache.find((c) => c.isTextBased() && c.name.toLowerCase().replace(/[^a-z0-9-]+/g, '').replace(/^-+|-+$/g, '') === 'announcements');
+        if (annCh) {
+            const r = await purgeBotChannelMatchFeeds(annCh, botId, { onlyMatchAnnouncements: true });
+            deletedMessages += r.deletedMessages;
+            channelsCleaned++;
+        }
+    }
+    await publishSeasonCalendarToChannel(opts.client, opts.guildId, season.id).catch(() => { });
+    return {
+        success: true,
+        clearedFixtures,
+        deletedMessages,
+        deletedThreads,
+        refundedPredictions: pendingPreds.length,
+        channelsCleaned,
+        message: `🧹 **Matches Info Deleted Cleanly From Server!**\n` +
+            `• **Discord Cleanup:** Removed **${deletedMessages}** match message(s) & **${deletedThreads}** scorecard thread(s) across **${channelsCleaned}** channel(s) *(Stadiums, #fixtures-and-results, #points-table-and-caps, #match-arena, #announcements digests)*.\n` +
+            `• **Stats & Standings:** Reset all team W-L/NRR (` + '`0-0`' + `), player season stats, 5-arrow form/fatigue (` + '`Steady 0`' + `), fantasy scores & refunded **${pendingPreds.length}** pending bet(s).\n` +
+            `• **Preserved 100%:** All squads, purses, retentions, Icon Legends, trades, co-managers, XIs & War Room tactics kept intact!\n` +
+            `• **Schedule & Autopilot:** **Autopilot = ⚪ OFF** • ` +
+            (opts.clearSchedule
+                ? `All **${clearedFixtures}** fixtures cleared from \`#calendar\`.`
+                : `Reset **${clearedFixtures}** league fixtures to unplayed (**0/${clearedFixtures}**, starting **19:30 IST** / **4h** gap) in \`#calendar\`.`),
+    };
+}
 export async function maybeAutoScheduleReadySeasonOnBoot(client, guildId, seasonId) {
     await ensureTournamentSchemaColumns();
     const [season, fixturesCount, completedCount, auctionState, teams] = await Promise.all([
@@ -2216,18 +2491,22 @@ export async function maybeAutoScheduleReadySeasonOnBoot(client, guildId, season
         prisma.auctionState.findUnique({ where: { seasonId }, select: { status: true } }),
         prisma.franchiseTeam.findMany({
             where: { seasonId },
-            select: { id: true, _count: { select: { roster: true } } },
+            select: { id: true, played: true, _count: { select: { roster: true } } },
         }),
     ]);
     if (!season || season.status === 'COMPLETED')
         return false;
-    // Case 0: One-time cleanup after halting prior rapid boot schedule — move unplayed tight dates to 19:30 IST / 4h spacing with Autopilot OFF
+    // Case 0: One-time server cleanup for recent rapid matches when migrating up to scheduleVersion 3
     if (recentlyHaltedRapidSeasonIds.has(seasonId)) {
         recentlyHaltedRapidSeasonIds.delete(seasonId);
-        if (fixturesCount > 0 && completedCount === 0) {
-            const calmStart = computeNextEveningKickoff(19, 30);
-            const calmInterval = Math.max(120, season.autoMatchIntervalMins || 240);
-            await cascadePendingFixtureTimestamps(seasonId, calmStart, calmInterval);
+        const hasMatchArtifacts = fixturesCount > 0 || completedCount > 0 || teams.some((t) => t.played > 0) || season.status === 'PLAYOFFS';
+        if (hasMatchArtifacts) {
+            await wipeMatchesInfoFromServer({
+                client,
+                guildId,
+                seasonId,
+                clearSchedule: false,
+            });
             return true;
         }
     }

@@ -548,6 +548,13 @@ export function buildSlashCommands() {
             .setName('resetauction')
             .setDescription('Reset all auction/RTM buys & lots back to start (keeps all Retentions & Icons safe)'))
             .addSubcommand((sc) => sc
+            .setName('resetmatches')
+            .setDescription('Delete match results, stadium threads, stats & standings while keeping squads/lineups intact')
+            .addBooleanOption((o) => o
+            .setName('clear_schedule')
+            .setDescription('Also delete upcoming unplayed fixture list from #calendar? (default False)')
+            .setRequired(false)))
+            .addSubcommand((sc) => sc
             .setName('trades')
             .setDescription('Open or close the IPL Player Trade Window')
             .addBooleanOption((o) => o.setName('enabled').setDescription('Open trade window? (omit to toggle)').setRequired(false)))

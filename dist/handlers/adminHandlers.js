@@ -283,6 +283,20 @@ export async function cmdAdminResetAuction(src) {
         `• Restored **${res.queuedLotsCount}** players cleanly to the auction queue (` + '`MARQUEE_1`' + `).\n` +
         `• Run \`/auction start\` whenever you're ready to begin!`);
 }
+export async function cmdAdminResetMatches(src, clearSchedule = false) {
+    const state = await requireAdmin(src);
+    if (!state || !src.guild)
+        return;
+    await deferIfSlash(src, false);
+    const { wipeMatchesInfoFromServer } = await import('../services/tournamentService.js');
+    const res = await wipeMatchesInfoFromServer({
+        client: src.client,
+        guildId: state.config.guildId,
+        seasonId: state.season.id,
+        clearSchedule,
+    });
+    await replySource(src, res.message);
+}
 export async function cmdAdminTrades(src, enabled) {
     const state = await requireAdmin(src);
     if (!state)

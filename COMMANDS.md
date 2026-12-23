@@ -108,6 +108,7 @@ Unified reference mapping **every Slash Command (`/`)**, exact **Prefix Command 
 | Auction Rules & EFTP | `/admin megaauction` / `/admin loadeftp` | `-admin megaauction`, `-admin loadeftp` | `[Admin]` Launch Mega Auction rules & load EFTP preset retentions. |
 | Managers & Advisors | `/admin assign\|sack\|assistant\|advisor` | `-admin assign\|sack\|assistant\|advisor ...` | `[Admin]` Manage franchise ownership, temporary assistants & `@🎓 Advisor` access. |
 | Purse & Stimulus | `/admin purse` / `/admin stimulus` / `/admin resetauction` | `-admin purse\|stimulus\|resetauction` | `[Admin]` Adjust team balance, grant stimulus, or reset auction keeping retentions/icons intact. |
+| Wipe Match Info | `/admin resetmatches [clear_schedule]` | `-resetmatches [clear]`, `-admin resetmatches` | `[Admin]` Delete match messages, threads, stats & standings while preserving squads/lineups. |
 | Season Maintenance | `/admin lockretentions\|registration\|autofillsquads\|trades\|tradedeadline\|newseason\|setlogo` | `-admin ...` | `[Admin]` Lock retentions, toggle signups, open/close/auto-deadline trades, start seasons & customize logos. |
 | Form Arrows Config | `/admin formemojis` | `-admin formemojis [reset]` | `[Admin]` Bind or auto-detect the 5 custom server Form Arrow emojis (`+5` to `-6` OVR). |
 | Owner Console Help | `/ownerhelp [section]` | `-ownerhelp [1-5\|topic]`, `-ownerguide` | `[Admin]` Interactive 5-chapter Owner Handbook & 60-Second Season Runbook. |
