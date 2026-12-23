@@ -1,4 +1,4 @@
-import { EmbedBuilder } from 'discord.js';
+import { EmbedBuilder, TextChannel } from 'discord.js';
 import { prisma } from '../database/prisma.js';
 import {
   AKASH_CHOPRA_MEGA_AUCTION_TAKE,
@@ -483,20 +483,64 @@ export async function cmdAdminFormEmojis(
   );
 }
 
-export async function cmdAdminPostGuide(src: CommandSource): Promise<void> {
+async function runAdminGuidePublish(
+  src: CommandSource,
+  successHeadline: string,
+  publishFn: (guild: NonNullable<CommandSource['guild']>) => Promise<{ count: number; channelName: string; channelId: string }>
+): Promise<void> {
   const state = await requireAdmin(src);
   if (!state || !src.guild) return;
   await deferIfSlash(src, true);
 
   try {
-    const { postLinkedBeginnerGuideToChannel } = await import('../services/guideDeployService.js');
-    const res = await postLinkedBeginnerGuideToChannel(src.guild);
+    const res = await publishFn(src.guild);
     await replySource(
       src,
-      `✅ **Published CricVerse Linked Beginner Guide & Quick Start!**\n` +
-        `• Posted **${res.count}** formatted guide chapters & Jump Directory to <#${res.channelId}>.`
+      `✅ **${successHeadline}**\n` +
+        `• Posted **${res.count}** formatted chapters & Jump Directory to <#${res.channelId}>.`
     );
   } catch (err: any) {
     await replySource(src, `❌ Failed to post guide: ${err?.message || 'Check channel setup via `/setup`.'}`);
   }
+}
+
+export async function cmdAdminPostGuide(src: CommandSource): Promise<void> {
+  await runAdminGuidePublish(src, 'Published CricVerse Linked Beginner Guide & Quick Start!', async (guild) => {
+    const { postLinkedBeginnerGuideToChannel } = await import('../services/guideDeployService.js');
+    return postLinkedBeginnerGuideToChannel(guild);
+  });
+}
+
+export async function cmdAdminPostOwner(src: CommandSource, targetChannel?: TextChannel): Promise<void> {
+  await runAdminGuidePublish(src, 'Published CricVerse Owner Handbook & Season Runbook!', async (guild) => {
+    const { postLinkedOwnerGuideToChannel } = await import('../services/guideDeployService.js');
+    return postLinkedOwnerGuideToChannel(guild, targetChannel, { createIfMissing: true });
+  });
+}
+
+export async function cmdAdminPostDocs(src: CommandSource, targetChannel?: TextChannel): Promise<void> {
+  await runAdminGuidePublish(src, 'Published CricVerse Full Written Documentation & Index!', async (guild) => {
+    const { postDocumentationToChannel } = await import('../services/guideDeployService.js');
+    return postDocumentationToChannel(guild, targetChannel);
+  });
+}
+
+export async function cmdOwnerHelp(src: CommandSource, query?: string): Promise<void> {
+  const state = await requireAdmin(src);
+  if (!state) return;
+
+  const { buildOwnerHelpPanelPayload, findOwnerSectionKey } = await import('../services/guideDeployService.js');
+  const trimmed = query?.trim();
+  const resolved = trimmed ? findOwnerSectionKey(trimmed) : 'QUICK';
+
+  if (trimmed && !resolved) {
+    await replySource(
+      src,
+      `❌ Unknown Owner Handbook chapter/topic \`${trimmed}\`.\n` +
+        `• Try \`/ownerhelp\` or \`-ownerhelp <1-5|quick|setup|retentions|auction|schedule|ops>\`.`
+    );
+    return;
+  }
+
+  await replySource(src, buildOwnerHelpPanelPayload(resolved || 'QUICK', src.guild));
 }

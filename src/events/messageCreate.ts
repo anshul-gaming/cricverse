@@ -105,8 +105,11 @@ import {
   cmdAdminLockRetentions,
   cmdAdminMegaAuction,
   cmdAdminNewSeason,
+  cmdAdminPostDocs,
   cmdAdminPostGuide,
+  cmdAdminPostOwner,
   cmdAdminPurse,
+  cmdOwnerHelp,
   cmdAdminRegistration,
   cmdAdminResetAuction,
   cmdAdminSack,
@@ -236,10 +239,26 @@ export async function onMessageCreate(message: Message): Promise<void> {
         await cmdGuide(message, args[0]);
         return;
 
+      case 'ownerhelp':
+      case 'ownerguide':
+        await cmdOwnerHelp(message, args.join(' ').trim() || undefined);
+        return;
+
       case 'postguide':
-      case 'postdocs':
         await cmdAdminPostGuide(message);
         return;
+
+      case 'postowner': {
+        const ch = message.mentions.channels.first();
+        await cmdAdminPostOwner(message, ch && 'send' in ch ? (ch as any) : undefined);
+        return;
+      }
+
+      case 'postdocs': {
+        const ch = message.mentions.channels.first();
+        await cmdAdminPostDocs(message, ch && 'send' in ch ? (ch as any) : undefined);
+        return;
+      }
 
       case 'setup':
         await cmdSetup(message);
@@ -963,8 +982,14 @@ export async function onMessageCreate(message: Message): Promise<void> {
         } else if (sub === 'tradedeadline' || sub === 'deadline') {
           const md = args[0] && /^\d+$/.test(args[0]) ? Number(args[0]) : 9;
           await cmdAdminTradeDeadline(message, md);
-        } else if (sub === 'postguide' || sub === 'postdocs') {
+        } else if (sub === 'postguide') {
           await cmdAdminPostGuide(message);
+        } else if (sub === 'postowner') {
+          const ch = message.mentions.channels.first();
+          await cmdAdminPostOwner(message, ch && 'send' in ch ? (ch as any) : undefined);
+        } else if (sub === 'postdocs') {
+          const ch = message.mentions.channels.first();
+          await cmdAdminPostDocs(message, ch && 'send' in ch ? (ch as any) : undefined);
         } else {
           await cmdHelp(message);
         }

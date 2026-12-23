@@ -37,7 +37,8 @@
 
 - **[Complete Commands Directory](COMMANDS.md)** — Full table mapping every `/` Slash Command, `-` Prefix Alias, and use case across all modules.
 - **In-Discord Beginner Guide (`/guide` / `-guide`):** Interactive 6-chapter beginner manual & **60-Second Quick Start**.
-- **Server Channel Guide (`#how-to-play`):** Run `/setup` or `/admin postguide` (`-postguide`) to publish the BTFW-style plain-markdown chapters + Quick Start + Clickable Discord Message Jump Directory!
+- **Owner Console Handbook (`/ownerhelp` / `-ownerhelp`):** Interactive 5-chapter Commissioner/Admin handbook & **60-Second Owner Season Runbook** (also published to `#owner-console`).
+- **Server Channel Publishers (`#how-to-play`, `#owner-console`, `#documentation`):** Run `/setup`, `/admin postguide`, `/admin postowner`, or `/admin postdocs` to post BTFW-style plain-markdown chapters + Clickable Discord Message Jump Directories!
 
 ---
 

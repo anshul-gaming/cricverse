@@ -1076,8 +1076,11 @@ export async function syncEftpServerStructure(opts: {
     await postOrEditBoardInPlace(rules, botId, buildCricVerseRulesPayload(tradesCh.id));
 
     try {
-      const { postLinkedBeginnerGuideToChannel } = await import('./guideDeployService.js');
+      const { postLinkedBeginnerGuideToChannel, postLinkedOwnerGuideToChannel } = await import(
+        './guideDeployService.js'
+      );
       await postLinkedBeginnerGuideToChannel(guild, howToPlay);
+      await postLinkedOwnerGuideToChannel(guild).catch(() => {});
     } catch {
       const fallbackGuideEmbed = new EmbedBuilder()
         .setColor('#38BDF8')
@@ -1246,9 +1249,42 @@ export async function ensureMissingSeasonChannelsOnBoot(client: Client): Promise
         const hasCricVerseGuide = Boolean(
           htpMsgs?.some((m) => m.author.id === botId && m.content.includes('CRICVERSE BEGINNER GUIDE'))
         );
-        if (!hasCricVerseGuide) {
+        const hasBrokenQuickLink = Boolean(
+          htpMsgs?.some(
+            (m) =>
+              m.author.id === botId &&
+              (m.content.includes('[⚡ 60-Second Quick Start]') ||
+                m.content.includes('[ ⚡ 60-Second Quick Start]'))
+          )
+        );
+        if (!hasCricVerseGuide || hasBrokenQuickLink) {
           const { postLinkedBeginnerGuideToChannel } = await import('./guideDeployService.js');
           await postLinkedBeginnerGuideToChannel(guild, howToPlayCh).catch(() => {});
+        }
+      }
+
+      const ownerConsoleCh = guild.channels.cache.find(
+        (c) =>
+          c.type === ChannelType.GuildText &&
+          ['owner-console', 'owner-hq', 'owner-zone', 'admin-hq', 'owner-commands'].includes(
+            normalizeChannelSlug(c.name)
+          )
+      ) as TextChannel | undefined;
+      if (ownerConsoleCh && botId) {
+        const ownerMsgs = await ownerConsoleCh.messages.fetch({ limit: 20 }).catch(() => null);
+        const hasOwnerHandbook = Boolean(
+          ownerMsgs?.some((m) => m.author.id === botId && m.content.includes('CRICVERSE OWNER HANDBOOK'))
+        );
+        const hasBrokenOwnerLink = Boolean(
+          ownerMsgs?.some(
+            (m) =>
+              m.author.id === botId &&
+              (m.content.includes('[⚡ ') || m.content.includes('[⚡60'))
+          )
+        );
+        if (!hasOwnerHandbook || hasBrokenOwnerLink) {
+          const { postLinkedOwnerGuideToChannel } = await import('./guideDeployService.js');
+          await postLinkedOwnerGuideToChannel(guild, ownerConsoleCh).catch(() => {});
         }
       }
 

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import {
+  ChannelType,
   Client,
   PermissionFlagsBits,
   REST,
@@ -953,6 +954,49 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
         sc
           .setName('postguide')
           .setDescription('Post the linked BTFW-style Beginner Guide, 60s Quick Start & Directory to #how-to-play')
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('postowner')
+          .setDescription('Post the linked BTFW-style Owner Handbook & 60s Season Runbook to #owner-console')
+          .addChannelOption((o) =>
+            o
+              .setName('channel')
+              .setDescription('Optional target channel override (defaults to #owner-console)')
+              .addChannelTypes(ChannelType.GuildText)
+              .setRequired(false)
+          )
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('postdocs')
+          .setDescription('Post full written CricVerse Mechanics Documentation & Index to #documentation')
+          .addChannelOption((o) =>
+            o
+              .setName('channel')
+              .setDescription('Optional target channel override (defaults to #documentation)')
+              .addChannelTypes(ChannelType.GuildText)
+              .setRequired(false)
+          )
+      ),
+
+    new SlashCommandBuilder()
+      .setName('ownerhelp')
+      .setDescription('[Owner/Admin] Interactive 5-Chapter Owner Console Handbook & 60s Season Runbook')
+      .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+      .addStringOption((o) =>
+        o
+          .setName('section')
+          .setDescription('Jump straight to a specific Owner Handbook chapter')
+          .setRequired(false)
+          .addChoices(
+            { name: '⚡ 60-Second Owner Season Runbook', value: 'QUICK' },
+            { name: '🛠️ 1. Server Setup, Roles & Advisors', value: 'SETUP' },
+            { name: '🔒 2. Retentions, Icon Legends & Trades', value: 'RETENTIONS' },
+            { name: '🔨 3. Mega Auction & Purse Control', value: 'AUCTION' },
+            { name: '🗓️ 4. Schedule, Autopilot & Playoffs', value: 'SEASON' },
+            { name: '⚙️ 5. Form Arrows, Seasons, Guides & DevOps', value: 'OPS' }
+          )
       ),
   ];
 
