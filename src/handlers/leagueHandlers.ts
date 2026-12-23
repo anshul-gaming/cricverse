@@ -44,6 +44,7 @@ import { renderPlayerFormTrendCard, renderSeasonFormBoardCard } from '../rendere
 import { getTeamLogoAttachment } from '../utils/teamAssets.js';
 import { getPlayerPhotoUrl } from '../services/playerImageService.js';
 import { syncEftpServerStructure } from '../services/serverSetupService.js';
+import { buildGuidePanelPayload } from '../services/guideDeployService.js';
 import {
   deferIfSlash,
   getSourceGuildId,
@@ -149,7 +150,8 @@ export async function cmdHelp(src: CommandSource): Promise<void> {
         value:
           '• `/player view <name>` (`-player Jasprit Bumrah`) — Meridian Stats Card + real photo\n' +
           '• `/player search [query] [role] [origin] [set]` (`-players ...`)\n' +
-          '• `/team [code]` (`-team mi`) — Official Logo, Motto, Stadium, Purse & Star Showcase',
+          '• `/team [code]` (`-team mi`) — Official Logo, Motto, Stadium, Purse & Star Showcase\n' +
+          '• `/guide [section]` (`-guide`) — Interactive **Beginner Manual & 60-Second Quick Start**',
       },
       {
         name: '🔨 Live Mega Auction (IPL Pools, AI Helper & Unsold Picks)',
@@ -193,6 +195,12 @@ export async function cmdHelp(src: CommandSource): Promise<void> {
   await replySource(src, { embeds: [embed] });
 }
 
+export async function cmdGuide(src: CommandSource, section?: string): Promise<void> {
+  const key = (section || 'QUICK').trim().toUpperCase();
+  const payload = buildGuidePanelPayload(key, src.guild);
+  await replySource(src, payload);
+}
+
 function getSourceRoleIds(src: CommandSource): string[] {
   const member = src.member as GuildMember | null;
   if (!member || !('roles' in member) || !member.roles) return [];
@@ -234,7 +242,7 @@ export async function cmdSetup(src: CommandSource): Promise<void> {
             `• Points Table & Caps: <#${res.channels.standings.id}>\n` +
             (res.coachRole ? `• Coaches Role: <@&${res.coachRole.id}>\n` : '') +
             (res.advisorRole ? `• Advisor Role: <@&${res.advisorRole.id}> *(sees all War Rooms, cannot take a team)*\n` : '') +
-            `• Private War Rooms Created/Synced: **${res.warRooms.length}/10 franchises** (strict role-locked privacy)`
+            `• Private War Rooms Created/Synced: **${res.warRooms.length}/12 franchises** (strict role-locked privacy)`
         ),
     ],
   });

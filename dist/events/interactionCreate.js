@@ -15,9 +15,9 @@ import { respondToPlayerTrade } from '../services/tradeService.js';
 import { handleLiveMatchInteraction } from '../services/liveMatchConsole.js';
 import { renderFieldSettingMap } from '../renderers/cricketGifRenderer.js';
 import { assignBowlerToOvers, assignTeamLeadershipRole, autoConfigurePlayingXi, buildAutoPlayingXi, parseJsonIdList, parseTeamTactics, reorderPlayingXiPlayer, resetTeamTacticsToDefault, resolveAuthorizedTeam, resolvePlannedOverTactics, setBatterTacticalPlan, setBowlerTacticalPlan, setImpactSubsFromIds, setOppositionMatchupPlan, setPlayingXiFromIds, setSituationalImpactPlan, swapPlayingXiPlayers, updateTeamTactics, } from '../services/squadService.js';
-import { buildCoManagerPanelPayload, buildLineupBuilderPayload, buildLineupCardPayload, buildTacticsMessagePayload, cmdCoManagerAssign, cmdCoManagerLeave, cmdCoManagerPanel, cmdCoManagerRemove, cmdCoManagerWork, cmdForm, cmdHelp, cmdIconBoard, cmdIconList, cmdIconPick, cmdIconRelease, cmdIconToggle, cmdLineupAuto, cmdLineupBuilder, cmdLineupLeadership, cmdLineupSet, cmdLineupView, cmdPlayerSearch, cmdPlayerView, cmdRegister, cmdRelease, cmdRetain, cmdRetainables, cmdRetentionsList, cmdSetup, cmdSquad, cmdTactics, cmdTeamInfo, cmdTeams, cmdTradeList, cmdTradePropose, cmdTradeRespond, computeBalancedOverBowlerPlan, } from '../handlers/leagueHandlers.js';
+import { buildCoManagerPanelPayload, buildLineupBuilderPayload, buildLineupCardPayload, buildTacticsMessagePayload, cmdCoManagerAssign, cmdCoManagerLeave, cmdCoManagerPanel, cmdCoManagerRemove, cmdCoManagerWork, cmdForm, cmdGuide, cmdHelp, cmdIconBoard, cmdIconList, cmdIconPick, cmdIconRelease, cmdIconToggle, cmdLineupAuto, cmdLineupBuilder, cmdLineupLeadership, cmdLineupSet, cmdLineupView, cmdPlayerSearch, cmdPlayerView, cmdRegister, cmdRelease, cmdRetain, cmdRetainables, cmdRetentionsList, cmdSetup, cmdSquad, cmdTactics, cmdTeamInfo, cmdTeams, cmdTradeList, cmdTradePropose, cmdTradeRespond, computeBalancedOverBowlerPlan, } from '../handlers/leagueHandlers.js';
 import { buildMatchdaySchedulePayload, buildTeamFixturesPayload, cmdAuctionBidder, cmdAuctionContinue, cmdAuctionHelper, cmdAuctionNext, cmdAuctionNominate, cmdAuctionPause, cmdAuctionPick, cmdAuctionPoolMode, cmdAuctionPools, cmdAuctionRoomLock, cmdAuctionSneakPeek, cmdAuctionSold, cmdAuctionStart, cmdAuctionStatus, cmdAuctionStop, cmdAuctionTimer, cmdAuctionUnsold, cmdBid, cmdCaps, cmdFantasyLb, cmdFantasyMy, cmdFantasyPick, cmdH2H, cmdLineupLock, cmdMatchFriendly, cmdMatchScorecard, cmdMatchSim, cmdMatchSimMatchday, cmdMatchdayDigest, cmdOdds, cmdPredictPlace, cmdPredictWallet, cmdRecords, cmdScheduleAutopilot, cmdScheduleBracket, cmdScheduleCalendar, cmdScheduleGenerate, cmdScheduleGroups, cmdScheduleList, cmdSchedulePlayoffs, cmdScheduleSetGroup, cmdStandings, } from '../handlers/auctionAndMatchHandlers.js';
-import { cmdAdminAdvisor, cmdAdminAssign, cmdAdminAssistant, cmdAdminAutoFillSquads, cmdAdminFormEmojis, cmdAdminLoadEftp, cmdAdminLockRetentions, cmdAdminMegaAuction, cmdAdminNewSeason, cmdAdminPurse, cmdAdminRegistration, cmdAdminResetAuction, cmdAdminSack, cmdAdminSetLogo, cmdAdminStimulus, cmdAdminTradeDeadline, cmdAdminTrades, } from '../handlers/adminHandlers.js';
+import { cmdAdminAdvisor, cmdAdminAssign, cmdAdminAssistant, cmdAdminAutoFillSquads, cmdAdminFormEmojis, cmdAdminLoadEftp, cmdAdminLockRetentions, cmdAdminMegaAuction, cmdAdminNewSeason, cmdAdminPostGuide, cmdAdminPurse, cmdAdminRegistration, cmdAdminResetAuction, cmdAdminSack, cmdAdminSetLogo, cmdAdminStimulus, cmdAdminTradeDeadline, cmdAdminTrades, } from '../handlers/adminHandlers.js';
 function resolveInitialSlashEphemeral(interaction) {
     const cmd = interaction.commandName;
     const chName = interaction.channel && 'name' in interaction.channel && typeof interaction.channel.name === 'string'
@@ -103,6 +103,9 @@ export async function onInteractionCreate(interaction) {
             switch (cmd) {
                 case 'help':
                     await cmdHelp(interaction);
+                    return;
+                case 'guide':
+                    await cmdGuide(interaction, interaction.options.getString('section') || undefined);
                     return;
                 case 'setup':
                     await cmdSetup(interaction);
@@ -499,6 +502,9 @@ export async function onInteractionCreate(interaction) {
                     else if (sub === 'tradedeadline') {
                         await cmdAdminTradeDeadline(interaction, interaction.options.getInteger('matchday', true));
                     }
+                    else if (sub === 'postguide') {
+                        await cmdAdminPostGuide(interaction);
+                    }
                     return;
                 }
             }
@@ -508,6 +514,12 @@ export async function onInteractionCreate(interaction) {
         if (interaction.isButton()) {
             const parts = interaction.customId.split(':');
             const scope = parts[0];
+            if (scope === 'guide' && parts[1] === 'tab') {
+                const key = parts[2] || 'QUICK';
+                const { buildGuidePanelPayload } = await import('../services/guideDeployService.js');
+                await interaction.update(buildGuidePanelPayload(key, interaction.guild)).catch(() => { });
+                return;
+            }
             if (scope === 'rules' && parts[1] === 'accept') {
                 if (!interaction.guild)
                     return;

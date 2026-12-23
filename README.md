@@ -1,54 +1,54 @@
-# CricVerse — IPL Team Manager & Simulator Bot 🏏🏆
+# 🏏 CricVerse — IPL Team Manager, Mega Auction & T20 Tactics Simulator
 
-A complete **IPL Franchise Management, Mega Auction, Fantasy, Predictions & 20-Over Cricket Simulator** for Discord (Slash `/` + Prefix `-` commands, Interactive Buttons & Select Menus, Meridian Crown Canvas Cards, and Crash-Safe PostgreSQL Persistence).
+> **Massive Multiplayer Cricket Franchise Management, Mega Auction & Ball-by-Ball T20 Tactical Engine for Discord**
+> Build a 15–25 man squad across 18 IPL Auction Pools, manage confidential War Room tactics, execute **Bat-First / Bowl-First Impact Player plans**, make real-time over switches, and battle through a **2-Group Season + 6-Team Page-Playoff Bracket** — complete with **5-Arrow Player Form** and autonomous **Autopilot Matchdays**.
 
 ---
 
-## Core Features
+## 🌟 Highlights
 
-- **10 Official IPL Franchises (`MI`, `CSK`, `RCB`, `KKR`, `SRH`, `DC`, `RR`, `PBKS`, `LSG`, `GT`)**:
-  - Bundled official PNG logos (`assets/teams/*.png`), home stadiums & capacities, pitch profiles (`FLAT_HIGHWAY`, `PACE_BOUNCE`, `SPIN_TURNER`, `BALANCED`), franchise mottos, IPL titles, and ₹120 Cr purses.
-  - `/team` (`-team`) renders a **Franchise Info Showcase Card** with team logo, manager, captain/VC, keeper, purse left, squad depth, overseas slots, standings record, NRR, and Top 4 marquee stars with portraits.
-- **282 Real IPL & International Players (Strictly 0 Pakistan Players)**:
+- **12 Official IPL Franchises (`MI`, `CSK`, `RCB`, `KKR`, `SRH`, `DC`, `RR`, `PBKS`, `LSG`, `GT`, `KTK`, `RPS`)**:
+  - Bundled official PNG logos (`assets/teams/*.png`), home stadiums & capacities, custom pitch types (`FLAT_HIGHWAY`, `PACE_BOUNCE`, `SPIN_TURNER`, `BALANCED`), franchise mottos, and **private `#war-room` channels** invisible to rival managers.
+  - Supports **Head Managers**, up to **3 Co-Managers (`/comanager`)** with split duties (`Retentions`, `Lineup`, `Tactics & Live`, `Auction Bidder`), and league-wide **🎓 Advisors (`/admin advisor`)**.
+- **368 Real IPL & International Players (`320` Pool/Retainable Players + `48` Career Icon Legends)**:
   - Granular **0–100 ratings**: `OVR`, `BAT`, `BWL`, `FLD`, `WK`, `Bat vs Pace`, `Bat vs Spin`, `Power`, `Timing`, `Pace Speed`, `Swing/Seam`, `Death Bowling`, `Spin Turn`, `Spin Control`, `Temperament`, and `Fitness`.
-  - Complete roles: Specialist Batters, Wicketkeepers, `PACE_ALL_ROUNDER`, `SPIN_ALL_ROUNDER`, Fast Bowlers, and Spinners.
-  - Live cricketer photos fetched and cached locally from Wikipedia (`assets/players/`) with `/player view` rendering a LeagueMaster-style **Meridian Player Stats Card**.
-- **Meridian Crown & Stats Visual Engine (`@napi-rs/canvas`)**:
-  - `/standings` — **IPL Points Table** card with team logos, green Playoff qualification indicators, NRR, and PTS.
-  - `/schedule list` & `/schedule results` — **Matchday Fixtures & Results** cards with dual match columns and venue/result tags.
-  - `/caps` — **Orange Cap**, **Purple Cap**, **MVP Race**, and **Most Sixes** leaderboard cards with cricketer portraits and team logos.
-- **Manager Registration, Retentions & Live Mega Auction**:
-  - `/register` (`-register`), `/admin assign`, `/admin sack`, `/admin assistant` (temporary Assistant Coach).
-  - `/retain`, `/release`, `/retentions` (up to 5: 3 Capped IND + 1 Foreigner + 1 Uncapped IND, ₹90 Cr purse, stat-based prices capped at ₹18 Cr, unused slots → RTM Cards), plus `/admin loadeftp` to load the Season 1 preset and `/admin stimulus` to grant bonus purse to teams at or below a balance threshold.
-  - **Crash-Safe Live Auction**: interactive bid buttons (`Bid Min`, `+50L`, `+1Cr`, `+2Cr`), `/bid`, **channel-text bidding** (`2cr`, `150l`, `4.5`), anti-sniping timer extensions, `/auction sneakpeek`, accelerated unsold round, and boot-time active lot recovery.
-- **80% Stats / 20% Match Factors 20-Over Engine (`matchEngine.ts` + `matchVariance.ts`)**:
-  - **≥80% skill-driven**: 0–100 player matchup attributes, XI batting order, Captain temperament aura, Keeper keeping rating, phase tactics (`PP`, `MID`, `DEATH`), and Impact Player subs drive match results (~84% win rate for a +7 OVR squad gap; ~50% for even squads over 100-match calibration).
-  - **≤20% match-factors budget**: pitch behavior, dynamic weather & 2nd-innings night dew, mild anti-snowball form/underdog shift, home ground aura, and umpire personality stay strictly bounded inside 20%.
-  - Supports **Fast Sim** & **Live Phase Broadcast**, **Super Over** ties, League Round-Robin + Top-4 Playoffs (`Q1`, `Eliminator`, `Q2`, `Final`).
-- **IPL Fantasy 5, Odds & Match Predictions**:
-  - `/fantasy pick`, `/fantasy my`, `/fantasy lb` (3 Starters with `2x` Captain + 2 Bench slots scored automatically on every completed league match).
-  - `/odds` & `/predict place`, `/predict wallet` (pre-match win probabilities, decimal odds, and coin payouts settled automatically after each match).
+  - **12 × 4 Franchise Icon Legends (`91–92 OVR`)**: Every franchise drafts 1 career-history Icon Legend (`₹0 Cr` fee) via `/icon pick` / `/icon change`.
+  - `/player view` renders a **Meridian Crown Player Stats Card** with cricketer portrait (`assets/players/`).
+- **Retentions, RTMs, 18 Auction Pools, AI Helper & Number Bidding (`#auction-hall`)**:
+  - **Retentions & RTMs:** Up to **5 retentions/RTMs** (`3` Capped Indians + `1` Overseas + `1` Uncapped Indian; **₹18.00 Cr** stat cap; skipped slots convert to **🪪 RTM Cards**; `KTK` & `RPS` pick from unassigned pools with 0 RTMs).
+  - **Pool Shortlisting (`/auction pick` & `/pools`):** Managers shortlist wanted targets across all **18 IPL Pools** (`M1`–`M3`, `BA1`–`BA2`, `WK1`, `AR1`–`AR3`, `FA1`–`FA3`, `SP1`, `UB1`, `UW1`, `UA1`, `UF1`–`UF2`) so auctions skip unwanted filler.
+  - **₹20L/Slot Reserve Lock + AI Strategist (`/auction helper`):** Enforces dynamic `₹20 Lakh × remaining slots` purse lock up to **15 players** and computes squad gaps + bid verdicts.
+  - **Live Number-Only Bidding:** Designated `@🔨 Auction Bidder` types numbers (`2`, `4.5`, `75l`, `20l`) directly inside `#auction-hall` with anti-sniping timer extensions, `/auction stop|pause|continue`, live RTM prompts, and post-pool **5-Unsold Picks Re-Auction** (`/auction nominate`).
+- **Official Trade Window (`#player-trades` & `/trade`)**:
+  - Multi-player swaps, all-cash buyouts (`+cash` / `-cash`), purse-reserve validation, Overseas cap (`<= 8`) checks, automatic cleanup of old XI/over-plan references, and configurable **Trade Deadline Matchday** (`/admin tradedeadline`).
+- **Deep Confidential Tactical Engine (`/tactics` & Live Match Console)**:
+  - **Zero-Typing XI Builder (`/lineup builder`, `/lineup order`):** Interactive dropdown Playing XI & batting position builder (`#1–#11`), max **4 Overseas in XI** with **5th Overseas** legal as Impact Player.
+  - **Pre-Match Blueprint (`/tactics`):** Phase aggression (`PP`/`Mid`/`Death`), **2D Field Presets** & bowling lines per phase, Pace vs Spin defaults, per-batter tempo/intent (`Play Slow`, `Anchor`, `Target Pace/Spin`, `Hold Till Death`), per-bowler custom field/line/plan, Opposition Batter Matchups, and **Over 1–20 Bowler Planner**.
+  - **Bat-First vs Bowl-First Impact Player Plans (`/tactics` → `🔄 Impact Plans`):** Separate auto-triggers for batting first vs bowling first (`Innings 2 Start`, `Innings 1/2 Over X`, `Collapse at Wkts`, or `Auto`) with exact **IN / OUT** pairs — **plus real-time `🔄 Live Impact Sub` swaps mid-match**!
+  - **Live Match Broadcast Controls:** Over-by-over **2D Highlight Replay GIFs**, 2D Field Shift animations, `Pick Next Bowler`, `Line & Tempo`, `Strategic Timeouts`, **15-second Interactive DRS** (`📺 T` signal), Rain/DLS, and Super Overs.
+- **2-Group League, 6-Team Page Playoffs, 5-Arrow Persistent Form & Autopilot**:
+  - **Season Format (`/schedule generate`):** Two 6-team groups (`2×` own group + `1×` cross-group = `16` matches/team, `96` total), Top 3 per group advance to the **6-Team Page-Playoff Bracket** (`Q1`, `Eliminator 1 & 2`, `Eliminator SF`, `Qualifier 2`, `Final`).
+  - **Persistent 5-Arrow Player Form (`/form`, `/admin formemojis`):** Tracks 5 tiers (`🟢 Peak +5 OVR`, `🟩 Good +3`, `🟡 Steady 0`, `🟠 Cold -3`, `🔴 Slump -6`) + fatigue across matchdays with rendered **5-Match Trend Graphs** & **League Hot/Cold Boards**.
+  - **Autonomous Stadiums & Autopilot (`/schedule autopilot`):** Auto-provisions `#calendar`, `#player-trades`, and `12` Stadium channels on boot, archives every full scorecard inside match threads, and runs hands-free matchdays with BTFW slow-paced live timing gaps (`12s` overs, `3.5s` death thriller balls, `30s` innings break) within strict CPU/RAM budgets.
 
 ---
 
-## Command Summary (`/` Slash & `-` Prefix)
+## 📚 Documentation & Beginner Guides
 
-- **League & Scouting**: `/help`, `/setup`, `/register`, `/teams`, `/team`, `/player view`, `/player search`
-- **Retentions & Auction**: `/retain`, `/release`, `/retentions`, `/auction next|status|pause|sold|unsold|timer|sneakpeek`, `/bid` (or type `2cr` / `150l` in the auction channel)
-- **Squad & Tactics**: `/squad`, `/lineup view|auto|set|captain|vicecaptain|keeper`, `/tactics`
-- **Matches & Stats**: `/schedule generate|list|results|playoffs`, `/match sim|friendly|scorecard`, `/standings`, `/caps`
-- **Fantasy & Predictions**: `/fantasy pick|my|lb`, `/odds`, `/predict place|wallet`
-- **Commissioner (`/admin`)**: `megaauction`, `loadeftp`, `lockretentions`, `registration`, `assign`, `sack`, `assistant`, `purse`, `stimulus`, `autofillsquads`, `newseason`, `setlogo`
+- **[Complete Commands Directory](COMMANDS.md)** — Full table mapping every `/` Slash Command, `-` Prefix Alias, and use case across all modules.
+- **In-Discord Beginner Guide (`/guide` / `-guide`):** Interactive 6-chapter beginner manual & **60-Second Quick Start**.
+- **Server Channel Guide (`#how-to-play`):** Run `/setup` or `/admin postguide` (`-postguide`) to publish the BTFW-style plain-markdown chapters + Quick Start + Clickable Discord Message Jump Directory!
 
 ---
 
-## Quick Start
+## ⚙️ Quick Start & WispByte Safe Deployment
 
 ```bash
-pnpm install
-cp .env.example .env   # Configure DATABASE_URL and DISCORD_TOKEN (or CRICVERSE_TOKEN)
-pnpm prisma:generate
-pnpm prisma:push
-pnpm build
-pnpm start
+npm install
+cp .env.example .env   # Set DATABASE_URL, DISCORD_TOKEN (or CRICVERSE_TOKEN)
+npm run build          # Runs prisma generate && tsc (capped --max-old-space-size=256)
+npm run check:resources
+npm start              # Runs HTTP keep-alive server + node --max-old-space-size=256 dist/index.js
 ```
+
+> **Branch Policy:** Source development lives on `main`. Production WispByte deployments run from `wispbyte` with prebuilt `dist/` and `generated/prisma/client/` (`npm run check:resources` enforced before push).

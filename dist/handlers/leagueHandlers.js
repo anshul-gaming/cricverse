@@ -11,6 +11,7 @@ import { renderPlayerFormTrendCard, renderSeasonFormBoardCard } from '../rendere
 import { getTeamLogoAttachment } from '../utils/teamAssets.js';
 import { getPlayerPhotoUrl } from '../services/playerImageService.js';
 import { syncEftpServerStructure } from '../services/serverSetupService.js';
+import { buildGuidePanelPayload } from '../services/guideDeployService.js';
 import { deferIfSlash, getSourceGuildId, getSourceUser, isStaffOrAdmin, replySource, } from '../utils/discordHelpers.js';
 import { getActiveLiveConditionSnapshotForTeam } from '../services/liveMatchConsole.js';
 import { clampFormTier, defaultFallbackEmojiMap, getFormMeta, getSeasonFormOverview, parseRecentFormJson, resolveGuildFormEmojis, } from '../services/formService.js';
@@ -40,7 +41,8 @@ export async function cmdHelp(src) {
         name: '🔍 Real Player Database & Team Info (0–100 Ratings)',
         value: '• `/player view <name>` (`-player Jasprit Bumrah`) — Meridian Stats Card + real photo\n' +
             '• `/player search [query] [role] [origin] [set]` (`-players ...`)\n' +
-            '• `/team [code]` (`-team mi`) — Official Logo, Motto, Stadium, Purse & Star Showcase',
+            '• `/team [code]` (`-team mi`) — Official Logo, Motto, Stadium, Purse & Star Showcase\n' +
+            '• `/guide [section]` (`-guide`) — Interactive **Beginner Manual & 60-Second Quick Start**',
     }, {
         name: '🔨 Live Mega Auction (IPL Pools, AI Helper & Unsold Picks)',
         value: '• `/pools [pool]` (`-pools [m1|ba1|fa1]`) — Browse all 18 IPL Auction Pools & live player counts\n' +
@@ -72,6 +74,11 @@ export async function cmdHelp(src) {
     })
         .setFooter({ text: 'CricVerse — Where Legends Are Made!' });
     await replySource(src, { embeds: [embed] });
+}
+export async function cmdGuide(src, section) {
+    const key = (section || 'QUICK').trim().toUpperCase();
+    const payload = buildGuidePanelPayload(key, src.guild);
+    await replySource(src, payload);
 }
 function getSourceRoleIds(src) {
     const member = src.member;
@@ -110,7 +117,7 @@ export async function cmdSetup(src) {
                 `• Points Table & Caps: <#${res.channels.standings.id}>\n` +
                 (res.coachRole ? `• Coaches Role: <@&${res.coachRole.id}>\n` : '') +
                 (res.advisorRole ? `• Advisor Role: <@&${res.advisorRole.id}> *(sees all War Rooms, cannot take a team)*\n` : '') +
-                `• Private War Rooms Created/Synced: **${res.warRooms.length}/10 franchises** (strict role-locked privacy)`),
+                `• Private War Rooms Created/Synced: **${res.warRooms.length}/12 franchises** (strict role-locked privacy)`),
         ],
     });
 }

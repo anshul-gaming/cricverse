@@ -911,38 +911,17 @@ export async function syncEftpServerStructure(opts) {
             .setEmoji('✅')
             .setStyle(ButtonStyle.Success));
         await postOrEditBoardInPlace(rules, botId, { embeds: [rulesEmbed], components: [rulesVerifyRow] });
-        const guideEmbed = new EmbedBuilder()
-            .setColor('#38BDF8')
-            .setTitle('📘 HOW TO PLAY — CRICVERSE MANAGER MANUAL')
-            .addFields({
-            name: '📝 Phase 1: Claim Franchise, Icon Legend & Retain Core',
-            value: '• `/register <team>` — Apply for your IPL franchise\n' +
-                '• `/icon list [team]` • `/icon pick <player>` • `/icon board` — Draft 1 career-history **Icon Legend** (91–92 OVR, ₹0 fee)\n' +
-                '• `/retainables [team]` — See your eligible players, stat-based prices (max ₹18 Cr) & remaining RTM cards\n' +
-                '• `/retain <player>` & `/release <player>` — Manage your 3 Capped IND / 1 Foreigner / 1 Uncapped IND picks\n' +
-                '• `/retentions` • `/teams` • `/team <code>` — Inspect retentions, official logos, ratings & ₹ purses',
-        }, {
-            name: '🔨 Phase 2: Mega Auction & Scouting',
-            value: '• `/player view <name>` & `/player search` — Check 0–100 ratings (`BAT`, `PACE`, `SPIN`, `FLD`, `WK`, `TMP`)\n' +
-                '• `/pools [pool]` — Browse all 18 IPL Auction Pools (`M1`, `M2`, `BA1`, `FA1`, etc.)\n' +
-                '• `/auction helper [player]` — Smart AI Scout for squad gaps, ₹20L/slot reserve lock & live bid caps\n' +
-                '• `/auction nominate` — Pick up to **5 Unsold players** per team for post-pool Re-Auction\n' +
-                '• **Number-Only Live Bidding in <#' + auction.id + '>:** ONLY the active `@🔨 Auction Bidder` (1 per team — delegate via `/auction bidder assistant`) can type bid numbers (`2` = ₹2 Cr, `4.5` = ₹4.50 Cr, `20l` = ₹20 L)!\n' +
-                '• Live **Sold / RTM / Unsold / Retained** tracker posts in <#' + auctionTracker.id + '>',
-        }, {
-            name: '🔒 Phase 3: Secret War Room Prep (Use ONLY Inside Your War Room)',
-            value: '• `/lineup builder` / `/lineup order` — Interactive dropdown Playing XI, Batting Order & C/VC/WK builder *(no typing!)*\n' +
-                '• `/lineup view` / `/lineup auto` — Generate your IRL broadcast Playing XI card with real player photos\n' +
-                '• `/tactics` — Set Powerplay/Middle/Death aggression, 2D Field Preset & Bowling Line',
-        }, {
-            name: '🏏 Phase 4: 2-Group League, 6-Team Playoffs & Fantasy',
-            value: '• `/schedule groups` & `/standings` — 2 Groups of 6 (2× own group + 1× other = 16 matches/team); **Top 3/group** reach Playoffs\n' +
-                '• `/schedule bracket` (`-bracket`) — Visual 6-Team Page-Playoff tree (`Q1`, `Elim 1 & 2`, `Elim SF`, `Q2`, `Final`)\n' +
-                '• `/match sim` or `/match friendly` *(Head Admin & Owner)* — Live sims with 2D GIFs & 15s DRS\n' +
-                '• `/caps` • `/fantasy pick|lb` • `/odds` • `/predict` — Leaderboards & community contests!',
-        })
-            .setFooter({ text: 'All commands support both Slash (/) and Prefix (-)' });
-        await howToPlay.send({ embeds: [guideEmbed] }).catch(() => { });
+        try {
+            const { postLinkedBeginnerGuideToChannel } = await import('./guideDeployService.js');
+            await postLinkedBeginnerGuideToChannel(guild, howToPlay);
+        }
+        catch {
+            const fallbackGuideEmbed = new EmbedBuilder()
+                .setColor('#38BDF8')
+                .setTitle('📘 HOW TO PLAY — CRICVERSE MANAGER MANUAL')
+                .setDescription('Run `/guide` anytime to browse the interactive 6-chapter CricVerse Beginner Guide & Quick Start!');
+            await howToPlay.send({ embeds: [fallbackGuideEmbed] }).catch(() => { });
+        }
         const regEmbed = new EmbedBuilder()
             .setColor('#F59E0B')
             .setTitle('📢 IPL TEAM MANAGER REGISTRATION | CRICVERSE')

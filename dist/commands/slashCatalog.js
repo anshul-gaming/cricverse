@@ -18,6 +18,14 @@ export function buildSlashCommands() {
             .setName('help')
             .setDescription('View all CricVerse IPL Simulator commands'),
         new SlashCommandBuilder()
+            .setName('guide')
+            .setDescription('Open CricVerse Beginner Guide, 60-Second Quick Start & Chapter Directory')
+            .addStringOption((o) => o
+            .setName('section')
+            .setDescription('Optional chapter to open directly')
+            .setRequired(false)
+            .addChoices({ name: '⚡ 60-Second Quick Start', value: 'QUICK' }, { name: '1. Quick Start, Franchise Claim & Icons', value: 'START' }, { name: '2. Mega Retentions, Prices & RTM Cards', value: 'RETENTIONS' }, { name: '3. Mega Auction, Pool Picking & AI Helper', value: 'AUCTION' }, { name: '4. Playing XI Builder, Impact Bench & Trades', value: 'LINEUP' }, { name: '5. Secret Tactics, Bat/Bowl-First & Live Impact Sub', value: 'TACTICS' }, { name: '6. 2-Group League, 6-Team Playoffs, Form & Fantasy', value: 'SEASON' })),
+        new SlashCommandBuilder()
             .setName('setup')
             .setDescription('Setup IPL channels, manager registration board & franchise roles')
             .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
@@ -550,7 +558,10 @@ export function buildSlashCommands() {
             .addSubcommand((sc) => sc
             .setName('tradedeadline')
             .setDescription('Set which Matchday auto-closes the Trade Window (0 = never auto-close)')
-            .addIntegerOption((o) => o.setName('matchday').setDescription('Matchday number (e.g. 9 for mid-season, 0 for none)').setRequired(true).setMinValue(0).setMaxValue(20))),
+            .addIntegerOption((o) => o.setName('matchday').setDescription('Matchday number (e.g. 9 for mid-season, 0 for none)').setRequired(true).setMinValue(0).setMaxValue(20)))
+            .addSubcommand((sc) => sc
+            .setName('postguide')
+            .setDescription('Post the linked BTFW-style Beginner Guide, 60s Quick Start & Directory to #how-to-play')),
     ];
     return cmds.map((c) => c.toJSON());
 }
