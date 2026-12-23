@@ -17,13 +17,17 @@ import { renderFieldSettingMap } from '../renderers/cricketGifRenderer.js';
 import { assignBowlerToOvers, assignTeamLeadershipRole, autoConfigurePlayingXi, buildAutoPlayingXi, parseJsonIdList, parseTeamTactics, reorderPlayingXiPlayer, resetTeamTacticsToDefault, resolveAuthorizedTeam, resolvePlannedOverTactics, setBatterTacticalPlan, setBowlerTacticalPlan, setImpactSubsFromIds, setOppositionMatchupPlan, setPlayingXiFromIds, setSituationalImpactPlan, swapPlayingXiPlayers, updateTeamTactics, } from '../services/squadService.js';
 import { buildCoManagerPanelPayload, buildLineupBuilderPayload, buildLineupCardPayload, buildTacticsMessagePayload, cmdCoManagerAssign, cmdCoManagerLeave, cmdCoManagerPanel, cmdCoManagerRemove, cmdCoManagerWork, cmdForm, cmdGuide, cmdHelp, cmdIconBoard, cmdIconList, cmdIconPick, cmdIconRelease, cmdIconToggle, cmdLineupAuto, cmdLineupBuilder, cmdLineupLeadership, cmdLineupSet, cmdLineupView, cmdPlayerSearch, cmdPlayerView, cmdRegister, cmdRelease, cmdRetain, cmdRetainables, cmdRetentionsList, cmdSetup, cmdSquad, cmdTactics, cmdTeamInfo, cmdTeams, cmdTradeList, cmdTradePropose, cmdTradeRespond, computeBalancedOverBowlerPlan, } from '../handlers/leagueHandlers.js';
 import { buildMatchdaySchedulePayload, buildTeamFixturesPayload, cmdAuctionBidder, cmdAuctionContinue, cmdAuctionHelper, cmdAuctionNext, cmdAuctionNominate, cmdAuctionPause, cmdAuctionPick, cmdAuctionPoolMode, cmdAuctionPools, cmdAuctionRoomLock, cmdAuctionSneakPeek, cmdAuctionSold, cmdAuctionStart, cmdAuctionStatus, cmdAuctionStop, cmdAuctionTimer, cmdAuctionUnsold, cmdBid, cmdCaps, cmdFantasyLb, cmdFantasyMy, cmdFantasyPick, cmdH2H, cmdLineupLock, cmdMatchFriendly, cmdMatchScorecard, cmdMatchSim, cmdMatchSimMatchday, cmdMatchdayDigest, cmdOdds, cmdPredictPlace, cmdPredictWallet, cmdRecords, cmdScheduleAutopilot, cmdScheduleBracket, cmdScheduleCalendar, cmdScheduleGenerate, cmdScheduleGroups, cmdScheduleList, cmdSchedulePlayoffs, cmdScheduleSetGroup, cmdStandings, } from '../handlers/auctionAndMatchHandlers.js';
-import { cmdAdminAdvisor, cmdAdminAssign, cmdAdminAssistant, cmdAdminAutoFillSquads, cmdAdminFormEmojis, cmdAdminLoadEftp, cmdAdminLockRetentions, cmdAdminMegaAuction, cmdAdminNewSeason, cmdAdminPostGuide, cmdAdminPurse, cmdAdminRegistration, cmdAdminResetAuction, cmdAdminSack, cmdAdminSetLogo, cmdAdminStimulus, cmdAdminTradeDeadline, cmdAdminTrades, } from '../handlers/adminHandlers.js';
+import { cmdAdminAdvisor, cmdAdminAssign, cmdAdminAssistant, cmdAdminAutoFillSquads, cmdAdminFormEmojis, cmdAdminLoadEftp, cmdAdminLockRetentions, cmdAdminMegaAuction, cmdAdminNewSeason, cmdAdminPostDocs, cmdAdminPostGuide, cmdAdminPostOwner, cmdAdminPurse, cmdOwnerHelp, cmdAdminRegistration, cmdAdminResetAuction, cmdAdminSack, cmdAdminSetLogo, cmdAdminStimulus, cmdAdminTradeDeadline, cmdAdminTrades, } from '../handlers/adminHandlers.js';
 function resolveInitialSlashEphemeral(interaction) {
     const cmd = interaction.commandName;
     const chName = interaction.channel && 'name' in interaction.channel && typeof interaction.channel.name === 'string'
         ? interaction.channel.name.toLowerCase()
         : '';
     const inWarRoom = chName.includes('war-room');
+    if (cmd === 'ownerhelp') {
+        const inOwnerConsole = ['owner-console', 'owner-hq', 'owner-zone', 'admin-hq', 'staff-chat'].some((k) => chName.includes(k));
+        return !inOwnerConsole;
+    }
     if (cmd === 'lineup' || cmd === 'tactics')
         return !inWarRoom;
     if (cmd === 'comanager') {
@@ -106,6 +110,9 @@ export async function onInteractionCreate(interaction) {
                     return;
                 case 'guide':
                     await cmdGuide(interaction, interaction.options.getString('section') || undefined);
+                    return;
+                case 'ownerhelp':
+                    await cmdOwnerHelp(interaction, interaction.options.getString('section') || undefined);
                     return;
                 case 'setup':
                     await cmdSetup(interaction);
@@ -505,6 +512,14 @@ export async function onInteractionCreate(interaction) {
                     else if (sub === 'postguide') {
                         await cmdAdminPostGuide(interaction);
                     }
+                    else if (sub === 'postowner') {
+                        const targetCh = interaction.options.getChannel('channel');
+                        await cmdAdminPostOwner(interaction, targetCh && 'send' in targetCh ? targetCh : undefined);
+                    }
+                    else if (sub === 'postdocs') {
+                        const targetCh = interaction.options.getChannel('channel');
+                        await cmdAdminPostDocs(interaction, targetCh && 'send' in targetCh ? targetCh : undefined);
+                    }
                     return;
                 }
             }
@@ -518,6 +533,21 @@ export async function onInteractionCreate(interaction) {
                 const key = parts[2] || 'QUICK';
                 const { buildGuidePanelPayload } = await import('../services/guideDeployService.js');
                 await interaction.update(buildGuidePanelPayload(key, interaction.guild)).catch(() => { });
+                return;
+            }
+            if (scope === 'ownerhelp' && parts[1] === 'tab') {
+                if (!interaction.guild)
+                    return;
+                const { config } = await getOrCreateActiveSeason(interaction.guild.id, interaction.guild.name);
+                if (!isStaffOrAdmin(interaction, config.staffRoleId)) {
+                    await interaction
+                        .reply({ content: '❌ Administrator / Commissioner permission required.', ephemeral: true })
+                        .catch(() => { });
+                    return;
+                }
+                const key = parts[2] || 'QUICK';
+                const { buildOwnerHelpPanelPayload } = await import('../services/guideDeployService.js');
+                await interaction.update(buildOwnerHelpPanelPayload(key, interaction.guild)).catch(() => { });
                 return;
             }
             if (scope === 'rules' && parts[1] === 'accept') {

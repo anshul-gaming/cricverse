@@ -359,18 +359,49 @@ export async function cmdAdminFormEmojis(src, opts) {
         `• Peak (+5): ${active[5]} • Good (+3): ${active[4]} • Steady (0): ${active[3]} • Cold (-3): ${active[2]} • Slump (-6): ${active[1]}\n` +
         `*If any tier fell back to a plain Unicode arrow, pass \`/admin formemojis up:<:emoji:id> ...\` to bind exact server arrows.*`);
 }
-export async function cmdAdminPostGuide(src) {
+async function runAdminGuidePublish(src, successHeadline, publishFn) {
     const state = await requireAdmin(src);
     if (!state || !src.guild)
         return;
     await deferIfSlash(src, true);
     try {
-        const { postLinkedBeginnerGuideToChannel } = await import('../services/guideDeployService.js');
-        const res = await postLinkedBeginnerGuideToChannel(src.guild);
-        await replySource(src, `✅ **Published CricVerse Linked Beginner Guide & Quick Start!**\n` +
-            `• Posted **${res.count}** formatted guide chapters & Jump Directory to <#${res.channelId}>.`);
+        const res = await publishFn(src.guild);
+        await replySource(src, `✅ **${successHeadline}**\n` +
+            `• Posted **${res.count}** formatted chapters & Jump Directory to <#${res.channelId}>.`);
     }
     catch (err) {
         await replySource(src, `❌ Failed to post guide: ${err?.message || 'Check channel setup via `/setup`.'}`);
     }
+}
+export async function cmdAdminPostGuide(src) {
+    await runAdminGuidePublish(src, 'Published CricVerse Linked Beginner Guide & Quick Start!', async (guild) => {
+        const { postLinkedBeginnerGuideToChannel } = await import('../services/guideDeployService.js');
+        return postLinkedBeginnerGuideToChannel(guild);
+    });
+}
+export async function cmdAdminPostOwner(src, targetChannel) {
+    await runAdminGuidePublish(src, 'Published CricVerse Owner Handbook & Season Runbook!', async (guild) => {
+        const { postLinkedOwnerGuideToChannel } = await import('../services/guideDeployService.js');
+        return postLinkedOwnerGuideToChannel(guild, targetChannel, { createIfMissing: true });
+    });
+}
+export async function cmdAdminPostDocs(src, targetChannel) {
+    await runAdminGuidePublish(src, 'Published CricVerse Full Written Documentation & Index!', async (guild) => {
+        const { postDocumentationToChannel } = await import('../services/guideDeployService.js');
+        return postDocumentationToChannel(guild, targetChannel);
+    });
+}
+export async function cmdOwnerHelp(src, query) {
+    const state = await requireAdmin(src);
+    if (!state)
+        return;
+    const { buildOwnerHelpPanelPayload, findOwnerSectionKey } = await import('../services/guideDeployService.js');
+    const trimmed = query?.trim();
+    const resolved = trimmed ? findOwnerSectionKey(trimmed) : 'QUICK';
+    if (trimmed && !resolved) {
+        await replySource(src, `❌ Unknown Owner Handbook chapter/topic \`${trimmed}\`.\n` +
+            `• Try \`/ownerhelp\` or \`-ownerhelp <1-5|quick|setup|retentions|auction|schedule|ops>\`.`);
+        return;
+    }
+    await replySource(src, buildOwnerHelpPanelPayload(resolved || 'QUICK', src.guild));
 }

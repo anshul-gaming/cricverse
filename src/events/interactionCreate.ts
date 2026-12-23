@@ -188,8 +188,11 @@ import {
   cmdAdminLockRetentions,
   cmdAdminMegaAuction,
   cmdAdminNewSeason,
+  cmdAdminPostDocs,
   cmdAdminPostGuide,
+  cmdAdminPostOwner,
   cmdAdminPurse,
+  cmdOwnerHelp,
   cmdAdminRegistration,
   cmdAdminResetAuction,
   cmdAdminSack,
@@ -207,6 +210,12 @@ function resolveInitialSlashEphemeral(interaction: ChatInputCommandInteraction):
       : '';
   const inWarRoom = chName.includes('war-room');
 
+  if (cmd === 'ownerhelp') {
+    const inOwnerConsole = ['owner-console', 'owner-hq', 'owner-zone', 'admin-hq', 'staff-chat'].some((k) =>
+      chName.includes(k)
+    );
+    return !inOwnerConsole;
+  }
   if (cmd === 'lineup' || cmd === 'tactics') return !inWarRoom;
   if (cmd === 'comanager') {
     const sub = interaction.options.getSubcommand(false);
@@ -298,6 +307,9 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           return;
         case 'guide':
           await cmdGuide(interaction, interaction.options.getString('section') || undefined);
+          return;
+        case 'ownerhelp':
+          await cmdOwnerHelp(interaction, interaction.options.getString('section') || undefined);
           return;
         case 'setup':
           await cmdSetup(interaction);
@@ -739,6 +751,18 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
             await cmdAdminTradeDeadline(interaction, interaction.options.getInteger('matchday', true));
           } else if (sub === 'postguide') {
             await cmdAdminPostGuide(interaction);
+          } else if (sub === 'postowner') {
+            const targetCh = interaction.options.getChannel('channel');
+            await cmdAdminPostOwner(
+              interaction,
+              targetCh && 'send' in targetCh ? (targetCh as any) : undefined
+            );
+          } else if (sub === 'postdocs') {
+            const targetCh = interaction.options.getChannel('channel');
+            await cmdAdminPostDocs(
+              interaction,
+              targetCh && 'send' in targetCh ? (targetCh as any) : undefined
+            );
           }
           return;
         }
@@ -755,6 +779,21 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         const key = parts[2] || 'QUICK';
         const { buildGuidePanelPayload } = await import('../services/guideDeployService.js');
         await interaction.update(buildGuidePanelPayload(key, interaction.guild)).catch(() => {});
+        return;
+      }
+
+      if (scope === 'ownerhelp' && parts[1] === 'tab') {
+        if (!interaction.guild) return;
+        const { config } = await getOrCreateActiveSeason(interaction.guild.id, interaction.guild.name);
+        if (!isStaffOrAdmin(interaction, config.staffRoleId)) {
+          await interaction
+            .reply({ content: '❌ Administrator / Commissioner permission required.', ephemeral: true })
+            .catch(() => {});
+          return;
+        }
+        const key = parts[2] || 'QUICK';
+        const { buildOwnerHelpPanelPayload } = await import('../services/guideDeployService.js');
+        await interaction.update(buildOwnerHelpPanelPayload(key, interaction.guild)).catch(() => {});
         return;
       }
 

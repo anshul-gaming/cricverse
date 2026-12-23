@@ -7,7 +7,7 @@ import { GENERAL_COMMANDS_LOCKED_MSG, isAuctionHallChannel, isGeneralChannel, is
 import { logger } from '../utils/logger.js';
 import { cmdCoManagerAssign, cmdCoManagerLeave, cmdCoManagerPanel, cmdCoManagerRemove, cmdCoManagerWork, cmdForm, cmdGuide, cmdHelp, cmdIconBoard, cmdIconList, cmdIconPick, cmdIconRelease, cmdIconToggle, cmdLineupAuto, cmdLineupBuilder, cmdLineupLeadership, cmdLineupSet, cmdLineupView, cmdPlayerSearch, cmdPlayerView, cmdRegister, cmdRelease, cmdRetain, cmdRetainables, cmdRetentionsList, cmdSetup, cmdSquad, cmdTactics, cmdTeamInfo, cmdTeams, cmdTradeList, cmdTradePropose, cmdTradeRespond, } from '../handlers/leagueHandlers.js';
 import { cmdAuctionBidder, cmdAuctionContinue, cmdAuctionHelper, cmdAuctionNext, cmdAuctionNominate, cmdAuctionPause, cmdAuctionPick, cmdAuctionPoolMode, cmdAuctionPools, cmdAuctionRoomLock, cmdAuctionSneakPeek, cmdAuctionSold, cmdAuctionStart, cmdAuctionStatus, cmdAuctionStop, cmdAuctionTimer, cmdAuctionUnsold, cmdBid, cmdCaps, cmdFantasyLb, cmdFantasyMy, cmdFantasyPick, cmdH2H, cmdLineupLock, cmdMatchFriendly, cmdMatchScorecard, cmdMatchSim, cmdMatchSimMatchday, cmdMatchdayDigest, cmdOdds, cmdPredictPlace, cmdPredictWallet, cmdRecords, cmdScheduleAutopilot, cmdScheduleBracket, cmdScheduleCalendar, cmdScheduleGenerate, cmdScheduleGroups, cmdScheduleList, cmdSchedulePlayoffs, cmdScheduleSetGroup, cmdStandings, } from '../handlers/auctionAndMatchHandlers.js';
-import { cmdAdminAdvisor, cmdAdminAssign, cmdAdminAssistant, cmdAdminAutoFillSquads, cmdAdminFormEmojis, cmdAdminLoadEftp, cmdAdminLockRetentions, cmdAdminMegaAuction, cmdAdminNewSeason, cmdAdminPostGuide, cmdAdminPurse, cmdAdminRegistration, cmdAdminResetAuction, cmdAdminSack, cmdAdminSetLogo, cmdAdminStimulus, cmdAdminTradeDeadline, cmdAdminTrades, } from '../handlers/adminHandlers.js';
+import { cmdAdminAdvisor, cmdAdminAssign, cmdAdminAssistant, cmdAdminAutoFillSquads, cmdAdminFormEmojis, cmdAdminLoadEftp, cmdAdminLockRetentions, cmdAdminMegaAuction, cmdAdminNewSeason, cmdAdminPostDocs, cmdAdminPostGuide, cmdAdminPostOwner, cmdAdminPurse, cmdOwnerHelp, cmdAdminRegistration, cmdAdminResetAuction, cmdAdminSack, cmdAdminSetLogo, cmdAdminStimulus, cmdAdminTradeDeadline, cmdAdminTrades, } from '../handlers/adminHandlers.js';
 const PREFIX = '-';
 const AUCTION_CHAT_BID_REGEX = /^₹?\s*(\d+(?:\.\d+)?)\s*(?:cr|crores?|l|lakhs?)?$/i;
 async function tryHandleAuctionChatBid(message, content) {
@@ -113,10 +113,23 @@ export async function onMessageCreate(message) {
             case 'beginner':
                 await cmdGuide(message, args[0]);
                 return;
+            case 'ownerhelp':
+            case 'ownerguide':
+                await cmdOwnerHelp(message, args.join(' ').trim() || undefined);
+                return;
             case 'postguide':
-            case 'postdocs':
                 await cmdAdminPostGuide(message);
                 return;
+            case 'postowner': {
+                const ch = message.mentions.channels.first();
+                await cmdAdminPostOwner(message, ch && 'send' in ch ? ch : undefined);
+                return;
+            }
+            case 'postdocs': {
+                const ch = message.mentions.channels.first();
+                await cmdAdminPostDocs(message, ch && 'send' in ch ? ch : undefined);
+                return;
+            }
             case 'setup':
                 await cmdSetup(message);
                 return;
@@ -852,8 +865,16 @@ export async function onMessageCreate(message) {
                     const md = args[0] && /^\d+$/.test(args[0]) ? Number(args[0]) : 9;
                     await cmdAdminTradeDeadline(message, md);
                 }
-                else if (sub === 'postguide' || sub === 'postdocs') {
+                else if (sub === 'postguide') {
                     await cmdAdminPostGuide(message);
+                }
+                else if (sub === 'postowner') {
+                    const ch = message.mentions.channels.first();
+                    await cmdAdminPostOwner(message, ch && 'send' in ch ? ch : undefined);
+                }
+                else if (sub === 'postdocs') {
+                    const ch = message.mentions.channels.first();
+                    await cmdAdminPostDocs(message, ch && 'send' in ch ? ch : undefined);
                 }
                 else {
                     await cmdHelp(message);

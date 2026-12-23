@@ -108,4 +108,7 @@ Unified reference mapping **every Slash Command (`/`)**, exact **Prefix Command 
 | Purse & Stimulus | `/admin purse` / `/admin stimulus` / `/admin resetauction` | `-admin purse\|stimulus\|resetauction` | `[Admin]` Adjust team balance, grant stimulus, or reset auction keeping retentions/icons intact. |
 | Season Maintenance | `/admin lockretentions\|registration\|autofillsquads\|trades\|tradedeadline\|newseason\|setlogo` | `-admin ...` | `[Admin]` Lock retentions, toggle signups, open/close/auto-deadline trades, start seasons & customize logos. |
 | Form Arrows Config | `/admin formemojis` | `-admin formemojis [reset]` | `[Admin]` Bind or auto-detect the 5 custom server Form Arrow emojis (`+5` to `-6` OVR). |
-| Post Discord Guides | `/admin postguide` | `-admin postguide`, `-postguide`, `-postdocs` | `[Admin]` Publish BTFW-style Beginner Guide, Quick Start & Directory to `#how-to-play`. |
+| Owner Console Help | `/ownerhelp [section]` | `-ownerhelp [1-5\|topic]`, `-ownerguide` | `[Admin]` Interactive 5-chapter Owner Handbook & 60-Second Season Runbook. |
+| Post Beginner Guide | `/admin postguide` | `-admin postguide`, `-postguide` | `[Admin]` Publish BTFW-style Beginner Guide, 60s Quick Start & Directory to `#how-to-play`. |
+| Post Owner Handbook | `/admin postowner [channel]` | `-admin postowner [#ch]`, `-postowner` | `[Admin]` Publish 5-chapter Owner Handbook & Season Runbook to `#owner-console` (auto-creates private HQ if missing). |
+| Post Full Docs | `/admin postdocs [channel]` | `-admin postdocs [#ch]`, `-postdocs` | `[Admin]` Publish full 8-chapter CricVerse Mechanics Reference & Index to `#documentation` (or specified channel). |
