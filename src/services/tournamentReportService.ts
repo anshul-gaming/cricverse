@@ -8,6 +8,12 @@ import { prisma } from '../database/prisma.js';
 import { computeNetRunRate, formatNrr } from '../utils/formatters.js';
 import { renderIplPlayerStatsCard } from '../renderers/statsAndPlayerRenderer.js';
 import { renderIplTableCard } from '../renderers/tableAndFixturesRenderer.js';
+import {
+  renderNewspaperFrontPage,
+  resolveNewspaperVariant,
+} from '../renderers/newspaperRenderer.js';
+import { loadPlayerPortraitImage } from './playerImageService.js';
+import { loadTeamLogoImage } from '../utils/teamAssets.js';
 import { clampFormTier, computePlayerMatchImpactRating } from './formService.js';
 import type { InningsResult } from './matchEngine.js';
 
@@ -320,7 +326,7 @@ export async function computeExpandedSeasonAwards(seasonId: string) {
   };
 }
 
-export async function buildMatchdayDigestAndPotd(seasonId: string, matchday: number) {
+export async function buildMatchdayDigestAndPotd(seasonId: string, matchday: number, variantRaw?: string | null) {
   const [season, mdFixtures, nextFixtures, allTeams] = await Promise.all([
     prisma.leagueSeason.findUnique({ where: { id: seasonId } }),
     prisma.matchFixture.findMany({
@@ -462,21 +468,29 @@ export async function buildMatchdayDigestAndPotd(seasonId: string, matchday: num
 
   let potdPng: Buffer | null = null;
   let potdEmbed: EmbedBuilder | null = null;
+  let potdPortrait: Awaited<ReturnType<typeof loadPlayerPortraitImage>> = null;
+  let potdTeamLogo: Awaited<ReturnType<typeof loadTeamLogoImage>> = null;
+  let potdTeamObj: any = null;
   if (potd) {
     const [player, rosterEntry, team] = await Promise.all([
       prisma.cricketPlayer.findUnique({ where: { id: potd.playerId } }),
       prisma.teamRosterPlayer.findUnique({ where: { seasonId_playerId: { seasonId, playerId: potd.playerId } } }),
       prisma.franchiseTeam.findUnique({ where: { id: potd.teamId } }),
     ]);
+    potdTeamObj = team;
     if (player) {
-      potdPng = await renderIplPlayerStatsCard({
-        player,
-        teamCode: team?.code || potd.teamCode,
-        teamName: team?.name || potd.teamCode,
-        teamLogoUrl: team?.logoUrl || null,
-        priceLakhs: rosterEntry?.priceLakhs || null,
-        formTier: rosterEntry ? clampFormTier(rosterEntry.formTier) : null,
-      }).catch(() => null);
+      [potdPortrait, potdTeamLogo, potdPng] = await Promise.all([
+        loadPlayerPortraitImage(player.name).catch(() => null),
+        team ? loadTeamLogoImage(team.code, team.logoUrl).catch(() => null) : Promise.resolve(null),
+        renderIplPlayerStatsCard({
+          player,
+          teamCode: team?.code || potd.teamCode,
+          teamName: team?.name || potd.teamCode,
+          teamLogoUrl: team?.logoUrl || null,
+          priceLakhs: rosterEntry?.priceLakhs || null,
+          formTier: rosterEntry ? clampFormTier(rosterEntry.formTier) : null,
+        }).catch(() => null),
+      ]);
 
       potdEmbed = new EmbedBuilder()
         .setColor('#F59E0B')
@@ -548,7 +562,59 @@ export async function buildMatchdayDigestAndPotd(seasonId: string, matchday: num
     digestEmbed.addFields({ name: `🔥 Next Up — Matchday ${nextMd}`, value: nextLines.join('\n') });
   }
 
-  return { digestEmbed, potdEmbed, potdPng };
+  const isPlayoffRound = mdFixtures.some((f) => ['QUALIFIER_1', 'ELIMINATOR_1', 'ELIMINATOR_2', 'ELIMINATOR_SF', 'ELIMINATOR', 'QUALIFIER_2', 'FINAL'].includes(f.stage));
+  const resolvedVariant = resolveNewspaperVariant(
+    variantRaw,
+    isPlayoffRound ? 2 : Math.max(0, matchday - 1)
+  );
+  const topStarSurname = potd ? potd.name.split(/\s+/).slice(-1)[0].toUpperCase() : '';
+  const wireStandingsLines = standingsRanked
+    .slice(0, 3)
+    .map((t, i) => `#${i + 1} ${t.code} (${t.points}pts · ${t.won}W-${t.lost}L · NRR ${formatNrr(t.nrr)})`);
+  if (nextMd && nextFixtures[0]) {
+    wireStandingsLines.push(`NEXT MD ${nextMd}: ${nextFixtures[0].homeTeam.code} vs ${nextFixtures[0].awayTeam.code} (+${Math.max(0, nextFixtures.filter((x) => x.matchday === nextMd).length - 1)} more)`);
+  }
+
+  const newspaperPng = await renderNewspaperFrontPage({
+    variant: resolvedVariant,
+    masthead: 'THE CRICVERSE GAZETTE',
+    volumeText: `Vol. ${season.seasonNumber}, No. ${matchday}`,
+    ribbonTitle: isPlayoffRound ? 'PLAYOFF FINALS CHRONICLE' : 'THE MATCHDAY ARCHIVES',
+    editionText: `MATCHDAY ${String(matchday).padStart(2, '0')} EDITION`,
+    headlineTop: isPlayoffRound ? 'PLAYOFFS CLIMAX' : `MATCHDAY ${matchday} ACTION`,
+    headlineMain: potd ? `${topStarSurname} SHINES!` : 'CHAOS ON DECK!',
+    subhead: potd
+      ? `${potd.name.toUpperCase()} FIRES ${potd.summary.toUpperCase()} FOR ${potd.teamCode}!`
+      : `${mdFixtures.length} HIGH-STAKES FIXTURES RESHAPE THE SEASON TABLE!`,
+    kicker: `CROWN PERFORMANCE IN ${season.name.toUpperCase()} MD ${matchday}.`,
+    bodyText: potd
+      ? `${potd.name} powered ${potdTeamObj?.name || potd.teamCode} on Matchday ${matchday} with a clinical ${potd.summary}, posting ${potd.rating.toFixed(1)}/10 impact as ${top5[1]?.name || 'rivals'} battled across ${mdFixtures.length} fixtures.`
+      : `${mdFixtures.length} fiercely contested Matchday ${matchday} fixtures shook up both conference tables as contenders chased playoff berths.`,
+    detailsTitle: 'MATCHDAY LEDGER',
+    detailsRows: [
+      { label: 'SEASON', value: season.name },
+      { label: 'TOP STAR', value: potd ? `${potd.name} (${potd.teamCode})` : 'MATCHDAY XI' },
+      { label: 'KEY LINE', value: potd?.summary || `${mdFixtures.length} MATCHES PLAYED` },
+      { label: 'IMPACT', value: potd ? `${potd.rating.toFixed(1)} / 10 MVP` : `${standingsRanked[0]?.code || 'IPL'} LEADS`, highlight: true },
+    ],
+    heroImage: potdPortrait,
+    emblemImage: potdTeamLogo,
+    emblemFallback: potd?.teamCode || 'IPL',
+    photoCaption: potd ? `PLAYER OF MATCHDAY ${matchday} • ${potd.name} (${potd.teamCode})` : `CRICVERSE OFFICIAL MATCHDAY ${matchday}`,
+    leftWireTitle: 'MATCHDAY SCORELINES',
+    leftWireLines: mdFixtures.slice(0, 4).map(
+      (f) => `#${f.matchNumber} ${f.homeTeam.code} ${f.homeRuns}/${f.homeWickets} v ${f.awayTeam.code} ${f.awayRuns}/${f.awayWickets} - ${f.winMargin || 'FT'}`
+    ),
+    rightWireTitle: 'TITLE RACE & NEXT UP',
+    rightWireLines: wireStandingsLines,
+    footerImprint: `THE CRICVERSE GAZETTE • ${season.name.toUpperCase()} • PRINTED BY CRICVERSE PRESS`,
+  }).catch(() => null);
+
+  if (newspaperPng) {
+    digestEmbed.setImage('attachment://matchday_gazette.png');
+  }
+
+  return { digestEmbed, newspaperPng, potdEmbed, potdPng };
 }
 
 export async function onOfficialMatchCompletedPostHooks(opts: {
@@ -630,6 +696,7 @@ export async function onOfficialMatchCompletedPostHooks(opts: {
     if (digest && announcementsCh) {
       const files: AttachmentBuilder[] = [];
       const embeds: EmbedBuilder[] = [digest.digestEmbed];
+      if (digest.newspaperPng) files.push(new AttachmentBuilder(digest.newspaperPng, { name: 'matchday_gazette.png' }));
       if (digest.potdEmbed) embeds.push(digest.potdEmbed);
       if (digest.potdPng) files.push(new AttachmentBuilder(digest.potdPng, { name: 'potd_card.png' }));
       await announcementsCh.send({ embeds, ...(files.length > 0 ? { files } : {}) }).catch(() => {});

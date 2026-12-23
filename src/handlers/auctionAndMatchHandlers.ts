@@ -2184,7 +2184,7 @@ export async function cmdLineupLock(src: CommandSource, lockedArg?: boolean): Pr
   );
 }
 
-export async function cmdMatchdayDigest(src: CommandSource, matchdayArg?: number): Promise<void> {
+export async function cmdMatchdayDigest(src: CommandSource, matchdayArg?: number, variant?: string): Promise<void> {
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
   await deferIfSlash(src, false);
@@ -2200,7 +2200,7 @@ export async function cmdMatchdayDigest(src: CommandSource, matchdayArg?: number
     targetMd = latestDone?.matchday || 1;
   }
 
-  const res = await buildMatchdayDigestAndPotd(season.id, targetMd);
+  const res = await buildMatchdayDigestAndPotd(season.id, targetMd, variant);
   if (!res) {
     await replySource(src, `ℹ️ No completed matches found yet for **Matchday ${targetMd}**.`);
     return;
@@ -2208,6 +2208,7 @@ export async function cmdMatchdayDigest(src: CommandSource, matchdayArg?: number
 
   const embeds: EmbedBuilder[] = [res.digestEmbed];
   const files: AttachmentBuilder[] = [];
+  if (res.newspaperPng) files.push(new AttachmentBuilder(res.newspaperPng, { name: 'matchday_gazette.png' }));
   if (res.potdEmbed) embeds.push(res.potdEmbed);
   if (res.potdPng) files.push(new AttachmentBuilder(res.potdPng, { name: 'potd_card.png' }));
   await replySource(src, { embeds, ...(files.length > 0 ? { files } : {}) });
