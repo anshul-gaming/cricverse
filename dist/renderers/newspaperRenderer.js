@@ -264,21 +264,21 @@ function drawVintageHeroFrame(ctx, x, y, w, h, pal, opts) {
         }
         ctx.restore();
     }
-    // Optional corner club stamp when hero photo is present + team emblem supplied
+    // Optional corner stamp when hero photo is present + team emblem supplied
     if (opts.heroImage && opts.emblemImage) {
-        const sx = x + w - 42;
-        const sy = y + imgH - 42;
+        const sx = x + w - 34;
+        const sy = y + imgH - 34;
         ctx.save();
         ctx.beginPath();
-        ctx.arc(sx, sy, 28, 0, Math.PI * 2);
+        ctx.arc(sx, sy, 23, 0, Math.PI * 2);
         ctx.fillStyle = pal.paperLight;
         ctx.fill();
-        ctx.lineWidth = 2.5;
+        ctx.lineWidth = 2.2;
         ctx.strokeStyle = pal.ruleColor;
         ctx.stroke();
         const ar = opts.emblemImage.width / opts.emblemImage.height;
-        const sw2 = ar >= 1 ? 40 : 40 * ar;
-        const sh2 = ar >= 1 ? 40 / ar : 40;
+        const sw2 = ar >= 1 ? 32 : 32 * ar;
+        const sh2 = ar >= 1 ? 32 / ar : 32;
         ctx.drawImage(opts.emblemImage, sx - sw2 / 2, sy - sh2 / 2, sw2, sh2);
         ctx.restore();
     }
@@ -296,7 +296,7 @@ function drawVintageHeroFrame(ctx, x, y, w, h, pal, opts) {
     ctx.restore();
 }
 function drawDetailsLedgerBox(ctx, x, y, w, h, pal, title, rows) {
-    const hdrH = 34;
+    const hdrH = 32;
     ctx.save();
     ctx.fillStyle = 'rgba(255, 249, 238, 0.25)';
     ctx.fillRect(x, y, w, h);
@@ -305,11 +305,11 @@ function drawDetailsLedgerBox(ctx, x, y, w, h, pal, title, rows) {
     ctx.fillStyle = pal.mastheadText;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    drawFittedSerifText(ctx, (cleanCanvasText(title) || 'RECORD DETAILS').toUpperCase(), x + w / 2, y + hdrH / 2, w - 20, 19, 13, true);
+    drawFittedSerifText(ctx, (cleanCanvasText(title) || 'RECORD DETAILS').toUpperCase(), x + w / 2, y + hdrH / 2, w - 20, 18, 13, true);
     const safeRows = rows.slice(0, 4);
     const bodyH = h - hdrH;
     const lastIsBig = safeRows.length > 0 && Boolean(safeRows[safeRows.length - 1].highlight);
-    const bigH = lastIsBig ? Math.round(bodyH * 0.36) : Math.round(bodyH / Math.max(1, safeRows.length));
+    const bigH = lastIsBig ? Math.round(bodyH * 0.34) : Math.round(bodyH / Math.max(1, safeRows.length));
     const stdCount = lastIsBig ? Math.max(0, safeRows.length - 1) : safeRows.length;
     const stdH = stdCount > 0 ? Math.floor((bodyH - (lastIsBig ? bigH : 0)) / stdCount) : 0;
     let curY = y + hdrH;
@@ -330,13 +330,13 @@ function drawDetailsLedgerBox(ctx, x, y, w, h, pal, title, rows) {
         ctx.textAlign = 'left';
         ctx.fillStyle = pal.inkPrimary;
         ctx.font = `bold ${row.highlight ? 14 : 13.5}px ${SERIF_FAMILY}`;
-        const labelW = Math.min(138, Math.max(88, ctx.measureText(labelStr).width + 10));
+        const labelW = Math.min(w * 0.34, Math.max(88, ctx.measureText(labelStr).width + 12));
         ctx.fillText(truncateText(ctx, labelStr, labelW), x + 12, curY + rh / 2);
         ctx.textAlign = row.highlight ? 'right' : 'left';
         ctx.fillStyle = row.highlight ? pal.accent : pal.inkPrimary;
         const valMaxW = w - labelW - 28;
         const valX = row.highlight ? x + w - 12 : x + 14 + labelW;
-        drawFittedSerifText(ctx, valStr.toUpperCase(), valX, curY + rh / 2, valMaxW, row.highlight ? 28 : 15.5, row.highlight ? 16 : 11, true);
+        drawFittedSerifText(ctx, valStr.toUpperCase(), valX, curY + rh / 2, valMaxW, row.highlight ? 26 : 15, row.highlight ? 15 : 11, true);
         curY += rh;
     });
     ctx.strokeStyle = pal.ruleColor;
@@ -345,8 +345,8 @@ function drawDetailsLedgerBox(ctx, x, y, w, h, pal, title, rows) {
     ctx.restore();
 }
 export async function renderNewspaperFrontPage(opts) {
-    const W = 920;
-    const H = 1040;
+    const W = 1140;
+    const H = 760;
     const variant = opts.variant || 'CLASSIC_GAZETTE';
     const pal = NEWSPAPER_VARIANTS[variant];
     const canvas = createCanvas(W, H);
@@ -358,15 +358,15 @@ export async function renderNewspaperFrontPage(opts) {
     ctx.save();
     ctx.strokeStyle = pal.ruleColor;
     ctx.lineWidth = 2.6;
-    ctx.strokeRect(20, 20, W - 40, H - 40);
+    ctx.strokeRect(18, 18, W - 36, H - 36);
     ctx.lineWidth = 1;
-    ctx.strokeRect(25, 25, W - 50, H - 50);
+    ctx.strokeRect(23, 23, W - 46, H - 46);
     ctx.restore();
-    // 1. Masthead Header Block (Y: 34..116)
+    // 1. Masthead Header Block (Y: 32..96)
     const mastX = 34;
-    const mastY = 34;
+    const mastY = 32;
     const mastW = W - 68;
-    const mastH = 82;
+    const mastH = 64;
     ctx.save();
     ctx.fillStyle = pal.mastheadBg;
     ctx.fillRect(mastX, mastY, mastW, mastH);
@@ -376,11 +376,11 @@ export async function renderNewspaperFrontPage(opts) {
     ctx.fillStyle = pal.mastheadText;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    drawFittedSerifText(ctx, (cleanCanvasText(opts.masthead) || 'THE CRICVERSE GAZETTE').toUpperCase(), W / 2, mastY + mastH / 2 + 1, mastW - 36, 52, 28, true);
+    drawFittedSerifText(ctx, (cleanCanvasText(opts.masthead) || 'THE CRICVERSE GAZETTE').toUpperCase(), W / 2, mastY + mastH / 2 + 1, mastW - 36, 46, 24, true);
     ctx.restore();
-    // 2. Crimson / Gold Metadata Ribbon Strip (Y: 122..154)
-    const ribY = 122;
-    const ribH = 32;
+    // 2. Crimson / Gold Metadata Ribbon Strip (Y: 101..129)
+    const ribY = 101;
+    const ribH = 28;
     ctx.save();
     ctx.fillStyle = pal.ribbonBg;
     ctx.fillRect(mastX, ribY, mastW, ribH);
@@ -390,125 +390,125 @@ export async function renderNewspaperFrontPage(opts) {
     ctx.fillStyle = pal.ribbonText;
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
-    ctx.font = `bold 13.5px ${SERIF_FAMILY}`;
-    ctx.fillText(truncateText(ctx, cleanCanvasText(opts.volumeText) || 'Vol. 1, No. 1', 190), mastX + 12, ribY + ribH / 2);
+    ctx.font = `bold 13px ${SERIF_FAMILY}`;
+    ctx.fillText(truncateText(ctx, cleanCanvasText(opts.volumeText) || 'Vol. 1, No. 1', 240), mastX + 12, ribY + ribH / 2);
     ctx.textAlign = 'center';
-    drawFittedSerifText(ctx, (cleanCanvasText(opts.ribbonTitle) || 'THE MATCHDAY ARCHIVES').toUpperCase(), W / 2, ribY + ribH / 2, 430, 17, 12, true);
+    drawFittedSerifText(ctx, (cleanCanvasText(opts.ribbonTitle) || 'THE MATCHDAY ARCHIVES').toUpperCase(), W / 2, ribY + ribH / 2, 480, 16, 11.5, true);
     ctx.textAlign = 'right';
-    ctx.font = `bold 13.5px ${SERIF_FAMILY}`;
-    ctx.fillText(truncateText(ctx, (cleanCanvasText(opts.editionText) || 'OFFICIAL EDITION').toUpperCase(), 210), mastX + mastW - 12, ribY + ribH / 2);
+    ctx.font = `bold 13px ${SERIF_FAMILY}`;
+    ctx.fillText(truncateText(ctx, (cleanCanvasText(opts.editionText) || 'OFFICIAL EDITION').toUpperCase(), 240), mastX + mastW - 12, ribY + ribH / 2);
     ctx.restore();
     // Crisp double rule below ribbon
     ctx.save();
     ctx.strokeStyle = pal.ruleColor;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(mastX, 162);
-    ctx.lineTo(mastX + mastW, 162);
+    ctx.moveTo(mastX, 135);
+    ctx.lineTo(mastX + mastW, 135);
     ctx.stroke();
-    // 3. Blockbuster Two-Tone Headline (Y: 168..278)
+    // 3. Blockbuster Two-Tone Headline (Y: 140..216)
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = pal.inkPrimary;
-    drawFittedSerifText(ctx, (cleanCanvasText(opts.headlineTop) || 'MATCHDAY REPORT').toUpperCase(), W / 2, 196, mastW - 16, 46, 24, true);
+    drawFittedSerifText(ctx, (cleanCanvasText(opts.headlineTop) || 'MATCHDAY REPORT').toUpperCase(), W / 2, 158, mastW - 20, 36, 20, true);
     ctx.fillStyle = pal.accent;
-    drawFittedSerifText(ctx, (cleanCanvasText(opts.headlineMain) || 'SHATTERED!').toUpperCase(), W / 2, 252, mastW - 12, 62, 30, true);
-    // 4. Subhead Banner enclosed by horizontal rules (Y: 286..326)
-    ctx.lineWidth = 2.4;
+    drawFittedSerifText(ctx, (cleanCanvasText(opts.headlineMain) || 'SHATTERED!').toUpperCase(), W / 2, 198, mastW - 16, 48, 24, true);
+    // 4. Subhead Banner enclosed by horizontal rules (Y: 222..252)
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.moveTo(mastX, 286);
-    ctx.lineTo(mastX + mastW, 286);
-    ctx.moveTo(mastX, 326);
-    ctx.lineTo(mastX + mastW, 326);
+    ctx.moveTo(mastX, 222);
+    ctx.lineTo(mastX + mastW, 222);
+    ctx.moveTo(mastX, 252);
+    ctx.lineTo(mastX + mastW, 252);
     ctx.stroke();
     ctx.fillStyle = pal.inkPrimary;
-    drawFittedSerifText(ctx, (cleanCanvasText(opts.subhead) || 'DRAMATIC ACTION RESHAPES THE SEASON TABLE!').toUpperCase(), W / 2, 306, mastW - 20, 25, 14, true);
+    drawFittedSerifText(ctx, (cleanCanvasText(opts.subhead) || 'DRAMATIC ACTION RESHAPES THE SEASON TABLE!').toUpperCase(), W / 2, 237, mastW - 24, 21, 12.5, true);
     ctx.restore();
-    // 5. Split Feature Columns (Y: 340..792)
-    const colY = 340;
-    const leftW = 434;
-    const leftH = 452;
+    // 5. Split Feature Columns (Y: 262..576)
+    const colY = 262;
+    const leftW = 340;
+    const leftH = 314;
     drawVintageHeroFrame(ctx, mastX, colY, leftW, leftH, pal, opts);
     const rightX = mastX + leftW + 18;
     const rightW = mastX + mastW - rightX;
-    // Editorial Kicker + Narrative Story (Y: 340..576)
+    // Editorial Kicker + Narrative Story (Y: 262..396)
     ctx.save();
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     ctx.fillStyle = pal.inkPrimary;
-    ctx.font = `bold 21px ${SERIF_FAMILY}`;
+    ctx.font = `bold 19px ${SERIF_FAMILY}`;
     const kickerLines = wrapSerifLines(ctx, (opts.kicker || 'HEADLINE STORY OF THE ROUND.').toUpperCase(), rightW, 2);
     let curTextY = colY;
     for (const kl of kickerLines) {
         ctx.fillText(kl, rightX, curTextY);
-        curTextY += 26;
+        curTextY += 23;
     }
-    curTextY += 8;
+    curTextY += 5;
     // Thin editorial ink separator under kicker
     ctx.strokeStyle = pal.ruleColor;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(rightX, curTextY - 3);
-    ctx.lineTo(rightX + 96, curTextY - 3);
+    ctx.moveTo(rightX, curTextY - 2);
+    ctx.lineTo(rightX + 96, curTextY - 2);
     ctx.stroke();
     curTextY += 4;
-    const bodyMaxH = 582 - curTextY;
-    const maxBodyLines = Math.max(4, Math.floor(bodyMaxH / 24));
+    const bodyMaxH = 398 - curTextY;
+    const maxBodyLines = Math.max(3, Math.floor(bodyMaxH / 22));
     ctx.fillStyle = pal.inkMuted;
-    ctx.font = `17px ${SERIF_FAMILY}`;
+    ctx.font = `16px ${SERIF_FAMILY}`;
     const bodyLines = wrapSerifLines(ctx, opts.bodyText, rightW, maxBodyLines);
     for (const bl of bodyLines) {
         ctx.fillText(bl, rightX, curTextY);
-        curTextY += 24;
+        curTextY += 22;
     }
     ctx.restore();
-    // Right Bottom Bordered Details Box (Y: 590..792)
-    drawDetailsLedgerBox(ctx, rightX, 590, rightW, 202, pal, opts.detailsTitle, opts.detailsRows);
-    // 6. Bottom Broadsheet Wire Strip (Y: 806..978)
+    // Right Bottom Bordered Details Box (Y: 404..576)
+    drawDetailsLedgerBox(ctx, rightX, 404, rightW, 172, pal, opts.detailsTitle, opts.detailsRows);
+    // 6. Bottom Broadsheet Wire Strip (Y: 584..710)
     ctx.save();
     ctx.strokeStyle = pal.ruleColor;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(mastX, 804);
-    ctx.lineTo(mastX + mastW, 804);
+    ctx.moveTo(mastX, 584);
+    ctx.lineTo(mastX + mastW, 584);
     ctx.stroke();
-    const wireY = 812;
-    const wireH = 166;
+    const wireY = 592;
+    const wireH = 118;
     const midX = mastX + mastW / 2;
     // Vertical press divider
     ctx.lineWidth = 1.4;
     ctx.beginPath();
     ctx.moveTo(midX, wireY + 2);
-    ctx.lineTo(midX, wireY + wireH - 2);
+    ctx.lineTo(midX, 710);
     ctx.stroke();
     const renderWireCol = (colX, colW, title, lines) => {
         ctx.fillStyle = pal.mastheadBg;
-        ctx.fillRect(colX, wireY, colW, 28);
+        ctx.fillRect(colX, wireY, colW, 24);
         ctx.fillStyle = pal.mastheadText;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        drawFittedSerifText(ctx, title.toUpperCase(), colX + colW / 2, wireY + 14, colW - 14, 14, 11, true);
+        drawFittedSerifText(ctx, title.toUpperCase(), colX + colW / 2, wireY + 12, colW - 14, 13.5, 10.5, true);
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         const items = lines.slice(0, 4);
         if (items.length === 0) {
             ctx.fillStyle = pal.inkMuted;
-            ctx.font = `italic 14px ${SERIF_FAMILY}`;
-            ctx.fillText('Official wire dispatches awaiting next round.', colX + 8, wireY + 62);
+            ctx.font = `italic 13px ${SERIF_FAMILY}`;
+            ctx.fillText('Official wire dispatches awaiting next round.', colX + 8, wireY + 48);
             return;
         }
         items.forEach((line, idx) => {
-            const ly = wireY + 46 + idx * 30;
+            const ly = wireY + 37 + idx * 21;
             if (idx > 0) {
                 ctx.strokeStyle = 'rgba(40, 32, 22, 0.22)';
                 ctx.lineWidth = 1;
                 ctx.beginPath();
-                ctx.moveTo(colX + 4, ly - 15);
-                ctx.lineTo(colX + colW - 4, ly - 15);
+                ctx.moveTo(colX + 4, ly - 10.5);
+                ctx.lineTo(colX + colW - 4, ly - 10.5);
                 ctx.stroke();
             }
             ctx.fillStyle = idx === 0 ? pal.accent : pal.inkPrimary;
-            ctx.font = `${idx === 0 ? 'bold ' : ''}13.5px ${SERIF_FAMILY}`;
+            ctx.font = `${idx === 0 ? 'bold ' : ''}13px ${SERIF_FAMILY}`;
             ctx.fillText(truncateText(ctx, cleanCanvasText(line), colW - 12), colX + 6, ly);
         });
     };
@@ -518,14 +518,14 @@ export async function renderNewspaperFrontPage(opts) {
     ctx.strokeStyle = pal.ruleColor;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(mastX, 984);
-    ctx.lineTo(mastX + mastW, 984);
+    ctx.moveTo(mastX, 714);
+    ctx.lineTo(mastX + mastW, 714);
     ctx.stroke();
     ctx.fillStyle = pal.inkMuted;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `bold 11.5px ${SERIF_FAMILY}`;
-    ctx.fillText(truncateText(ctx, (cleanCanvasText(opts.footerImprint) || `${pal.label}  •  OFFICIAL PRESS ARCHIVES`).toUpperCase(), mastW - 20), W / 2, 999);
+    ctx.font = `bold 11px ${SERIF_FAMILY}`;
+    ctx.fillText(truncateText(ctx, (cleanCanvasText(opts.footerImprint) || `${pal.label}  •  OFFICIAL PRESS ARCHIVES`).toUpperCase(), mastW - 20), W / 2, 728);
     ctx.restore();
     // Subtle folded broadsheet crease across horizontal center
     drawPaperFoldCrease(ctx, W, H);
