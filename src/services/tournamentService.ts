@@ -843,39 +843,37 @@ export async function runLiveInteractiveMatch(opts: {
   const entry = registerActiveLiveMatch(session, channel.id);
 
   try {
-    // Step 1: Broadcast IRL-style Playing XI & Impact Bench showcase cards (with full player portraits) FIRST
+    // Step 1: Broadcast IRL-style Playing XI & Impact Bench showcase cards sequentially to halve peak canvas/portrait RAM
     const homeResolved = resolveLineup(homeTeam);
     const awayResolved = resolveLineup(awayTeam);
-    const [homeXiPng, awayXiPng] = await Promise.all([
-      renderTeamLineupShowcaseCard({
-        code: homeTeam.code,
-        name: homeTeam.name,
-        colorHex: homeTeam.colorHex,
-        logoUrl: homeTeam.logoUrl,
-        subtitle: `VS ${awayTeam.code} • ${venue} • AVG OVR ${session.homeAvgOvr}`,
-        badgeText: `${homeTeam.code} PLAYING XI`,
-        xi: mapPlayersToLineupCard(homeResolved.xi, {
-          captainId: homeResolved.captain?.id ?? homeTeam.captainPlayerId,
-          viceCaptainId: homeTeam.viceCaptainPlayerId,
-          keeperId: homeResolved.keeper?.id ?? homeTeam.wicketkeeperPlayerId,
-        }),
-        subs: mapPlayersToLineupCard(homeResolved.subs, {}),
-      }).catch(() => null),
-      renderTeamLineupShowcaseCard({
-        code: awayTeam.code,
-        name: awayTeam.name,
-        colorHex: awayTeam.colorHex,
-        logoUrl: awayTeam.logoUrl,
-        subtitle: `AT ${venue} • VS ${homeTeam.code} • AVG OVR ${session.awayAvgOvr}`,
-        badgeText: `${awayTeam.code} PLAYING XI`,
-        xi: mapPlayersToLineupCard(awayResolved.xi, {
-          captainId: awayResolved.captain?.id ?? awayTeam.captainPlayerId,
-          viceCaptainId: awayTeam.viceCaptainPlayerId,
-          keeperId: awayResolved.keeper?.id ?? awayTeam.wicketkeeperPlayerId,
-        }),
-        subs: mapPlayersToLineupCard(awayResolved.subs, {}),
-      }).catch(() => null),
-    ]);
+    const homeXiPng = await renderTeamLineupShowcaseCard({
+      code: homeTeam.code,
+      name: homeTeam.name,
+      colorHex: homeTeam.colorHex,
+      logoUrl: homeTeam.logoUrl,
+      subtitle: `VS ${awayTeam.code} • ${venue} • AVG OVR ${session.homeAvgOvr}`,
+      badgeText: `${homeTeam.code} PLAYING XI`,
+      xi: mapPlayersToLineupCard(homeResolved.xi, {
+        captainId: homeResolved.captain?.id ?? homeTeam.captainPlayerId,
+        viceCaptainId: homeTeam.viceCaptainPlayerId,
+        keeperId: homeResolved.keeper?.id ?? homeTeam.wicketkeeperPlayerId,
+      }),
+      subs: mapPlayersToLineupCard(homeResolved.subs, {}),
+    }).catch(() => null);
+    const awayXiPng = await renderTeamLineupShowcaseCard({
+      code: awayTeam.code,
+      name: awayTeam.name,
+      colorHex: awayTeam.colorHex,
+      logoUrl: awayTeam.logoUrl,
+      subtitle: `AT ${venue} • VS ${homeTeam.code} • AVG OVR ${session.awayAvgOvr}`,
+      badgeText: `${awayTeam.code} PLAYING XI`,
+      xi: mapPlayersToLineupCard(awayResolved.xi, {
+        captainId: awayResolved.captain?.id ?? awayTeam.captainPlayerId,
+        viceCaptainId: awayTeam.viceCaptainPlayerId,
+        keeperId: awayResolved.keeper?.id ?? awayTeam.wicketkeeperPlayerId,
+      }),
+      subs: mapPlayersToLineupCard(awayResolved.subs, {}),
+    }).catch(() => null);
 
     const xiEmbeds: EmbedBuilder[] = [];
     const xiFiles: AttachmentBuilder[] = [];

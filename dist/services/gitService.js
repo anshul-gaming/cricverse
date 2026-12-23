@@ -9,6 +9,15 @@ const MASTER_ADMIN = '478599245276905495';
 async function runCmd(cmd, cwd = process.cwd()) {
     return await execAsync(cmd, { cwd });
 }
+function isPrebuiltRuntimeHost(projectDir) {
+    try {
+        const pkgRaw = fs.readFileSync(path.join(projectDir, 'package.json'), 'utf8');
+        if (pkgRaw.includes('Using prebuilt dist'))
+            return true;
+    }
+    catch { }
+    return !fs.existsSync(path.join(projectDir, 'node_modules', 'typescript'));
+}
 export async function handleCricVerseGitPull(message, args) {
     if (message.author.id !== MASTER_ADMIN && !process.env.OWNER_ID?.includes(message.author.id)) {
         return await message.reply('❌ Unauthorized: Only the Bot Owner can trigger git updates.');
@@ -16,10 +25,14 @@ export async function handleCricVerseGitPull(message, args) {
     const statusMsg = await message.reply('🔄 **[CricVerse] Initiating Git Pull & Build Verification...**');
     let previousCommit = '';
     try {
+        const projectDir = fs.existsSync(path.join(process.cwd(), 'package.json'))
+            ? process.cwd()
+            : (fs.existsSync(path.join(process.cwd(), 'cricverse', 'package.json')) ? path.join(process.cwd(), 'cricverse') : process.cwd());
+        const prebuiltHost = isPrebuiltRuntimeHost(projectDir);
         const { stdout: headSha } = await runCmd('git rev-parse HEAD');
         previousCommit = headSha.trim();
         fs.writeFileSync(BACKUP_FILE, previousCommit, 'utf8');
-        const targetBranch = args[0] || 'main';
+        const targetBranch = args[0] || (prebuiltHost ? 'wispbyte' : 'main');
         await runCmd('git stash').catch(() => { });
         const { stdout: pullOut } = await runCmd(`git pull origin ${targetBranch}`);
         const { stdout: currentCommit } = await runCmd('git rev-parse --short HEAD');
@@ -27,13 +40,19 @@ export async function handleCricVerseGitPull(message, args) {
         if (pullOut.includes('Already up to date.') && !args.includes('--force')) {
             return await statusMsg.edit(`✅ **CricVerse is already up to date** at commit \`${currentCommit.trim()}\`.`);
         }
-        await statusMsg.edit(`📥 **Pulled commit \`${currentCommit.trim()}\`**: *"${commitMessage.trim()}"*\n⚙️ **Validating Prisma types & TypeScript build...**`);
+        await statusMsg.edit(prebuiltHost
+            ? `📥 **Pulled prebuilt commit \`${currentCommit.trim()}\`** (${targetBranch}): *"${commitMessage.trim()}"*\n⚙️ **Verifying prebuilt bundle...**`
+            : `📥 **Pulled commit \`${currentCommit.trim()}\`**: *"${commitMessage.trim()}"*\n⚙️ **Validating Prisma types & TypeScript build...**`);
         try {
-            const projectDir = fs.existsSync(path.join(process.cwd(), 'package.json'))
-                ? process.cwd()
-                : (fs.existsSync(path.join(process.cwd(), 'cricverse', 'package.json')) ? path.join(process.cwd(), 'cricverse') : process.cwd());
-            await runCmd('npx prisma generate', projectDir);
-            await runCmd('npx tsc', projectDir);
+            if (prebuiltHost) {
+                if (!fs.existsSync(path.join(projectDir, 'dist', 'index.js'))) {
+                    throw new Error('Missing prebuilt dist/index.js after pull');
+                }
+            }
+            else {
+                await runCmd('npx prisma generate', projectDir);
+                await runCmd('npx tsc', projectDir);
+            }
         }
         catch (buildError) {
             const errorOutput = buildError.stderr || buildError.stdout || buildError.message || 'Build Error';
@@ -84,9 +103,17 @@ export async function handleCricVerseGitPullBack(message) {
         const projectDir = fs.existsSync(path.join(process.cwd(), 'package.json'))
             ? process.cwd()
             : (fs.existsSync(path.join(process.cwd(), 'cricverse', 'package.json')) ? path.join(process.cwd(), 'cricverse') : process.cwd());
+        const prebuiltHost = isPrebuiltRuntimeHost(projectDir);
         await runCmd(`git reset --hard ${targetSha}`);
-        await runCmd('npx prisma generate', projectDir);
-        await runCmd('npx tsc', projectDir);
+        if (prebuiltHost) {
+            if (!fs.existsSync(path.join(projectDir, 'dist', 'index.js'))) {
+                throw new Error('Missing prebuilt dist/index.js after rollback');
+            }
+        }
+        else {
+            await runCmd('npx prisma generate', projectDir);
+            await runCmd('npx tsc', projectDir);
+        }
         const { stdout: rolledCommit } = await runCmd('git rev-parse --short HEAD');
         const rollbackEmbed = new EmbedBuilder()
             .setColor('#FEE75C')

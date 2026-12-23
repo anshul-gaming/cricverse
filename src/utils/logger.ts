@@ -1,18 +1,19 @@
 import pino from 'pino';
 
-const isProduction = process.env.NODE_ENV === 'production';
+// Avoid spawning a worker_thread for pino-pretty unless explicitly requested (saves ~40MB RSS on 512MB hosts like WispByte).
+const usePretty = process.env.LOG_PRETTY === 'true' && process.env.NODE_ENV !== 'production';
 
 export const logger = pino({
-  level: process.env.LOG_LEVEL || (isProduction ? 'info' : 'debug'),
-  transport: isProduction
-    ? undefined
-    : {
+  level: process.env.LOG_LEVEL || 'info',
+  transport: usePretty
+    ? {
         target: 'pino-pretty',
         options: {
           colorize: true,
           translateTime: 'SYS:yyyy-mm-dd HH:MM:ss',
-          ignore: 'pid,hostname'
-        }
+          ignore: 'pid,hostname',
+        },
       }
+    : undefined,
 });
 

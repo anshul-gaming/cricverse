@@ -141,8 +141,10 @@ async function fetchAndCachePlayerImage(key: string, url: string, ua: string): P
       signal: AbortSignal.timeout(5500),
     });
     if (res.ok && res.headers.get('content-type')?.startsWith('image/')) {
+      const contentLen = Number(res.headers.get('content-length') || '0');
+      if (contentLen > 4 * 1024 * 1024) return null;
       const buf = Buffer.from(await res.arrayBuffer());
-      if (buf.length < 400) return null;
+      if (buf.length < 400 || buf.length > 4 * 1024 * 1024) return null;
       const { img, diskBuf } = await normalizePortraitForLowMemory(buf);
       setBoundedMapEntry(IMAGE_CACHE, key, img, MAX_IMAGE_CACHE);
 
