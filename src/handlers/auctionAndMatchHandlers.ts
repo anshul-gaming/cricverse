@@ -2199,3 +2199,96 @@ export async function cmdMatchdayDigest(src: CommandSource, matchdayArg?: number
   if (res.potdPng) files.push(new AttachmentBuilder(res.potdPng, { name: 'potd_card.png' }));
   await replySource(src, { embeds, ...(files.length > 0 ? { files } : {}) });
 }
+
+export async function cmdScheduleAutopilot(
+  src: CommandSource,
+  opts: {
+    enabled?: boolean;
+    intervalMins?: number;
+    mode?: 'LIVE' | 'FAST';
+    overGapSec?: number;
+    ballGapSec?: number;
+    breakSec?: number;
+    runNow?: boolean;
+  } = {}
+): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  if (!isHeadAdminOrOwner(src)) {
+    await replySource(src, { content: MATCH_LOCKED_MSG, ephemeral: true });
+    return;
+  }
+  const { season } = await getOrCreateActiveSeason(guildId);
+
+  const hasChanges =
+    opts.enabled !== undefined ||
+    opts.intervalMins !== undefined ||
+    opts.mode !== undefined ||
+    opts.overGapSec !== undefined ||
+    opts.ballGapSec !== undefined ||
+    opts.breakSec !== undefined ||
+    opts.runNow === true;
+
+  const nextEnabled = opts.enabled ?? season.autoPilotEnabled;
+  const nextInterval =
+    opts.intervalMins !== undefined
+      ? Math.max(5, Math.min(1440, Math.round(opts.intervalMins)))
+      : season.autoMatchIntervalMins;
+  const nextMode = opts.mode ?? (season.autoMatchMode === 'FAST' ? 'FAST' : 'LIVE');
+  const nextOverMs =
+    opts.overGapSec !== undefined
+      ? Math.max(3, Math.min(60, opts.overGapSec)) * 1000
+      : season.liveOverGapMs;
+  const nextBallMs =
+    opts.ballGapSec !== undefined
+      ? Math.max(1, Math.min(30, opts.ballGapSec)) * 1000
+      : season.liveBallGapMs;
+  const nextBreakMs =
+    opts.breakSec !== undefined
+      ? Math.max(5, Math.min(180, opts.breakSec)) * 1000
+      : season.inningsBreakMs;
+
+  let nextMatchAt = season.autoNextMatchAt;
+  if (opts.runNow) {
+    nextMatchAt = new Date(Date.now() + 2_000);
+  } else if (nextEnabled && (!nextMatchAt || opts.intervalMins !== undefined || (opts.enabled === true && !season.autoPilotEnabled))) {
+    nextMatchAt = new Date(Date.now() + nextInterval * 60_000);
+  } else if (!nextEnabled && opts.enabled === false) {
+    nextMatchAt = null;
+  }
+
+  const updated = hasChanges
+    ? await prisma.leagueSeason.update({
+        where: { id: season.id },
+        data: {
+          autoPilotEnabled: opts.runNow ? true : nextEnabled,
+          autoMatchIntervalMins: nextInterval,
+          autoMatchMode: nextMode,
+          autoNextMatchAt: nextMatchAt,
+          liveOverGapMs: nextOverMs,
+          liveBallGapMs: nextBallMs,
+          inningsBreakMs: nextBreakMs,
+          ...(opts.runNow ? { autoPrePingedFixtureId: null } : {}),
+        },
+      })
+    : season;
+
+  if (hasChanges) {
+    await publishSeasonCalendarToChannel(src.client, guildId, season.id).catch(() => {});
+  }
+
+  const nextUnix = updated.autoNextMatchAt ? Math.floor(updated.autoNextMatchAt.getTime() / 1000) : null;
+  const statusEmbed = new EmbedBuilder()
+    .setColor(updated.autoPilotEnabled ? '#22C55E' : '#64748B')
+    .setTitle(`🤖 Autonomous Tournament Autopilot — ${updated.autoPilotEnabled ? '🟢 ON' : '⚪ OFF'}`)
+    .setDescription(
+      `• **Broadcast Mode:** \`${updated.autoMatchMode}\` *(1 match at a time to protect WispByte CPU)*\n` +
+        `• **Match Interval:** Every **${updated.autoMatchIntervalMins} minutes**` +
+        (nextUnix ? ` • **Next Kickoff:** <t:${nextUnix}:R>` : '') +
+        `\n• **Live BTFW-Style Pacing:** **${(updated.liveOverGapMs / 1000).toFixed(1)}s**/over • **${(updated.liveBallGapMs / 1000).toFixed(1)}s**/death ball • **${Math.round(updated.inningsBreakMs / 1000)}s** innings break\n` +
+        `• **Auto-Progression:** Auto-generates **6-Team Playoffs** after MD 16, posts **Scorecard Threads**, refreshes **#calendar**, and publishes **Matchday Digest + POTD** hands-free!`
+    )
+    .setFooter({ text: 'Use /schedule autopilot enabled:True interval_mins:30 mode:LIVE or -autopilot on 30m' });
+
+  await replySource(src, { embeds: [statusEmbed] });
+}

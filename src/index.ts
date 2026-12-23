@@ -60,6 +60,8 @@ async function bootstrap() {
     { resumeAuctionLoopsOnBoot },
     { startKeepAliveWorker },
     { findServerOnboardingRoles },
+    { ensureMissingSeasonChannelsOnBoot },
+    { startTournamentAutopilotWorker },
   ] = await Promise.all([
     import('./utils/logger.js'),
     import('./database/prisma.js'),
@@ -71,6 +73,8 @@ async function bootstrap() {
     import('./services/auctionService.js'),
     import('./services/keepAliveService.js'),
     import('./services/registrationService.js'),
+    import('./services/serverSetupService.js'),
+    import('./services/autopilotService.js'),
   ]);
 
   logger.info({ port }, 'Initializing CricVerse — IPL Team Manager & Simulator Engine...');
@@ -140,9 +144,15 @@ async function bootstrap() {
         );
       }
 
+      await ensureMissingSeasonChannelsOnBoot(c).catch((err) =>
+        logger.warn({ err }, 'Failed auto-provisioning missing channels on boot')
+      );
+
       await resumeAuctionLoopsOnBoot(c).catch((err) =>
         logger.warn({ err }, 'Failed resuming active auction timers on boot')
       );
+
+      startTournamentAutopilotWorker(c);
     });
 
     c.on('guildCreate', async (guild) => {

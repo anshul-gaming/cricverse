@@ -176,7 +176,7 @@ export async function cmdHelp(src: CommandSource): Promise<void> {
           '• `/form [target]` (`-form [team|hot|cold|player]`) — **5-Arrow Form Tracker** & 5-match trend graphs\n' +
           '• `/h2h <team1> <team2>` (`-h2h mi csk`) • `/records` (`-records`) — Club Rivalries & League Record Book\n' +
           '• `/schedule groups` (`-groups`) • `/schedule bracket` (`-bracket`) • `-results [md]` • `#calendar`\n' +
-          '• `/match sim|sim_matchday|friendly` • `/schedule generate|setgroup|calendar|playoffs` — *(Head Admin & Owner only)*\n' +
+          '• `/schedule autopilot` (`-autopilot on 30m`) • `/match sim|sim_matchday|friendly` — *(Scorecards archived inside Match Threads!)*\n' +
           '• `/standings` (`-pt`) • `/caps` (`-caps`) • `/match scorecard` (`-scorecard`) • `/fantasy` & `/predict`',
       },
       {

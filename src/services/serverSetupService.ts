@@ -1193,3 +1193,107 @@ export async function ensureGuildTradeChannel(guild: Guild): Promise<TextChannel
   await postOrEditBoardInPlace(tradesCh, botId, { embeds: [buildTradeHubBoardEmbed(tradesCh.id)] });
   return tradesCh;
 }
+
+/**
+ * Non-destructive boot sync: for servers that already ran /setup previously, automatically
+ * creates any newly introduced channels (#calendar, #player-trades, 12 🏟️ IPL STADIUMS)
+ * without wiping or modifying existing community boards.
+ */
+export async function ensureMissingSeasonChannelsOnBoot(client: Client): Promise<void> {
+  const configuredGuilds = await prisma.guildConfig.findMany({
+    where: { registrationChannelId: { not: null } },
+    select: {
+      guildId: true,
+      calendarChannelId: true,
+      tradeChannelId: true,
+    },
+  });
+
+  for (const cfg of configuredGuilds) {
+    const guild = client.guilds.cache.get(cfg.guildId);
+    if (!guild) continue;
+
+    try {
+      await guild.channels.fetch().catch(() => null);
+      const { season, teams } = await getOrCreateActiveSeason(guild.id, guild.name);
+      const botId = client.user?.id || '';
+      const { unverifiedRole } = await findServerOnboardingRoles(guild);
+
+      const hasCalendar = Boolean(cfg.calendarChannelId && guild.channels.cache.has(cfg.calendarChannelId));
+      const hasTrades = Boolean(cfg.tradeChannelId && guild.channels.cache.has(cfg.tradeChannelId));
+      const missingStadiumTeams = teams.filter(
+        (t) => !t.stadiumChannelId || !guild.channels.cache.has(t.stadiumChannelId)
+      );
+
+      if (hasCalendar && hasTrades && missingStadiumTeams.length === 0) continue;
+
+      if (!hasTrades) {
+        await ensureGuildTradeChannel(guild).catch(() => {});
+      }
+
+      if (!hasCalendar) {
+        const matchCat = await ensureCategory(guild, '🏏 IPL SEASON & MATCHDAY', 'ipl season');
+        if (unverifiedRole) {
+          await matchCat.permissionOverwrites
+            .edit(unverifiedRole.id, { ViewChannel: false, SendMessages: false, AddReactions: false, Connect: false })
+            .catch(() => {});
+        }
+        const calCh = await ensureTextChannel(guild, {
+          name: '『📅』calendar',
+          slugMatch: ['calendar', 'season-calendar'],
+          parentId: matchCat.id,
+          topic: 'Official CricVerse Season Matchday Calendar, Group Draw & Playoff Schedule.',
+        });
+        if (unverifiedRole) {
+          await calCh.permissionOverwrites
+            .edit(unverifiedRole.id, { ViewChannel: false, SendMessages: false })
+            .catch(() => {});
+        }
+        await calCh.permissionOverwrites.edit(guild.id, { SendMessages: false }).catch(() => {});
+        if (botId) {
+          await calCh.permissionOverwrites
+            .edit(botId, { ViewChannel: true, SendMessages: true, EmbedLinks: true, AttachFiles: true, ManageMessages: true })
+            .catch(() => {});
+        }
+        await prisma.guildConfig.update({
+          where: { guildId: guild.id },
+          data: { calendarChannelId: calCh.id },
+        });
+      }
+
+      if (missingStadiumTeams.length > 0) {
+        const stadiumCat = await ensureCategory(guild, '🏟️ IPL STADIUMS', 'ipl stadiums');
+        if (unverifiedRole) {
+          await stadiumCat.permissionOverwrites
+            .edit(unverifiedRole.id, { ViewChannel: false, SendMessages: false, AddReactions: false, Connect: false })
+            .catch(() => {});
+        }
+        for (const team of missingStadiumTeams) {
+          const stSlug = STADIUM_CHANNEL_SLUGS[team.code] || `${team.code.toLowerCase()}-stadium`;
+          const stChName = `🏟️┆${stSlug}`;
+          const stTopic = `${team.emoji} ${team.name} Home Ground — ${team.homeVenue} (${team.homePitchType}) • Live matches broadcast here!`;
+          const stCh = await ensureTextChannel(guild, {
+            name: stChName,
+            slugMatch: stSlug,
+            parentId: stadiumCat.id,
+            topic: stTopic,
+          });
+          if (unverifiedRole) {
+            await stCh.permissionOverwrites
+              .edit(unverifiedRole.id, { ViewChannel: false, SendMessages: false })
+              .catch(() => {});
+          }
+          await prisma.franchiseTeam.update({
+            where: { id: team.id },
+            data: { stadiumChannelId: stCh.id },
+          });
+        }
+      }
+
+      const { publishSeasonCalendarToChannel } = await import('./tournamentService.js');
+      await publishSeasonCalendarToChannel(client, guild.id, season.id).catch(() => {});
+    } catch {
+      // Keep boot resilient across guilds with restrictive permissions
+    }
+  }
+}
