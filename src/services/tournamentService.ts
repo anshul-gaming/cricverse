@@ -1664,6 +1664,31 @@ export async function resolveActiveMatchday(seasonId: string): Promise<number> {
   return latest?.matchday || 1;
 }
 
+const LIGHTWEIGHT_FIXTURE_SELECT = {
+  id: true,
+  guildId: true,
+  matchNumber: true,
+  matchday: true,
+  stage: true,
+  status: true,
+  homeTeamId: true,
+  awayTeamId: true,
+  winnerTeamId: true,
+  winMargin: true,
+  homeRuns: true,
+  homeWickets: true,
+  awayRuns: true,
+  awayWickets: true,
+  venue: true,
+  pitchType: true,
+  homeTeam: {
+    select: { id: true, code: true, name: true, emoji: true, logoUrl: true, stadiumChannelId: true },
+  },
+  awayTeam: {
+    select: { id: true, code: true, name: true, emoji: true, logoUrl: true, stadiumChannelId: true },
+  },
+} as const;
+
 export async function publishSeasonCalendarToChannel(
   client: Client,
   guildId: string,
@@ -1672,10 +1697,14 @@ export async function publishSeasonCalendarToChannel(
   const [cfg, season, teams, fixtures] = await Promise.all([
     prisma.guildConfig.findUnique({ where: { guildId }, select: { calendarChannelId: true } }),
     prisma.leagueSeason.findUnique({ where: { id: seasonId } }),
-    prisma.franchiseTeam.findMany({ where: { seasonId }, orderBy: [{ leagueGroup: 'asc' }, { code: 'asc' }] }),
+    prisma.franchiseTeam.findMany({
+      where: { seasonId },
+      select: { code: true, emoji: true, leagueGroup: true, stadiumChannelId: true, homeVenue: true },
+      orderBy: [{ leagueGroup: 'asc' }, { code: 'asc' }],
+    }),
     prisma.matchFixture.findMany({
       where: { seasonId },
-      include: { homeTeam: true, awayTeam: true },
+      select: LIGHTWEIGHT_FIXTURE_SELECT,
       orderBy: [{ matchday: 'asc' }, { matchNumber: 'asc' }],
     }),
   ]);
@@ -1825,6 +1854,7 @@ export async function runScheduledOrFriendlyMatch(opts: {
   awayCode?: string;
   pitchOverride?: PitchType;
   liveMode: boolean;
+  skipCalendarSync?: boolean;
   channelId?: string;
 }): Promise<{
   success: boolean;
@@ -1974,7 +2004,9 @@ export async function runScheduledOrFriendlyMatch(opts: {
         matchday: fixture?.matchday ?? 1,
         winnerTeamId: sim.winnerTeamId,
       }).catch(() => {});
-      await publishSeasonCalendarToChannel(opts.client, guildId, opts.seasonId).catch(() => {});
+      if (!opts.skipCalendarSync) {
+        await publishSeasonCalendarToChannel(opts.client, guildId, opts.seasonId).catch(() => {});
+      }
     }
 
     return {
@@ -2038,7 +2070,9 @@ export async function runScheduledOrFriendlyMatch(opts: {
       matchday: fixture?.matchday ?? 1,
       winnerTeamId: sim.winnerTeamId,
     }).catch(() => {});
-    await publishSeasonCalendarToChannel(opts.client, guildId, opts.seasonId).catch(() => {});
+    if (!opts.skipCalendarSync) {
+      await publishSeasonCalendarToChannel(opts.client, guildId, opts.seasonId).catch(() => {});
+    }
   }
 
   return {
@@ -2095,7 +2129,7 @@ export async function getSeasonPlayoffBracketSnapshot(seasonId: string) {
     getGroupedStandings(seasonId),
     prisma.matchFixture.findMany({
       where: { seasonId, stage: { in: Array.from(PLAYOFF_STAGE_SET) } },
-      include: { homeTeam: true, awayTeam: true },
+      select: LIGHTWEIGHT_FIXTURE_SELECT,
       orderBy: { matchNumber: 'asc' },
     }),
   ]);
