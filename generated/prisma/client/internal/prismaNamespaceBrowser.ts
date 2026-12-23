@@ -134,6 +134,7 @@ export const LeagueSeasonScalarFieldEnum = {
   autoPilotEnabled: 'autoPilotEnabled',
   autoMatchIntervalMins: 'autoMatchIntervalMins',
   autoMatchMode: 'autoMatchMode',
+  scheduleVersion: 'scheduleVersion',
   autoNextMatchAt: 'autoNextMatchAt',
   liveOverGapMs: 'liveOverGapMs',
   liveBallGapMs: 'liveBallGapMs',

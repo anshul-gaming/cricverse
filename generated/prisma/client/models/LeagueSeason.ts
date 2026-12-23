@@ -36,6 +36,7 @@ export type LeagueSeasonAvgAggregateOutputType = {
   maxOverseasSquad: number | null
   tradeDeadlineMd: number | null
   autoMatchIntervalMins: number | null
+  scheduleVersion: number | null
   liveOverGapMs: number | null
   liveBallGapMs: number | null
   inningsBreakMs: number | null
@@ -51,6 +52,7 @@ export type LeagueSeasonSumAggregateOutputType = {
   maxOverseasSquad: number | null
   tradeDeadlineMd: number | null
   autoMatchIntervalMins: number | null
+  scheduleVersion: number | null
   liveOverGapMs: number | null
   liveBallGapMs: number | null
   inningsBreakMs: number | null
@@ -79,6 +81,7 @@ export type LeagueSeasonMinAggregateOutputType = {
   autoPilotEnabled: boolean | null
   autoMatchIntervalMins: number | null
   autoMatchMode: string | null
+  scheduleVersion: number | null
   autoNextMatchAt: Date | null
   liveOverGapMs: number | null
   liveBallGapMs: number | null
@@ -111,6 +114,7 @@ export type LeagueSeasonMaxAggregateOutputType = {
   autoPilotEnabled: boolean | null
   autoMatchIntervalMins: number | null
   autoMatchMode: string | null
+  scheduleVersion: number | null
   autoNextMatchAt: Date | null
   liveOverGapMs: number | null
   liveBallGapMs: number | null
@@ -143,6 +147,7 @@ export type LeagueSeasonCountAggregateOutputType = {
   autoPilotEnabled: number
   autoMatchIntervalMins: number
   autoMatchMode: number
+  scheduleVersion: number
   autoNextMatchAt: number
   liveOverGapMs: number
   liveBallGapMs: number
@@ -164,6 +169,7 @@ export type LeagueSeasonAvgAggregateInputType = {
   maxOverseasSquad?: true
   tradeDeadlineMd?: true
   autoMatchIntervalMins?: true
+  scheduleVersion?: true
   liveOverGapMs?: true
   liveBallGapMs?: true
   inningsBreakMs?: true
@@ -179,6 +185,7 @@ export type LeagueSeasonSumAggregateInputType = {
   maxOverseasSquad?: true
   tradeDeadlineMd?: true
   autoMatchIntervalMins?: true
+  scheduleVersion?: true
   liveOverGapMs?: true
   liveBallGapMs?: true
   inningsBreakMs?: true
@@ -207,6 +214,7 @@ export type LeagueSeasonMinAggregateInputType = {
   autoPilotEnabled?: true
   autoMatchIntervalMins?: true
   autoMatchMode?: true
+  scheduleVersion?: true
   autoNextMatchAt?: true
   liveOverGapMs?: true
   liveBallGapMs?: true
@@ -239,6 +247,7 @@ export type LeagueSeasonMaxAggregateInputType = {
   autoPilotEnabled?: true
   autoMatchIntervalMins?: true
   autoMatchMode?: true
+  scheduleVersion?: true
   autoNextMatchAt?: true
   liveOverGapMs?: true
   liveBallGapMs?: true
@@ -271,6 +280,7 @@ export type LeagueSeasonCountAggregateInputType = {
   autoPilotEnabled?: true
   autoMatchIntervalMins?: true
   autoMatchMode?: true
+  scheduleVersion?: true
   autoNextMatchAt?: true
   liveOverGapMs?: true
   liveBallGapMs?: true
@@ -390,6 +400,7 @@ export type LeagueSeasonGroupByOutputType = {
   autoPilotEnabled: boolean
   autoMatchIntervalMins: number
   autoMatchMode: string
+  scheduleVersion: number
   autoNextMatchAt: Date | null
   liveOverGapMs: number
   liveBallGapMs: number
@@ -445,6 +456,7 @@ export type LeagueSeasonWhereInput = {
   autoPilotEnabled?: Prisma.BoolFilter<"LeagueSeason"> | boolean
   autoMatchIntervalMins?: Prisma.IntFilter<"LeagueSeason"> | number
   autoMatchMode?: Prisma.StringFilter<"LeagueSeason"> | string
+  scheduleVersion?: Prisma.IntFilter<"LeagueSeason"> | number
   autoNextMatchAt?: Prisma.DateTimeNullableFilter<"LeagueSeason"> | Date | string | null
   liveOverGapMs?: Prisma.IntFilter<"LeagueSeason"> | number
   liveBallGapMs?: Prisma.IntFilter<"LeagueSeason"> | number
@@ -488,6 +500,7 @@ export type LeagueSeasonOrderByWithRelationInput = {
   autoPilotEnabled?: Prisma.SortOrder
   autoMatchIntervalMins?: Prisma.SortOrder
   autoMatchMode?: Prisma.SortOrder
+  scheduleVersion?: Prisma.SortOrder
   autoNextMatchAt?: Prisma.SortOrderInput | Prisma.SortOrder
   liveOverGapMs?: Prisma.SortOrder
   liveBallGapMs?: Prisma.SortOrder
@@ -535,6 +548,7 @@ export type LeagueSeasonWhereUniqueInput = Prisma.AtLeast<{
   autoPilotEnabled?: Prisma.BoolFilter<"LeagueSeason"> | boolean
   autoMatchIntervalMins?: Prisma.IntFilter<"LeagueSeason"> | number
   autoMatchMode?: Prisma.StringFilter<"LeagueSeason"> | string
+  scheduleVersion?: Prisma.IntFilter<"LeagueSeason"> | number
   autoNextMatchAt?: Prisma.DateTimeNullableFilter<"LeagueSeason"> | Date | string | null
   liveOverGapMs?: Prisma.IntFilter<"LeagueSeason"> | number
   liveBallGapMs?: Prisma.IntFilter<"LeagueSeason"> | number
@@ -578,6 +592,7 @@ export type LeagueSeasonOrderByWithAggregationInput = {
   autoPilotEnabled?: Prisma.SortOrder
   autoMatchIntervalMins?: Prisma.SortOrder
   autoMatchMode?: Prisma.SortOrder
+  scheduleVersion?: Prisma.SortOrder
   autoNextMatchAt?: Prisma.SortOrderInput | Prisma.SortOrder
   liveOverGapMs?: Prisma.SortOrder
   liveBallGapMs?: Prisma.SortOrder
@@ -618,6 +633,7 @@ export type LeagueSeasonScalarWhereWithAggregatesInput = {
   autoPilotEnabled?: Prisma.BoolWithAggregatesFilter<"LeagueSeason"> | boolean
   autoMatchIntervalMins?: Prisma.IntWithAggregatesFilter<"LeagueSeason"> | number
   autoMatchMode?: Prisma.StringWithAggregatesFilter<"LeagueSeason"> | string
+  scheduleVersion?: Prisma.IntWithAggregatesFilter<"LeagueSeason"> | number
   autoNextMatchAt?: Prisma.DateTimeNullableWithAggregatesFilter<"LeagueSeason"> | Date | string | null
   liveOverGapMs?: Prisma.IntWithAggregatesFilter<"LeagueSeason"> | number
   liveBallGapMs?: Prisma.IntWithAggregatesFilter<"LeagueSeason"> | number
@@ -650,6 +666,7 @@ export type LeagueSeasonCreateInput = {
   autoPilotEnabled?: boolean
   autoMatchIntervalMins?: number
   autoMatchMode?: string
+  scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
   liveBallGapMs?: number
@@ -693,6 +710,7 @@ export type LeagueSeasonUncheckedCreateInput = {
   autoPilotEnabled?: boolean
   autoMatchIntervalMins?: number
   autoMatchMode?: string
+  scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
   liveBallGapMs?: number
@@ -736,6 +754,7 @@ export type LeagueSeasonUpdateInput = {
   autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
   liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -779,6 +798,7 @@ export type LeagueSeasonUncheckedUpdateInput = {
   autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
   liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -822,6 +842,7 @@ export type LeagueSeasonCreateManyInput = {
   autoPilotEnabled?: boolean
   autoMatchIntervalMins?: number
   autoMatchMode?: string
+  scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
   liveBallGapMs?: number
@@ -854,6 +875,7 @@ export type LeagueSeasonUpdateManyMutationInput = {
   autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
   liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -886,6 +908,7 @@ export type LeagueSeasonUncheckedUpdateManyInput = {
   autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
   liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -923,6 +946,7 @@ export type LeagueSeasonCountOrderByAggregateInput = {
   autoPilotEnabled?: Prisma.SortOrder
   autoMatchIntervalMins?: Prisma.SortOrder
   autoMatchMode?: Prisma.SortOrder
+  scheduleVersion?: Prisma.SortOrder
   autoNextMatchAt?: Prisma.SortOrder
   liveOverGapMs?: Prisma.SortOrder
   liveBallGapMs?: Prisma.SortOrder
@@ -942,6 +966,7 @@ export type LeagueSeasonAvgOrderByAggregateInput = {
   maxOverseasSquad?: Prisma.SortOrder
   tradeDeadlineMd?: Prisma.SortOrder
   autoMatchIntervalMins?: Prisma.SortOrder
+  scheduleVersion?: Prisma.SortOrder
   liveOverGapMs?: Prisma.SortOrder
   liveBallGapMs?: Prisma.SortOrder
   inningsBreakMs?: Prisma.SortOrder
@@ -970,6 +995,7 @@ export type LeagueSeasonMaxOrderByAggregateInput = {
   autoPilotEnabled?: Prisma.SortOrder
   autoMatchIntervalMins?: Prisma.SortOrder
   autoMatchMode?: Prisma.SortOrder
+  scheduleVersion?: Prisma.SortOrder
   autoNextMatchAt?: Prisma.SortOrder
   liveOverGapMs?: Prisma.SortOrder
   liveBallGapMs?: Prisma.SortOrder
@@ -1002,6 +1028,7 @@ export type LeagueSeasonMinOrderByAggregateInput = {
   autoPilotEnabled?: Prisma.SortOrder
   autoMatchIntervalMins?: Prisma.SortOrder
   autoMatchMode?: Prisma.SortOrder
+  scheduleVersion?: Prisma.SortOrder
   autoNextMatchAt?: Prisma.SortOrder
   liveOverGapMs?: Prisma.SortOrder
   liveBallGapMs?: Prisma.SortOrder
@@ -1021,6 +1048,7 @@ export type LeagueSeasonSumOrderByAggregateInput = {
   maxOverseasSquad?: Prisma.SortOrder
   tradeDeadlineMd?: Prisma.SortOrder
   autoMatchIntervalMins?: Prisma.SortOrder
+  scheduleVersion?: Prisma.SortOrder
   liveOverGapMs?: Prisma.SortOrder
   liveBallGapMs?: Prisma.SortOrder
   inningsBreakMs?: Prisma.SortOrder
@@ -1220,6 +1248,7 @@ export type LeagueSeasonCreateWithoutTeamsInput = {
   autoPilotEnabled?: boolean
   autoMatchIntervalMins?: number
   autoMatchMode?: string
+  scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
   liveBallGapMs?: number
@@ -1262,6 +1291,7 @@ export type LeagueSeasonUncheckedCreateWithoutTeamsInput = {
   autoPilotEnabled?: boolean
   autoMatchIntervalMins?: number
   autoMatchMode?: string
+  scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
   liveBallGapMs?: number
@@ -1320,6 +1350,7 @@ export type LeagueSeasonUpdateWithoutTeamsInput = {
   autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
   liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -1362,6 +1393,7 @@ export type LeagueSeasonUncheckedUpdateWithoutTeamsInput = {
   autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
   liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -1404,6 +1436,7 @@ export type LeagueSeasonCreateWithoutApplicationsInput = {
   autoPilotEnabled?: boolean
   autoMatchIntervalMins?: number
   autoMatchMode?: string
+  scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
   liveBallGapMs?: number
@@ -1446,6 +1479,7 @@ export type LeagueSeasonUncheckedCreateWithoutApplicationsInput = {
   autoPilotEnabled?: boolean
   autoMatchIntervalMins?: number
   autoMatchMode?: string
+  scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
   liveBallGapMs?: number
@@ -1504,6 +1538,7 @@ export type LeagueSeasonUpdateWithoutApplicationsInput = {
   autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
   liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -1546,6 +1581,7 @@ export type LeagueSeasonUncheckedUpdateWithoutApplicationsInput = {
   autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
   liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -1588,6 +1624,7 @@ export type LeagueSeasonCreateWithoutRosterEntriesInput = {
   autoPilotEnabled?: boolean
   autoMatchIntervalMins?: number
   autoMatchMode?: string
+  scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
   liveBallGapMs?: number
@@ -1630,6 +1667,7 @@ export type LeagueSeasonUncheckedCreateWithoutRosterEntriesInput = {
   autoPilotEnabled?: boolean
   autoMatchIntervalMins?: number
   autoMatchMode?: string
+  scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
   liveBallGapMs?: number
@@ -1688,6 +1726,7 @@ export type LeagueSeasonUpdateWithoutRosterEntriesInput = {
   autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
   liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -1730,6 +1769,7 @@ export type LeagueSeasonUncheckedUpdateWithoutRosterEntriesInput = {
   autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
   liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -1772,6 +1812,7 @@ export type LeagueSeasonCreateWithoutAuctionStateInput = {
   autoPilotEnabled?: boolean
   autoMatchIntervalMins?: number
   autoMatchMode?: string
+  scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
   liveBallGapMs?: number
@@ -1814,6 +1855,7 @@ export type LeagueSeasonUncheckedCreateWithoutAuctionStateInput = {
   autoPilotEnabled?: boolean
   autoMatchIntervalMins?: number
   autoMatchMode?: string
+  scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
   liveBallGapMs?: number
@@ -1872,6 +1914,7 @@ export type LeagueSeasonUpdateWithoutAuctionStateInput = {
   autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
   liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -1914,6 +1957,7 @@ export type LeagueSeasonUncheckedUpdateWithoutAuctionStateInput = {
   autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
   liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -1956,6 +2000,7 @@ export type LeagueSeasonCreateWithoutAuctionLotsInput = {
   autoPilotEnabled?: boolean
   autoMatchIntervalMins?: number
   autoMatchMode?: string
+  scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
   liveBallGapMs?: number
@@ -1998,6 +2043,7 @@ export type LeagueSeasonUncheckedCreateWithoutAuctionLotsInput = {
   autoPilotEnabled?: boolean
   autoMatchIntervalMins?: number
   autoMatchMode?: string
+  scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
   liveBallGapMs?: number
@@ -2056,6 +2102,7 @@ export type LeagueSeasonUpdateWithoutAuctionLotsInput = {
   autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
   liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -2098,6 +2145,7 @@ export type LeagueSeasonUncheckedUpdateWithoutAuctionLotsInput = {
   autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
   liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -2140,6 +2188,7 @@ export type LeagueSeasonCreateWithoutFixturesInput = {
   autoPilotEnabled?: boolean
   autoMatchIntervalMins?: number
   autoMatchMode?: string
+  scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
   liveBallGapMs?: number
@@ -2182,6 +2231,7 @@ export type LeagueSeasonUncheckedCreateWithoutFixturesInput = {
   autoPilotEnabled?: boolean
   autoMatchIntervalMins?: number
   autoMatchMode?: string
+  scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
   liveBallGapMs?: number
@@ -2240,6 +2290,7 @@ export type LeagueSeasonUpdateWithoutFixturesInput = {
   autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
   liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -2282,6 +2333,7 @@ export type LeagueSeasonUncheckedUpdateWithoutFixturesInput = {
   autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
   liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -2324,6 +2376,7 @@ export type LeagueSeasonCreateWithoutPlayerStatsInput = {
   autoPilotEnabled?: boolean
   autoMatchIntervalMins?: number
   autoMatchMode?: string
+  scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
   liveBallGapMs?: number
@@ -2366,6 +2419,7 @@ export type LeagueSeasonUncheckedCreateWithoutPlayerStatsInput = {
   autoPilotEnabled?: boolean
   autoMatchIntervalMins?: number
   autoMatchMode?: string
+  scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
   liveBallGapMs?: number
@@ -2424,6 +2478,7 @@ export type LeagueSeasonUpdateWithoutPlayerStatsInput = {
   autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
   liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -2466,6 +2521,7 @@ export type LeagueSeasonUncheckedUpdateWithoutPlayerStatsInput = {
   autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
   liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -2508,6 +2564,7 @@ export type LeagueSeasonCreateWithoutFantasyEntriesInput = {
   autoPilotEnabled?: boolean
   autoMatchIntervalMins?: number
   autoMatchMode?: string
+  scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
   liveBallGapMs?: number
@@ -2550,6 +2607,7 @@ export type LeagueSeasonUncheckedCreateWithoutFantasyEntriesInput = {
   autoPilotEnabled?: boolean
   autoMatchIntervalMins?: number
   autoMatchMode?: string
+  scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
   liveBallGapMs?: number
@@ -2608,6 +2666,7 @@ export type LeagueSeasonUpdateWithoutFantasyEntriesInput = {
   autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
   liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -2650,6 +2709,7 @@ export type LeagueSeasonUncheckedUpdateWithoutFantasyEntriesInput = {
   autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
   liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -2692,6 +2752,7 @@ export type LeagueSeasonCreateWithoutPredictionsInput = {
   autoPilotEnabled?: boolean
   autoMatchIntervalMins?: number
   autoMatchMode?: string
+  scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
   liveBallGapMs?: number
@@ -2734,6 +2795,7 @@ export type LeagueSeasonUncheckedCreateWithoutPredictionsInput = {
   autoPilotEnabled?: boolean
   autoMatchIntervalMins?: number
   autoMatchMode?: string
+  scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
   liveBallGapMs?: number
@@ -2792,6 +2854,7 @@ export type LeagueSeasonUpdateWithoutPredictionsInput = {
   autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
   liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -2834,6 +2897,7 @@ export type LeagueSeasonUncheckedUpdateWithoutPredictionsInput = {
   autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
   liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -2876,6 +2940,7 @@ export type LeagueSeasonCreateWithoutUnsoldNominationsInput = {
   autoPilotEnabled?: boolean
   autoMatchIntervalMins?: number
   autoMatchMode?: string
+  scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
   liveBallGapMs?: number
@@ -2918,6 +2983,7 @@ export type LeagueSeasonUncheckedCreateWithoutUnsoldNominationsInput = {
   autoPilotEnabled?: boolean
   autoMatchIntervalMins?: number
   autoMatchMode?: string
+  scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
   liveBallGapMs?: number
@@ -2976,6 +3042,7 @@ export type LeagueSeasonUpdateWithoutUnsoldNominationsInput = {
   autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
   liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -3018,6 +3085,7 @@ export type LeagueSeasonUncheckedUpdateWithoutUnsoldNominationsInput = {
   autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
   liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -3060,6 +3128,7 @@ export type LeagueSeasonCreateWithoutTradesInput = {
   autoPilotEnabled?: boolean
   autoMatchIntervalMins?: number
   autoMatchMode?: string
+  scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
   liveBallGapMs?: number
@@ -3102,6 +3171,7 @@ export type LeagueSeasonUncheckedCreateWithoutTradesInput = {
   autoPilotEnabled?: boolean
   autoMatchIntervalMins?: number
   autoMatchMode?: string
+  scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
   liveBallGapMs?: number
@@ -3160,6 +3230,7 @@ export type LeagueSeasonUpdateWithoutTradesInput = {
   autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
   liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -3202,6 +3273,7 @@ export type LeagueSeasonUncheckedUpdateWithoutTradesInput = {
   autoPilotEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoMatchIntervalMins?: Prisma.IntFieldUpdateOperationsInput | number
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
+  scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
   liveBallGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -3356,6 +3428,7 @@ export type LeagueSeasonSelect<ExtArgs extends runtime.Types.Extensions.Internal
   autoPilotEnabled?: boolean
   autoMatchIntervalMins?: boolean
   autoMatchMode?: boolean
+  scheduleVersion?: boolean
   autoNextMatchAt?: boolean
   liveOverGapMs?: boolean
   liveBallGapMs?: boolean
@@ -3400,6 +3473,7 @@ export type LeagueSeasonSelectCreateManyAndReturn<ExtArgs extends runtime.Types.
   autoPilotEnabled?: boolean
   autoMatchIntervalMins?: boolean
   autoMatchMode?: boolean
+  scheduleVersion?: boolean
   autoNextMatchAt?: boolean
   liveOverGapMs?: boolean
   liveBallGapMs?: boolean
@@ -3432,6 +3506,7 @@ export type LeagueSeasonSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.
   autoPilotEnabled?: boolean
   autoMatchIntervalMins?: boolean
   autoMatchMode?: boolean
+  scheduleVersion?: boolean
   autoNextMatchAt?: boolean
   liveOverGapMs?: boolean
   liveBallGapMs?: boolean
@@ -3464,6 +3539,7 @@ export type LeagueSeasonSelectScalar = {
   autoPilotEnabled?: boolean
   autoMatchIntervalMins?: boolean
   autoMatchMode?: boolean
+  scheduleVersion?: boolean
   autoNextMatchAt?: boolean
   liveOverGapMs?: boolean
   liveBallGapMs?: boolean
@@ -3473,7 +3549,7 @@ export type LeagueSeasonSelectScalar = {
   updatedAt?: boolean
 }
 
-export type LeagueSeasonOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "guildId" | "seasonNumber" | "name" | "auctionType" | "megaAuctionEnabled" | "iconPicksEnabled" | "rtmEnabled" | "tradesEnabled" | "status" | "totalPurseLakhs" | "maxRetentions" | "maxOverseasRetentions" | "minSquadSize" | "maxSquadSize" | "maxOverseasSquad" | "retentionLocked" | "lineupsLocked" | "tradeDeadlineMd" | "autoPilotEnabled" | "autoMatchIntervalMins" | "autoMatchMode" | "autoNextMatchAt" | "liveOverGapMs" | "liveBallGapMs" | "inningsBreakMs" | "autoPrePingedFixtureId" | "createdAt" | "updatedAt", ExtArgs["result"]["leagueSeason"]>
+export type LeagueSeasonOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "guildId" | "seasonNumber" | "name" | "auctionType" | "megaAuctionEnabled" | "iconPicksEnabled" | "rtmEnabled" | "tradesEnabled" | "status" | "totalPurseLakhs" | "maxRetentions" | "maxOverseasRetentions" | "minSquadSize" | "maxSquadSize" | "maxOverseasSquad" | "retentionLocked" | "lineupsLocked" | "tradeDeadlineMd" | "autoPilotEnabled" | "autoMatchIntervalMins" | "autoMatchMode" | "scheduleVersion" | "autoNextMatchAt" | "liveOverGapMs" | "liveBallGapMs" | "inningsBreakMs" | "autoPrePingedFixtureId" | "createdAt" | "updatedAt", ExtArgs["result"]["leagueSeason"]>
 export type LeagueSeasonInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   teams?: boolean | Prisma.LeagueSeason$teamsArgs<ExtArgs>
   applications?: boolean | Prisma.LeagueSeason$applicationsArgs<ExtArgs>
@@ -3529,6 +3605,7 @@ export type $LeagueSeasonPayload<ExtArgs extends runtime.Types.Extensions.Intern
     autoPilotEnabled: boolean
     autoMatchIntervalMins: number
     autoMatchMode: string
+    scheduleVersion: number
     autoNextMatchAt: Date | null
     liveOverGapMs: number
     liveBallGapMs: number
@@ -3992,6 +4069,7 @@ export interface LeagueSeasonFieldRefs {
   readonly autoPilotEnabled: Prisma.FieldRef<"LeagueSeason", 'Boolean'>
   readonly autoMatchIntervalMins: Prisma.FieldRef<"LeagueSeason", 'Int'>
   readonly autoMatchMode: Prisma.FieldRef<"LeagueSeason", 'String'>
+  readonly scheduleVersion: Prisma.FieldRef<"LeagueSeason", 'Int'>
   readonly autoNextMatchAt: Prisma.FieldRef<"LeagueSeason", 'DateTime'>
   readonly liveOverGapMs: Prisma.FieldRef<"LeagueSeason", 'Int'>
   readonly liveBallGapMs: Prisma.FieldRef<"LeagueSeason", 'Int'>

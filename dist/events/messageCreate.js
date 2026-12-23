@@ -6,7 +6,7 @@ import { handleCricVerseGitPull, handleCricVerseGitPullBack } from '../services/
 import { GENERAL_COMMANDS_LOCKED_MSG, isAuctionHallChannel, isGeneralChannel, isGeneralCommandAttempt, isOwnerUser, } from '../utils/discordHelpers.js';
 import { logger } from '../utils/logger.js';
 import { cmdCoManagerAssign, cmdCoManagerLeave, cmdCoManagerPanel, cmdCoManagerRemove, cmdCoManagerWork, cmdForm, cmdGuide, cmdHelp, cmdIconBoard, cmdIconList, cmdIconPick, cmdIconRelease, cmdIconToggle, cmdLineupAuto, cmdLineupBuilder, cmdLineupLeadership, cmdLineupSet, cmdLineupView, cmdPlayerSearch, cmdPlayerView, cmdRegister, cmdRelease, cmdRetain, cmdRetainables, cmdRetentionsList, cmdSetup, cmdSquad, cmdTactics, cmdTeamInfo, cmdTeams, cmdTradeList, cmdTradePropose, cmdTradeRespond, } from '../handlers/leagueHandlers.js';
-import { cmdAuctionBidder, cmdAuctionContinue, cmdAuctionHelper, cmdAuctionNext, cmdAuctionNominate, cmdAuctionPause, cmdAuctionPick, cmdAuctionPoolMode, cmdAuctionPools, cmdAuctionRoomLock, cmdAuctionSneakPeek, cmdAuctionSold, cmdAuctionStart, cmdAuctionStatus, cmdAuctionStop, cmdAuctionTimer, cmdAuctionUnsold, cmdBid, cmdCaps, cmdFantasyLb, cmdFantasyMy, cmdFantasyPick, cmdH2H, cmdLineupLock, cmdMatchFriendly, cmdMatchScorecard, cmdMatchSim, cmdMatchSimMatchday, cmdMatchdayDigest, cmdOdds, cmdPredictPlace, cmdPredictWallet, cmdRecords, cmdScheduleAutopilot, cmdScheduleAutoSeason, cmdScheduleBracket, cmdScheduleCalendar, cmdScheduleGenerate, cmdScheduleGroups, cmdScheduleList, cmdSchedulePlayoffs, cmdSchedulePostpone, cmdScheduleSetGroup, cmdStandings, } from '../handlers/auctionAndMatchHandlers.js';
+import { cmdAuctionBidder, cmdAuctionContinue, cmdAuctionHelper, cmdAuctionNext, cmdAuctionNominate, cmdAuctionPause, cmdAuctionPick, cmdAuctionPoolMode, cmdAuctionPools, cmdAuctionRoomLock, cmdAuctionSneakPeek, cmdAuctionSold, cmdAuctionStart, cmdAuctionStatus, cmdAuctionStop, cmdAuctionTimer, cmdAuctionUnsold, cmdBid, cmdCaps, cmdFantasyLb, cmdFantasyMy, cmdFantasyPick, cmdH2H, cmdLineupLock, cmdMatchFriendly, cmdMatchScorecard, cmdMatchSim, cmdMatchSimMatchday, cmdMatchStop, cmdMatchdayDigest, cmdOdds, cmdPredictPlace, cmdPredictWallet, cmdRecords, cmdScheduleAutopilot, cmdScheduleAutoSeason, cmdScheduleBracket, cmdScheduleCalendar, cmdScheduleGenerate, cmdScheduleGroups, cmdScheduleList, cmdSchedulePlayoffs, cmdSchedulePostpone, cmdScheduleSetGroup, cmdStandings, } from '../handlers/auctionAndMatchHandlers.js';
 import { cmdAdminAdvisor, cmdAdminAssign, cmdAdminAssistant, cmdAdminAutoFillSquads, cmdAdminFormEmojis, cmdAdminLoadEftp, cmdAdminLockRetentions, cmdAdminMegaAuction, cmdAdminNewSeason, cmdAdminPostDocs, cmdAdminPostGuide, cmdAdminPostOwner, cmdAdminPurse, cmdOwnerHelp, cmdAdminRegistration, cmdAdminResetAuction, cmdAdminSack, cmdAdminSetLogo, cmdAdminStimulus, cmdAdminTradeDeadline, cmdAdminTrades, } from '../handlers/adminHandlers.js';
 const PREFIX = '-';
 const AUCTION_CHAT_BID_REGEX = /^₹?\s*(\d+(?:\.\d+)?)\s*(?:cr|crores?|l|lakhs?)?$/i;
@@ -553,7 +553,7 @@ export async function onMessageCreate(message) {
                             : Number(minsTok.replace(/m$/, ''))
                         : undefined;
                     const mode = rest.includes('fast') ? 'FAST' : rest.includes('live') ? 'LIVE' : undefined;
-                    const enableAutopilot = rest.includes('off') ? false : true;
+                    const enableAutopilot = rest.includes('on') ? true : false;
                     const reshuffleGroups = rest.includes('reshuffle');
                     const startInMins = rest.includes('now') ? 0 : undefined;
                     await cmdScheduleAutoSeason(message, { intervalMins, startInMins, mode, enableAutopilot, reshuffleGroups });
@@ -615,7 +615,7 @@ export async function onMessageCreate(message) {
                         : Number(minsTok.replace(/m$/, ''))
                     : undefined;
                 const mode = lower.includes('fast') ? 'FAST' : lower.includes('live') ? 'LIVE' : undefined;
-                const enableAutopilot = lower.includes('off') ? false : true;
+                const enableAutopilot = lower.includes('on') ? true : false;
                 const reshuffleGroups = lower.includes('reshuffle');
                 const startInMins = lower.includes('now') ? 0 : undefined;
                 await cmdScheduleAutoSeason(message, { intervalMins, startInMins, mode, enableAutopilot, reshuffleGroups });
@@ -701,8 +701,16 @@ export async function onMessageCreate(message) {
                 });
                 return;
             }
+            case 'stopmatch':
+            case 'matchstop':
+                await cmdMatchStop(message);
+                return;
             case 'sim':
             case 'match': {
+                if (args[0]?.toLowerCase() === 'stop') {
+                    await cmdMatchStop(message);
+                    return;
+                }
                 if (args[0]?.toLowerCase() === 'friendly') {
                     const rest = args.slice(1);
                     if (rest.length < 2) {

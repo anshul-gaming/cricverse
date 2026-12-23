@@ -26,6 +26,7 @@ import { computeDlsRevisedTarget, getPowerplayOversCount, rollDrsDecisionOutcome
 import {
   buildOverQuickActionRows,
   buildPlayerConditionsEmbed,
+  isLiveMatchAborted,
   postLiveManagerConsole,
   registerActiveLiveMatch,
   runInteractiveDrsWindow,
@@ -151,18 +152,55 @@ function buildCrossGroupRounds(g1Ids: string[], g2Ids: string[]): Array<Array<[s
 }
 
 let tournamentSchemaEnsured = false;
+const recentlyHaltedRapidSeasonIds = new Set<string>();
+
+/** Computes the next upcoming evening slot (default 19:30 IST = 14:00 UTC) at least minLeadMins in the future. */
+export function computeNextEveningKickoff(hourIst = 19, minIst = 30, minLeadMins = 90): Date {
+  const istOffsetMs = 330 * 60_000;
+  const nowIst = new Date(Date.now() + istOffsetMs);
+  const candidateIst = new Date(nowIst.getTime());
+  candidateIst.setUTCHours(hourIst, minIst, 0, 0);
+  if (candidateIst.getTime() - nowIst.getTime() < minLeadMins * 60_000) {
+    candidateIst.setUTCDate(candidateIst.getUTCDate() + 1);
+  }
+  return new Date(candidateIst.getTime() - istOffsetMs);
+}
 
 export async function ensureTournamentSchemaColumns(): Promise<void> {
   if (tournamentSchemaEnsured) return;
-  try {
-    await prisma.$executeRawUnsafe(
-      `ALTER TABLE "cricverse"."MatchFixture" ADD COLUMN IF NOT EXISTS "scheduledAt" TIMESTAMP(3);`
-    );
-  } catch {
-    await prisma
-      .$executeRawUnsafe(`ALTER TABLE "MatchFixture" ADD COLUMN IF NOT EXISTS "scheduledAt" TIMESTAMP(3);`)
-      .catch(() => {});
+  const ddlStatements = [
+    `ALTER TABLE "cricverse"."MatchFixture" ADD COLUMN IF NOT EXISTS "scheduledAt" TIMESTAMP(3);`,
+    `ALTER TABLE "cricverse"."LeagueSeason" ADD COLUMN IF NOT EXISTS "scheduleVersion" INTEGER NOT NULL DEFAULT 1;`,
+  ];
+  for (const sql of ddlStatements) {
+    try {
+      await prisma.$executeRawUnsafe(sql);
+    } catch {
+      await prisma.$executeRawUnsafe(sql.replace('"cricverse".', '')).catch(() => {});
+    }
   }
+
+  // One-time safety migration (v1 -> v2): stop any rapid (<2h) accidental boot autopilot and set 4h (240m) default
+  try {
+    const legacyRows = (await prisma.$queryRawUnsafe(
+      `SELECT id FROM "cricverse"."LeagueSeason" WHERE "scheduleVersion" < 2;`
+    ).catch(async () =>
+      prisma.$queryRawUnsafe(`SELECT id FROM "LeagueSeason" WHERE "scheduleVersion" < 2;`).catch(() => [])
+    )) as Array<{ id: string }>;
+
+    if (Array.isArray(legacyRows) && legacyRows.length > 0) {
+      for (const r of legacyRows) {
+        if (recentlyHaltedRapidSeasonIds.size < 64) recentlyHaltedRapidSeasonIds.add(r.id);
+      }
+      const haltSql = `UPDATE "cricverse"."LeagueSeason" SET "autoPilotEnabled" = false, "autoNextMatchAt" = NULL, "autoPrePingedFixtureId" = NULL, "autoMatchIntervalMins" = CASE WHEN "autoMatchIntervalMins" < 120 THEN 240 ELSE "autoMatchIntervalMins" END, "scheduleVersion" = 2 WHERE "scheduleVersion" < 2;`;
+      await prisma.$executeRawUnsafe(haltSql).catch(async () => {
+        await prisma.$executeRawUnsafe(haltSql.replace('"cricverse".', '')).catch(() => {});
+      });
+    }
+  } catch {
+    // Non-fatal fallback
+  }
+
   tournamentSchemaEnsured = true;
 }
 
@@ -225,7 +263,7 @@ export async function postponeSeasonSchedule(
     return { success: false, shiftedCount: 0, nextKickoffAt: null, message: 'ℹ️ No scheduled upcoming fixtures left to postpone.' };
   }
 
-  const intervalMins = Math.max(5, season.autoMatchIntervalMins || 30);
+  const intervalMins = Math.max(5, season.autoMatchIntervalMins || 240);
   const deltaMs = Math.round(shiftMins) * 60_000;
   const fallbackBaseMs = (season.autoNextMatchAt?.getTime() || Date.now() + intervalMins * 60_000) + deltaMs;
   const updates = pending.map((fx, idx) => ({
@@ -293,8 +331,8 @@ export async function generateSeasonSchedule(
     }),
   ]);
   const byId = new Map(teams.map((t) => [t.id, t]));
-  const intervalMins = Math.max(5, Math.min(1440, Math.round(opts.intervalMins ?? season?.autoMatchIntervalMins ?? 30)));
-  const startAtMs = (opts.startAt || new Date(Date.now() + Math.max(15, intervalMins) * 60_000)).getTime();
+  const intervalMins = Math.max(5, Math.min(1440, Math.round(opts.intervalMins ?? season?.autoMatchIntervalMins ?? 240)));
+  const startAtMs = (opts.startAt || computeNextEveningKickoff(19, 30)).getTime();
 
   const useGroupedFormat = mode === 'GROUP_IPL' && teams.length >= 6;
   const scheduledEntries: Array<{ homeId: string; awayId: string; stage: string; matchday: number }> = [];
@@ -1526,6 +1564,19 @@ export async function runLiveInteractiveMatch(opts: {
       await flushImpactAnnouncements();
 
       for (let over = 1; over <= ctrl.maxOversPerSide; over++) {
+        if (isLiveMatchAborted(ctrl.matchRunId)) {
+          await channel
+            .send({
+              embeds: [
+                new EmbedBuilder()
+                  .setColor('#EF4444')
+                  .setTitle('🛑 LIVE MATCH BROADCAST STOPPED')
+                  .setDescription('Match halted by Commissioner / Admin (`-stopmatch` / `-autopilot off`). Incomplete scorecards were not saved.'),
+              ],
+            })
+            .catch(() => {});
+          throw new Error('LIVE_MATCH_ABORTED');
+        }
         if (rt.totalWickets >= 10) break;
         if (rt.targetRuns !== null && rt.totalRuns >= rt.targetRuns) break;
 
@@ -1539,6 +1590,19 @@ export async function runLiveInteractiveMatch(opts: {
         let thrillerMsg: any = null;
 
         while (overCtx.ballsInOver < 6) {
+          if (isLiveMatchAborted(ctrl.matchRunId)) {
+            await channel
+              .send({
+                embeds: [
+                  new EmbedBuilder()
+                    .setColor('#EF4444')
+                    .setTitle('🛑 LIVE MATCH BROADCAST STOPPED')
+                    .setDescription('Match halted by Commissioner / Admin (`-stopmatch` / `-autopilot off`). Incomplete scorecards were not saved.'),
+                ],
+              })
+              .catch(() => {});
+            throw new Error('LIVE_MATCH_ABORTED');
+          }
           if (rt.totalWickets >= 10) break;
           if (rt.targetRuns !== null && rt.totalRuns >= rt.targetRuns) break;
 
@@ -2405,11 +2469,13 @@ export async function autoScheduleEverythingForSeason(opts: {
     };
   }
 
-  const intervalMins = Math.max(5, Math.min(1440, Math.round(opts.intervalMins ?? season.autoMatchIntervalMins ?? 30)));
-  const startInMins = opts.startInMins !== undefined ? Math.max(0, Math.min(1440, opts.startInMins)) : 15;
-  const firstStartAt = new Date(Date.now() + (startInMins === 0 ? 15_000 : startInMins * 60_000));
+  const intervalMins = Math.max(5, Math.min(1440, Math.round(opts.intervalMins ?? season.autoMatchIntervalMins ?? 240)));
+  const firstStartAt =
+    opts.startInMins !== undefined
+      ? new Date(Date.now() + (Math.max(0, Math.min(1440, opts.startInMins)) === 0 ? 15_000 : Math.max(0, Math.min(1440, opts.startInMins)) * 60_000))
+      : computeNextEveningKickoff(19, 30);
   const targetMode: 'LIVE' | 'FAST' = opts.mode ?? (season.autoMatchMode === 'FAST' ? 'FAST' : 'LIVE');
-  const targetAutopilot = opts.enableAutopilot ?? true;
+  const targetAutopilot = opts.enableAutopilot ?? false;
 
   const [existingCount, completedCount, teams] = await Promise.all([
     prisma.matchFixture.count({ where: { seasonId: season.id } }),
@@ -2545,9 +2611,10 @@ export async function maybeAutoScheduleReadySeasonOnBoot(
   seasonId: string
 ): Promise<boolean> {
   await ensureTournamentSchemaColumns();
-  const [season, fixturesCount, auctionState, teams] = await Promise.all([
+  const [season, fixturesCount, completedCount, auctionState, teams] = await Promise.all([
     prisma.leagueSeason.findUnique({ where: { id: seasonId } }),
     prisma.matchFixture.count({ where: { seasonId } }),
+    prisma.matchFixture.count({ where: { seasonId, status: 'COMPLETED' } }),
     prisma.auctionState.findUnique({ where: { seasonId }, select: { status: true } }),
     prisma.franchiseTeam.findMany({
       where: { seasonId },
@@ -2556,21 +2623,32 @@ export async function maybeAutoScheduleReadySeasonOnBoot(
   ]);
   if (!season || season.status === 'COMPLETED') return false;
 
-  // Case 1: Existing schedule missing timestamps -> backfill cleanly so #calendar always shows times
+  // Case 0: One-time cleanup after halting prior rapid boot schedule — move unplayed tight dates to 19:30 IST / 4h spacing with Autopilot OFF
+  if (recentlyHaltedRapidSeasonIds.has(seasonId)) {
+    recentlyHaltedRapidSeasonIds.delete(seasonId);
+    if (fixturesCount > 0 && completedCount === 0) {
+      const calmStart = computeNextEveningKickoff(19, 30);
+      const calmInterval = Math.max(120, season.autoMatchIntervalMins || 240);
+      await cascadePendingFixtureTimestamps(seasonId, calmStart, calmInterval);
+      return true;
+    }
+  }
+
+  // Case 1: Existing schedule missing timestamps -> backfill calmly from next 19:30 IST without forcing Autopilot ON
   if (fixturesCount > 0) {
     const missingTsCount = await prisma.matchFixture.count({
       where: { seasonId, status: 'SCHEDULED', scheduledAt: null },
     });
     if (missingTsCount > 0) {
-      const interval = Math.max(5, season.autoMatchIntervalMins || 30);
-      const baseAt = season.autoNextMatchAt || new Date(Date.now() + interval * 60_000);
+      const interval = Math.max(120, season.autoMatchIntervalMins || 240);
+      const baseAt = season.autoNextMatchAt || computeNextEveningKickoff(19, 30);
       await cascadePendingFixtureTimestamps(seasonId, baseAt, interval);
       return true;
     }
     return false;
   }
 
-  // Case 2: No fixtures yet, auction isn't currently live/paused/RTM, and every franchise already has >= 11 players
+  // Case 2: No fixtures yet, auction isn't live/paused/RTM, and every franchise already has >= 11 players -> create calm Daily Calendar (Autopilot OFF until enabled)
   const liveAuctionActive = ['ACTIVE', 'PAUSED', 'RTM_WINDOW'].includes(auctionState?.status || '');
   const allSquadsReady = teams.length >= 4 && teams.every((t) => t._count.roster >= 11);
   if (liveAuctionActive || !allSquadsReady) return false;
@@ -2580,12 +2658,11 @@ export async function maybeAutoScheduleReadySeasonOnBoot(
     guildId,
     seasonId,
     format: 'GROUP_IPL',
-    intervalMins: season.autoMatchIntervalMins || 30,
-    startInMins: 30,
+    intervalMins: Math.max(120, season.autoMatchIntervalMins || 240),
     mode: season.autoMatchMode === 'FAST' ? 'FAST' : 'LIVE',
-    enableAutopilot: true,
+    enableAutopilot: false,
     announceInChannel: true,
-    reasonLabel: 'Automatic Post-Squad Season Scheduler',
+    reasonLabel: 'Automatic Post-Squad Season Calendar (Autopilot paused until enabled)',
   });
   return res.success;
 }
@@ -2739,22 +2816,35 @@ export async function runScheduledOrFriendlyMatch(opts: {
       })
       .catch(() => {});
 
-    const { finalEmbed, sim, resultThreadId } = await runLiveInteractiveMatch({
-      channel: targetChannel,
-      matchLabel,
-      seasonName: season?.name || 'SEASON 1',
-      matchNumber: fixture?.matchNumber ?? 1,
-      homeTeam,
-      awayTeam,
-      venue,
-      pitchType: resolvedPitch,
-      dewActive: fixture?.dewActive,
-      isNeutralVenue: isNeutral,
-      formEmojis,
-      overDelayMs: season?.liveOverGapMs ?? 12_000,
-      deathBallDelayMs: season?.liveBallGapMs ?? 3_500,
-      inningsBreakMs: season?.inningsBreakMs ?? 30_000,
-    });
+    let liveResult: Awaited<ReturnType<typeof runLiveInteractiveMatch>>;
+    try {
+      liveResult = await runLiveInteractiveMatch({
+        channel: targetChannel,
+        matchLabel,
+        seasonName: season?.name || 'SEASON 1',
+        matchNumber: fixture?.matchNumber ?? 1,
+        homeTeam,
+        awayTeam,
+        venue,
+        pitchType: resolvedPitch,
+        dewActive: fixture?.dewActive,
+        isNeutralVenue: isNeutral,
+        formEmojis,
+        overDelayMs: season?.liveOverGapMs ?? 12_000,
+        deathBallDelayMs: season?.liveBallGapMs ?? 3_500,
+        inningsBreakMs: season?.inningsBreakMs ?? 30_000,
+      });
+    } catch (err: any) {
+      if (err?.message === 'LIVE_MATCH_ABORTED') {
+        return {
+          success: false,
+          message: '🛑 Live match broadcast stopped by Commissioner/Admin before completion.',
+          stadiumChannelId: targetChannelId,
+        };
+      }
+      throw err;
+    }
+    const { finalEmbed, sim, resultThreadId } = liveResult;
 
     await persistMatchOutcome({
       seasonId: opts.seasonId,

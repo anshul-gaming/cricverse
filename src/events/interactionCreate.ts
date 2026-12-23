@@ -163,6 +163,7 @@ import {
   cmdMatchScorecard,
   cmdMatchSim,
   cmdMatchSimMatchday,
+  cmdMatchStop,
   cmdMatchdayDigest,
   cmdOdds,
   cmdPredictPlace,
@@ -625,6 +626,8 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
             });
           } else if (sub === 'scorecard') {
             await cmdMatchScorecard(interaction, interaction.options.getInteger('number', true));
+          } else if (sub === 'stop') {
+            await cmdMatchStop(interaction);
           }
           return;
         }

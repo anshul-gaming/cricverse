@@ -7,13 +7,35 @@ import { hasTeamDuty } from './registrationService.js';
 import { resolvePlannedOverTactics, } from './squadService.js';
 import { defaultFallbackEmojiMap } from './formService.js';
 const activeLiveMatches = new Map();
+const abortedLiveMatchIds = new Set();
+const MAX_ABORT_TRACKED = 64;
 export function registerActiveLiveMatch(session, channelId) {
     const entry = { session, channelId };
+    abortedLiveMatchIds.delete(session.controlState.matchRunId);
     activeLiveMatches.set(session.controlState.matchRunId, entry);
     return entry;
 }
 export function unregisterActiveLiveMatch(matchRunId) {
     activeLiveMatches.delete(matchRunId);
+    abortedLiveMatchIds.delete(matchRunId);
+}
+export function isLiveMatchAborted(matchRunId) {
+    return abortedLiveMatchIds.has(matchRunId);
+}
+export function requestStopAllActiveMatches() {
+    let count = 0;
+    for (const [matchRunId, entry] of activeLiveMatches.entries()) {
+        if (abortedLiveMatchIds.size >= MAX_ABORT_TRACKED) {
+            const oldest = abortedLiveMatchIds.values().next().value;
+            if (oldest)
+                abortedLiveMatchIds.delete(oldest);
+        }
+        abortedLiveMatchIds.add(matchRunId);
+        entry.timeoutState?.resolve();
+        entry.drsState?.resolve(false);
+        count++;
+    }
+    return count;
 }
 export function getActiveLiveConditionSnapshotForTeam(teamId) {
     for (const entry of activeLiveMatches.values()) {
