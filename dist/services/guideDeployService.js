@@ -68,7 +68,10 @@ export async function postLinkedBeginnerGuideToChannel(guild, targetChannel) {
     const msgs = await ch.messages.fetch({ limit: 50 }).catch(() => null);
     if (msgs) {
         for (const m of msgs.values()) {
-            if (m.author.id === guild.client.user?.id) {
+            const hasTicketBtn = m.components.some((r) => Array.isArray(r?.components) && r.components.some((c) => c.customId === 'create_ticket'));
+            if (hasTicketBtn)
+                continue;
+            if (m.author.bot || m.author.id === guild.client.user?.id) {
                 await m.delete().catch(() => { });
             }
         }

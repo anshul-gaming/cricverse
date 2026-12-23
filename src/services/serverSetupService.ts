@@ -182,6 +182,73 @@ async function postOrEditBoardInPlace(
   await ch.send(payload).catch(() => {});
 }
 
+function buildCricVerseRulesPayload(tradesChannelId?: string | null) {
+  const rulesEmbed = new EmbedBuilder()
+    .setColor('#22C55E')
+    .setTitle('📜 CRICVERSE SERVER & IPL LEAGUE RULES')
+    .addFields(
+      {
+        name: '0. Community Conduct & Fair Play',
+        value:
+          '• Follow **Discord ToS & Community Guidelines**, keep chats respectful, and avoid spam, NSFW, or harassment.\n' +
+          '• No multi-accounting, alternate-account bidding, or colluding/tanking auction prices.',
+      },
+      {
+        name: '1. Franchise Ownership & Privacy',
+        value:
+          `• **${IPL_FRANCHISES.length} Teams = ${IPL_FRANCHISES.length} Managers.** Once assigned, you receive your Franchise Role and access to your private \`#war-room\`.\n` +
+          '• **Lineups & Tactics are Confidential:** Rival teams cannot see your `#war-room`, Playing XI, or `/tactics` before match kickoff.',
+      },
+      {
+        name: '2. Mega Auction, Stat Retentions & RTM',
+        value:
+          '• **Max 5 Retentions / RTMs** per franchise: up to **3 Capped Indians**, **1 Foreigner (Overseas)**, and **1 Uncapped Indian** from your previous season squad.\n' +
+          '• **Stat-Based Valuation:** Retention cost scales with each player’s 0–100 ratings (**₹18.00 Cr Max**; role players ~₹6 Cr–₹12 Cr, uncapped up to ₹4 Cr).\n' +
+          '• **Unused Slots = 🪪 RTM Cards:** Skip a retention slot to gain a **Right To Match (RTM)** card for the Mega Auction *(Kochi Tuskers Kerala & Rising Pune Supergiant pick from Unassigned Pools with 0 RTMs)*.\n' +
+          '• **👑 Franchise Icon Picks:** Every franchise drafts **1 career-history Legend** (calibrated **91–92 OVR**) via `/icon pick`.\n' +
+          '• **₹90.00 Cr Total Purse**, Squad Size **15–25 players** (₹20 L/slot reserve lock to 15), max **8 Overseas** in full squad.\n' +
+          '• **Post-Pool Unsold Re-Auction:** Every team can nominate up to **5 Unsold players** to return after the 18 pools finish.\n' +
+          `• **Official Trades (${tradesChannelId ? `<#${tradesChannelId}>` : '`#player-trades`'}):** Propose player swaps or cash buyouts via \`/trade propose\` (max 25 squad, max 8 Overseas; Franchise Icons cannot be traded).`,
+      },
+      {
+        name: '3. Matchday Playing XI Regulations',
+        value:
+          '• **Max 4 Overseas in Starting XI** — a **5th Overseas** player may enter during the match via the **1 Impact Player** rule!\n' +
+          '• Inside live matches, Coaches can adjust **2D Field Presets**, **Bowling Lines**, **Next Bowler**, **Strategic Timeouts**, and challenge close calls via **15s Interactive DRS**.',
+      },
+      {
+        name: '4. Conduct & Activity',
+        value:
+          '• Stay active for Mega Auctions and matchday lineups. Inactive managers may get a Co-Manager or be replaced by Commissioners.',
+      }
+    )
+    .setFooter({ text: 'Click ✅ Read & Unlock Server below to verify your account & unlock all channels! • CricVerse' });
+
+  const rulesVerifyRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId('rules:accept')
+      .setLabel('Read & Unlock Server')
+      .setEmoji('✅')
+      .setStyle(ButtonStyle.Success)
+  );
+
+  return { embeds: [rulesEmbed], components: [rulesVerifyRow] };
+}
+
+async function clearLegacyRulesInChannel(rulesCh: TextChannel, botId: string): Promise<void> {
+  const msgs = await rulesCh.messages.fetch({ limit: 35 }).catch(() => null);
+  if (!msgs) return;
+  for (const m of msgs.values()) {
+    const isCricVerseVerify =
+      m.author.id === botId &&
+      m.components.some((r: any) => r.components?.some((c: any) => c.customId === 'rules:accept'));
+    if (isCricVerseVerify) continue;
+    if (m.author.bot) {
+      await m.delete().catch(() => {});
+    }
+  }
+}
+
 async function ensureCategory(
   guild: Guild,
   name: string,
@@ -1005,54 +1072,8 @@ export async function syncEftpServerStructure(opts: {
       .setFooter({ text: 'CRICVERSE — IPL TEAM MANAGER & AUCTION SIMULATOR' });
     await welcome.send({ embeds: [welcomeEmbed] }).catch(() => {});
 
-    const rulesEmbed = new EmbedBuilder()
-      .setColor('#22C55E')
-      .setTitle('📜 CRICVERSE SERVER & IPL LEAGUE RULES')
-      .addFields(
-        {
-          name: '0. Community Conduct & Fair Play',
-          value:
-            '• Follow **Discord ToS & Community Guidelines**, keep chats respectful, and avoid spam, NSFW, or harassment.\n' +
-            '• No multi-accounting, alternate-account bidding, or colluding/tanking auction prices.',
-        },
-        {
-          name: '1. Franchise Ownership & Privacy',
-          value:
-            `• **${IPL_FRANCHISES.length} Teams = ${IPL_FRANCHISES.length} Managers.** Once assigned, you receive your Franchise Role and access to your private \`#war-room\`.\n` +
-            '• **Lineups & Tactics are Confidential:** Rival teams cannot see your `#war-room`, Playing XI, or `/tactics` before match kickoff.',
-        },
-        {
-          name: '2. Mega Auction, Stat Retentions & RTM',
-          value:
-            '• **Max 5 Retentions / RTMs** per franchise: up to **3 Capped Indians**, **1 Foreigner (Overseas)**, and **1 Uncapped Indian** from your previous season squad.\n' +
-            '• **Stat-Based Valuation:** Retention cost scales with each player’s 0–100 ratings (**₹18.00 Cr Max**; role players ~₹6 Cr–₹12 Cr, uncapped up to ₹4 Cr).\n' +
-            '• **Unused Slots = 🪪 RTM Cards:** Skip a retention slot to gain a **Right To Match (RTM)** card for the Mega Auction *(Kochi Tuskers Kerala & Rising Pune Supergiant pick from Unassigned Pools with 0 RTMs)*.\n' +
-            '• **👑 Franchise Icon Picks:** Every franchise drafts **1 career-history Legend** (calibrated **91–92 OVR**) via `/icon pick`.\n' +
-            '• **₹90.00 Cr Total Purse**, Squad Size **15–25 players** (₹20 L/slot reserve lock to 15), max **8 Overseas** in full squad.\n' +
-            '• **Post-Pool Unsold Re-Auction:** Every team can nominate up to **5 Unsold players** to return after the 18 pools finish.\n' +
-            '• **Official Trades (<#' + tradesCh.id + '>):** Propose player swaps or cash buyouts via `/trade propose` (max 25 squad, max 8 Overseas; Franchise Icons cannot be traded).',
-        },
-        {
-          name: '3. Matchday Playing XI Regulations',
-          value:
-            '• **Max 4 Overseas in Starting XI** — a **5th Overseas** player may enter during the match via the **1 Impact Player** rule!\n' +
-            '• Inside live matches, Coaches can adjust **2D Field Presets**, **Bowling Lines**, **Next Bowler**, **Strategic Timeouts**, and challenge close calls via **15s Interactive DRS**.',
-        },
-        {
-          name: '4. Conduct & Activity',
-          value:
-            '• Stay active for Mega Auctions and matchday lineups. Inactive managers may get a Co-Manager or be replaced by Commissioners.',
-        }
-      )
-      .setFooter({ text: 'Click ✅ Read & Unlock Server below to verify your account & unlock all channels! • CricVerse' });
-    const rulesVerifyRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
-      new ButtonBuilder()
-        .setCustomId('rules:accept')
-        .setLabel('Read & Unlock Server')
-        .setEmoji('✅')
-        .setStyle(ButtonStyle.Success)
-    );
-    await postOrEditBoardInPlace(rules, botId, { embeds: [rulesEmbed], components: [rulesVerifyRow] });
+    await clearLegacyRulesInChannel(rules, botId);
+    await postOrEditBoardInPlace(rules, botId, buildCricVerseRulesPayload(tradesCh.id));
 
     try {
       const { postLinkedBeginnerGuideToChannel } = await import('./guideDeployService.js');
@@ -1099,14 +1120,17 @@ export async function syncEftpServerStructure(opts: {
       .setFooter({ text: 'CRICVERSE — IPL TEAM MANAGER & AUCTION SIMULATOR' });
     await announcements.send({ embeds: [announceEmbed] }).catch(() => {});
 
-    const supportEmbed = new EmbedBuilder()
-      .setColor('#38BDF8')
-      .setTitle('🎫 CricVerse League Helpdesk')
-      .setDescription(
-        `Need help with franchise registrations, assistant coach assignments, purse checks, or match issues?\n\n` +
-          `Click **🎫 Create Ticket** below for a private support thread, or ping <@&${staffRoleRef?.id || coachRole?.id || ''}> with your franchise code (**MI, CSK, RCB, KKR, SRH, DC, RR, PBKS, LSG, GT**).`
-      );
-    await postOrEditBoardInPlace(supportCh, botId, { embeds: [supportEmbed] });
+    // Keep LeagueMaster's Ticket Support panel intact inside #support (only remove old CricVerse helpdesk duplicates if any)
+    if (botId) {
+      const supMsgs = await supportCh.messages.fetch({ limit: 20 }).catch(() => null);
+      if (supMsgs) {
+        for (const m of supMsgs.values()) {
+          if (m.author.id === botId && m.embeds?.[0]?.title?.includes('CricVerse League Helpdesk')) {
+            await m.delete().catch(() => {});
+          }
+        }
+      }
+    }
     await postOrEditBoardInPlace(tradesCh, botId, { embeds: [buildTradeHubBoardEmbed(tradesCh.id)] });
   }
 
@@ -1193,6 +1217,40 @@ export async function ensureMissingSeasonChannelsOnBoot(client: Client): Promise
       const missingStadiumTeams = teams.filter(
         (t) => !t.stadiumChannelId || !guild.channels.cache.has(t.stadiumChannelId)
       );
+
+      const rulesCh = guild.channels.cache.find(
+        (c) => c.type === ChannelType.GuildText && normalizeChannelSlug(c.name) === 'rules'
+      ) as TextChannel | undefined;
+      if (rulesCh && botId) {
+        const ruleMsgs = await rulesCh.messages.fetch({ limit: 20 }).catch(() => null);
+        const hasCricVerseRules = Boolean(
+          ruleMsgs?.some(
+            (m) =>
+              m.author.id === botId &&
+              m.components.some((r: any) => r.components?.some((c: any) => c.customId === 'rules:accept'))
+          )
+        );
+        if (!hasCricVerseRules) {
+          await clearLegacyRulesInChannel(rulesCh, botId);
+          await postOrEditBoardInPlace(rulesCh, botId, buildCricVerseRulesPayload(cfg.tradeChannelId)).catch(() => {});
+        }
+      }
+
+      const howToPlayCh = guild.channels.cache.find(
+        (c) =>
+          c.type === ChannelType.GuildText &&
+          ['how-to-play', 'beginner-guide', 'faq'].includes(normalizeChannelSlug(c.name))
+      ) as TextChannel | undefined;
+      if (howToPlayCh && botId) {
+        const htpMsgs = await howToPlayCh.messages.fetch({ limit: 20 }).catch(() => null);
+        const hasCricVerseGuide = Boolean(
+          htpMsgs?.some((m) => m.author.id === botId && m.content.includes('CRICVERSE BEGINNER GUIDE'))
+        );
+        if (!hasCricVerseGuide) {
+          const { postLinkedBeginnerGuideToChannel } = await import('./guideDeployService.js');
+          await postLinkedBeginnerGuideToChannel(guild, howToPlayCh).catch(() => {});
+        }
+      }
 
       if (hasCalendar && hasTrades && missingStadiumTeams.length === 0) continue;
 
