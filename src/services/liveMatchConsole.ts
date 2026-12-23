@@ -14,7 +14,14 @@ import {
 import { FIELD_PRESET_MAP, FIELD_PRESET_ORDER, BOWLING_LINE_MAP, BOWLING_LINE_ORDER, evaluateFieldAndLineTactics, type BowlingLinePlan, type FieldPresetKey } from '../config/fieldPresets.js';
 import { renderCricketEventGif, renderFieldSettingMap } from '../renderers/cricketGifRenderer.js';
 import { getPowerplayOversCount, rollDrsDecisionOutcome } from './matchVariance.js';
-import { resolveLineup, type DrsAppealCandidate, type MatchSessionRuntime, type TeamInput } from './matchEngine.js';
+import {
+  applyImpactSubstitutionNow,
+  canIntroduceImpactSub,
+  resolveLineup,
+  type DrsAppealCandidate,
+  type MatchSessionRuntime,
+  type TeamInput,
+} from './matchEngine.js';
 import { hasTeamDuty } from './registrationService.js';
 import {
   resolvePlannedOverTactics,
@@ -276,6 +283,23 @@ export function buildOverQuickActionRow(matchRunId: string): ActionRowBuilder<Bu
   );
 }
 
+export function buildOverQuickActionRows(matchRunId: string): ActionRowBuilder<ButtonBuilder>[] {
+  const mainRow = buildOverQuickActionRow(matchRunId);
+  const impactRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`lmt:${matchRunId}:SHARED:open_impact`)
+      .setLabel('Live Impact Sub')
+      .setEmoji('🔄')
+      .setStyle(ButtonStyle.Primary),
+    new ButtonBuilder()
+      .setCustomId(`lmt:${matchRunId}:SHARED:followplan`)
+      .setLabel('Follow Pre-Plan')
+      .setEmoji('📋')
+      .setStyle(ButtonStyle.Secondary)
+  );
+  return [mainRow, impactRow];
+}
+
 export async function runStrategicTimeoutPause(opts: {
   channel: TextBasedChannel & { send: Function };
   entry: ActiveLiveMatchEntry;
@@ -487,11 +511,135 @@ export async function runInteractiveDrsWindow(opts: {
   return { challenged: true, gifBuffer, verdictEmbed, roll };
 }
 
+function buildLiveImpactSubPanelPayload(
+  entry: ActiveLiveMatchEntry,
+  team: TeamInput,
+  selectedSubInId?: string
+) {
+  const ctrl = entry.session.controlState;
+  const existing = entry.session.lockedSubByTeam.get(team.id);
+  if (existing) {
+    const usedEmbed = new EmbedBuilder()
+      .setColor(team.colorHex as `#${string}`)
+      .setTitle(`🔄 ${team.code} Impact Player Already Used`)
+      .setDescription(
+        `• **Active Sub IN:** **${existing.inPlayer.name}**\n` +
+          `• **Replaced Player OUT:** ~~${existing.outPlayerName || existing.outPlayerId}~~\n` +
+          `*Each franchise gets **1 Impact Substitution** per match.*`
+      );
+    return { embeds: [usedEmbed], components: [] };
+  }
+
+  const rt = entry.session.activeInningsRuntime;
+  if (!rt) {
+    return {
+      embeds: [
+        new EmbedBuilder()
+          .setColor(team.colorHex as `#${string}`)
+          .setTitle(`🔄 ${team.code} Live Impact Sub`)
+          .setDescription('⏳ Wait a moment — the innings is still kicking off!'),
+      ],
+      components: [],
+    };
+  }
+
+  const isBatting = rt.battingTeam.id === team.id;
+  const setup = isBatting ? rt.batSetup : rt.bowlSetup;
+  const activeList = isBatting ? rt.battingOrder : rt.bowlingSquad;
+  const activeIds = new Set(activeList.map((p) => p.id));
+
+  const benchPool = setup.subs.filter((p) => !activeIds.has(p.id));
+  const fallbackBench = team.roster.map((r) => r.player).filter((p) => !activeIds.has(p.id));
+  const eligibleBench = benchPool.length > 0 ? benchPool : fallbackBench;
+
+  if (eligibleBench.length === 0) {
+    return {
+      embeds: [
+        new EmbedBuilder()
+          .setColor(team.colorHex as `#${string}`)
+          .setTitle(`🔄 ${team.code} Live Impact Sub`)
+          .setDescription('❌ No Impact Bench substitutes available to bring in.'),
+      ],
+      components: [],
+    };
+  }
+
+  const chosenIn =
+    (selectedSubInId ? eligibleBench.find((p) => p.id === selectedSubInId) : null) || eligibleBench[0];
+
+  const candidateOuts = isBatting
+    ? rt.battingOrder.slice(rt.nextBatterIdx).filter((p) => {
+        const row = rt.batMap.get(p.id);
+        return !row || (!row.out && row.balls === 0);
+      })
+    : rt.bowlingSquad;
+
+  const legalOuts = candidateOuts.filter((outP) => canIntroduceImpactSub(activeList, chosenIn, outP, 0));
+  const activeOsCount = activeList.filter((p) => p.isOverseas).length;
+
+  const descLines = [
+    `**Innings Mode:** ${isBatting ? '🏏 **Currently Batting** *(only unused lower-order batters can go OUT)*' : '🎯 **Currently Bowling** *(any XI teammate can go OUT; sub can bowl immediately next over!)*'}`,
+    `**Current Overseas in XI:** \`${activeOsCount}/4\` *(5th Overseas allowed via 1 Impact Sub)*`,
+    '',
+    `1️⃣ **Selected Sub IN:** **${chosenIn.name}** (${chosenIn.isOverseas ? '✈️ OS' : '🇮🇳 IND'} • BAT ${chosenIn.battingOvr} / BWL ${chosenIn.bowlingOvr} • OVR ${chosenIn.overallRating})`,
+    legalOuts.length > 0
+      ? `2️⃣ **Choose XI Player Going OUT below to execute immediately:**`
+      : `⚠️ *No eligible XI player can be swapped right now for **${chosenIn.name}** (${isBatting ? 'no unused batters left or overseas cap reached' : 'overseas cap reached'}).*`,
+  ];
+
+  const embed = new EmbedBuilder()
+    .setColor(team.colorHex as `#${string}`)
+    .setTitle(`🔄 Live Impact Player Console — ${team.emoji} ${team.code}`)
+    .setDescription(descLines.join('\n'));
+
+  const pickInRow = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+    new StringSelectMenuBuilder()
+      .setCustomId(`lmt:${ctrl.matchRunId}:${team.id}:impact_pick_in`)
+      .setPlaceholder(`1️⃣ Coming IN: ${chosenIn.name}`)
+      .addOptions(
+        eligibleBench.slice(0, 25).map((p) => {
+          const cond = ctrl.conditionsByPlayerId.get(p.id);
+          return {
+            label: `${p.isOverseas ? '✈️' : '🇮🇳'} ${p.name} (BAT ${p.battingOvr} / BWL ${p.bowlingOvr})`.slice(0, 95),
+            value: p.id,
+            description: `${p.primaryRole} • Cond: ${cond?.label || 'Medium'} (${cond ? (cond.ovrDelta >= 0 ? `+${cond.ovrDelta}` : cond.ovrDelta) : 0})`.slice(0, 95),
+            default: p.id === chosenIn.id,
+          };
+        })
+      )
+  );
+
+  const components: any[] = [pickInRow];
+
+  if (legalOuts.length > 0) {
+    const execOutRow = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId(`lmt:${ctrl.matchRunId}:${team.id}:impact_exec:${chosenIn.id}`)
+        .setPlaceholder(`2️⃣ Replace XI Player with ${chosenIn.name} (Executes Immediately)`)
+        .addOptions(
+          legalOuts.slice(0, 25).map((p) => {
+            const ovBowled = Math.floor((entry.liveBallsByBowlerId?.get(p.id) ?? 0) / 6);
+            return {
+              label: `🔴 Swap OUT ${p.name} (${p.isOverseas ? '✈️' : '🇮🇳'} • BAT ${p.battingOvr}/BWL ${p.bowlingOvr})`.slice(0, 95),
+              value: p.id,
+              description: isBatting
+                ? `${p.primaryRole} • Unused in current innings`
+                : `${p.primaryRole} • Bowled ${ovBowled} ov so far`,
+            };
+          })
+        )
+    );
+    components.push(execOutRow);
+  }
+
+  return { embeds: [embed], components };
+}
+
 export async function handleLiveMatchInteraction(
   interaction: ButtonInteraction | StringSelectMenuInteraction
 ): Promise<boolean> {
   if (!interaction.customId.startsWith('lmt:')) return false;
-  const [, matchRunId, scopeSide, action] = interaction.customId.split(':');
+  const [, matchRunId, scopeSide, action, extraArg] = interaction.customId.split(':');
   const entry = activeLiveMatches.get(matchRunId);
   if (!entry) {
     await interaction.reply({ content: '⚠️ That live match has already finished.', flags: MessageFlags.Ephemeral });
@@ -707,8 +855,13 @@ export async function handleLiveMatchInteraction(
         .setEmoji('🗺️')
         .setStyle(ButtonStyle.Secondary),
       new ButtonBuilder()
+        .setCustomId(`lmt:${ctrl.matchRunId}:${team.id}:open_impact`)
+        .setLabel('Live Impact Sub')
+        .setEmoji('🔄')
+        .setStyle(ButtonStyle.Primary),
+      new ButtonBuilder()
         .setCustomId(`lmt:${ctrl.matchRunId}:SHARED:conditions`)
-        .setLabel('Conditions & Eff OVR')
+        .setLabel('Conditions')
         .setEmoji('🩺')
         .setStyle(ButtonStyle.Secondary)
     );
@@ -724,6 +877,17 @@ export async function handleLiveMatchInteraction(
     return true;
   }
 
+  if (action === 'open_impact') {
+    const team = resolveControlledTeam(interaction, entry, scopeSide);
+    if (!team) {
+      await interaction.reply({ content: '❌ Only an active Franchise Coach or Admin can introduce an Impact Player.', flags: MessageFlags.Ephemeral });
+      return true;
+    }
+    const payload = buildLiveImpactSubPanelPayload(entry, team);
+    await interaction.reply({ ...payload, flags: MessageFlags.Ephemeral });
+    return true;
+  }
+
   if (action === 'pickbowler') {
     const team = resolveControlledTeam(interaction, entry, scopeSide);
     if (!team) {
@@ -731,11 +895,14 @@ export async function handleLiveMatchInteraction(
       return true;
     }
     const setup = resolveLineup(team);
+    const activeRt = entry.session.activeInningsRuntime;
+    const activeBowlingXi =
+      activeRt && activeRt.bowlingTeam.id === team.id ? activeRt.bowlingSquad : setup.xi;
     const nextOver = Math.min(ctrl.maxOversPerSide, Math.max(1, (ctrl.currentOver || 0) + 1));
     const plannedBowlerId = setup.tactics.overBowlerPlan?.[String(nextOver)] || null;
-    const plannedBowler = plannedBowlerId ? setup.xi.find((x) => x.id === plannedBowlerId) || null : null;
+    const plannedBowler = plannedBowlerId ? activeBowlingXi.find((x) => x.id === plannedBowlerId) || null : null;
     const maxQuota = Math.max(1, Math.ceil(ctrl.maxOversPerSide / 5));
-    const options = setup.xi
+    const options = activeBowlingXi
       .filter((p) => p.bowlingOvr >= 52 || p.primaryRole === 'BOWLER' || p.primaryRole === 'ALL_ROUNDER')
       .slice(0, 8)
       .map((p) => {
@@ -892,6 +1059,59 @@ export async function handleLiveMatchInteraction(
         content: `🏏 **${team.code}** Batting Tempo overridden to **${val}** *(click **📋 Follow Pre-Plan** to return to phase defaults)*`,
         flags: MessageFlags.Ephemeral,
       });
+      return true;
+    }
+
+    if (action === 'impact_pick_in') {
+      const payload = buildLiveImpactSubPanelPayload(entry, team, val);
+      await interaction.update(payload);
+      return true;
+    }
+
+    if (action === 'impact_exec') {
+      const rt = entry.session.activeInningsRuntime;
+      if (!rt) {
+        await interaction.reply({ content: '⏳ Wait until an innings is underway to introduce your Impact Player.', flags: MessageFlags.Ephemeral });
+        return true;
+      }
+      const subInId = extraArg;
+      const subOutId = val;
+      const outcome = applyImpactSubstitutionNow(entry.session, rt, team.id, {
+        subInPlayerId: subInId,
+        subOutPlayerId: subOutId,
+        isManualLive: true,
+        reasonLabel: 'Live Coach Switch',
+      });
+      if (!outcome.applied) {
+        await interaction.update({ content: `❌ ${outcome.reason}`, embeds: [], components: [] });
+        return true;
+      }
+      // Clear pending note since we immediately announce to match channel below
+      if (rt.pendingImpactAnnouncements) {
+        rt.pendingImpactAnnouncements = rt.pendingImpactAnnouncements.filter((a) => a !== outcome.announcement);
+      }
+
+      await interaction.update({
+        content: `✅ **Impact Substitution Executed Live!**\n${outcome.announcement}\n*Broadcasted to match arena — effective immediately!*`,
+        embeds: [],
+        components: [],
+      });
+
+      const subEmbed = new EmbedBuilder()
+        .setColor(team.colorHex as `#${string}`)
+        .setTitle(`🔄 LIVE IMPACT PLAYER INTRODUCED — ${team.emoji} ${team.code}`)
+        .setDescription(
+          [
+            `🟢 **SUB IN:** **${outcome.inPlayer?.name}** (${outcome.inPlayer?.isOverseas ? '✈️ OS' : '🇮🇳 IND'} • BAT ${outcome.inPlayer?.battingOvr} / BWL ${outcome.inPlayer?.bowlingOvr})`,
+            `🔴 **SUB OUT:** ~~${outcome.outPlayer?.name}~~`,
+            outcome.role === 'BOWL'
+              ? `🎯 *Immediately eligible in Bowling Rotation & **Pick Next Bowler**!*`
+              : `🏏 *Inserted into Active Batting Order — takes effect immediately!*`,
+          ].join('\n')
+        );
+      if (interaction.channel && 'send' in interaction.channel) {
+        await (interaction.channel as any).send({ embeds: [subEmbed] }).catch(() => {});
+      }
       return true;
     }
 

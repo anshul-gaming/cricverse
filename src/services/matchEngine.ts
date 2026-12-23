@@ -16,6 +16,7 @@ import {
   resolvePlannedOverTactics,
   type PhaseBattingAggression,
   type PhaseBowlingPlan,
+  type SituationalImpactPlan,
   type TeamTacticsConfig,
 } from './squadService.js';
 import {
@@ -576,7 +577,8 @@ export interface MatchSessionRuntime {
   firstBatTeam: TeamInput;
   secondBatTeam: TeamInput;
   fieldingTracker: Map<string, FieldingCredit>;
-  lockedSubByTeam: Map<string, { inPlayer: CricketPlayer; outPlayerId: string }>;
+  lockedSubByTeam: Map<string, { inPlayer: CricketPlayer; outPlayerId: string; outPlayerName?: string }>;
+  activeInningsRuntime?: InningsRuntimeState | null;
 }
 
 export interface DrsAppealCandidate {
@@ -626,6 +628,7 @@ export interface InningsRuntimeState {
   fiftyDone: Set<string>;
   hundredDone: Set<string>;
   impactSubUsed?: string;
+  pendingImpactAnnouncements?: string[];
   overSummaries: OverSnapshot[];
 }
 
@@ -792,7 +795,216 @@ export function createMatchSessionRuntime(opts: {
     firstBatTeam,
     secondBatTeam,
     fieldingTracker: new Map<string, FieldingCredit>(),
-    lockedSubByTeam: new Map<string, { inPlayer: CricketPlayer; outPlayerId: string }>(),
+    lockedSubByTeam: new Map<string, { inPlayer: CricketPlayer; outPlayerId: string; outPlayerName?: string }>(),
+    activeInningsRuntime: null,
+  };
+}
+
+function rankBowlersForSquad(bowlingSquad: CricketPlayer[]): CricketPlayer[] {
+  return [...bowlingSquad]
+    .sort((a, b) => b.bowlingOvr + (b.primaryRole === 'BOWLER' ? 12 : 0) - (a.bowlingOvr + (a.primaryRole === 'BOWLER' ? 12 : 0)))
+    .slice(0, Math.min(6, bowlingSquad.length));
+}
+
+export function getSituationalImpactPlanForTeam(
+  session: MatchSessionRuntime,
+  teamId: string,
+  tactics: TeamTacticsConfig
+): SituationalImpactPlan {
+  return session.firstBatTeam.id === teamId ? tactics.impactBatFirstPlan : tactics.impactBowlFirstPlan;
+}
+
+export interface ImpactSubstitutionOutcome {
+  applied: boolean;
+  reason: string;
+  teamCode?: string;
+  inPlayer?: CricketPlayer;
+  outPlayer?: CricketPlayer;
+  announcement?: string;
+  role?: 'BAT' | 'BOWL';
+}
+
+/**
+ * Introduces an Impact Player mid-innings or pre-innings (used by BOTH automatic situational
+ * Bat-First/Bowl-First plans and live interactive coach substitutions).
+ */
+export function applyImpactSubstitutionNow(
+  session: MatchSessionRuntime,
+  rt: InningsRuntimeState,
+  teamId: string,
+  opts: {
+    subInPlayerId?: string;
+    subOutPlayerId?: string;
+    preferRole?: 'BAT' | 'BOWL';
+    reasonLabel?: string;
+    isManualLive?: boolean;
+  } = {}
+): ImpactSubstitutionOutcome {
+  const existingLock = session.lockedSubByTeam.get(teamId);
+  if (existingLock) {
+    return {
+      applied: false,
+      reason: `Impact Player already used (${existingLock.inPlayer.name} already introduced). Max 1 Impact Sub per match.`,
+    };
+  }
+
+  const isBatting = rt.battingTeam.id === teamId;
+  const isBowling = rt.bowlingTeam.id === teamId;
+  if (!isBatting && !isBowling) {
+    return { applied: false, reason: 'Team is not part of this active innings.' };
+  }
+
+  const team = isBatting ? rt.battingTeam : rt.bowlingTeam;
+  const setup = isBatting ? rt.batSetup : rt.bowlSetup;
+  const activeList = isBatting ? rt.battingOrder : rt.bowlingSquad;
+  const activeIds = new Set(activeList.map((p) => p.id));
+
+  const benchPool = setup.subs.filter((p) => !activeIds.has(p.id));
+  const fullBenchFallback = team.roster.map((r) => r.player).filter((p) => !activeIds.has(p.id));
+  const eligibleBench = benchPool.length > 0 ? benchPool : fullBenchFallback;
+
+  if (eligibleBench.length === 0) {
+    return { applied: false, reason: `${team.code} has no eligible Impact Bench players available to sub in.` };
+  }
+
+  let subOut: CricketPlayer | undefined;
+  let replaceSlot = -1;
+
+  if (isBatting) {
+    const unusedSlots: Array<{ idx: number; player: CricketPlayer }> = [];
+    for (let i = rt.nextBatterIdx; i < rt.battingOrder.length; i++) {
+      const p = rt.battingOrder[i];
+      const row = rt.batMap.get(p.id);
+      if (!row || (!row.out && row.balls === 0)) {
+        unusedSlots.push({ idx: i, player: p });
+      }
+    }
+
+    if (opts.subOutPlayerId) {
+      const explicitIdx = rt.battingOrder.findIndex((p) => p.id === opts.subOutPlayerId);
+      const isUnused = explicitIdx >= 0 && unusedSlots.some((u) => u.idx === explicitIdx);
+      if (isUnused) {
+        replaceSlot = explicitIdx;
+        subOut = rt.battingOrder[explicitIdx];
+      } else if (opts.isManualLive && explicitIdx >= 0) {
+        const chosen = rt.battingOrder[explicitIdx];
+        return {
+          applied: false,
+          reason: `Cannot sub out **${chosen.name}** right now while batting — they are already at the crease or have batted. Pick an unused batter below, or wait until your bowling innings!`,
+        };
+      }
+    }
+
+    if (!subOut && unusedSlots.length > 0) {
+      const sorted = [...unusedSlots].sort((a, b) => {
+        if (!rt.isSecondInnings && !opts.subInPlayerId) {
+          const aProtect = a.player.bowlingOvr >= 60 ? 1 : 0;
+          const bProtect = b.player.bowlingOvr >= 60 ? 1 : 0;
+          if (aProtect !== bProtect) return aProtect - bProtect;
+        }
+        return a.player.battingOvr - b.player.battingOvr;
+      });
+      replaceSlot = sorted[0].idx;
+      subOut = sorted[0].player;
+    }
+
+    if (!subOut || replaceSlot < 0) {
+      return {
+        applied: false,
+        reason: `${team.code} has no unused batters left to replace right now (wait until bowling innings if 1st innings).`,
+      };
+    }
+  } else {
+    if (opts.subOutPlayerId) {
+      const explicitIdx = rt.bowlingSquad.findIndex((p) => p.id === opts.subOutPlayerId);
+      if (explicitIdx >= 0) {
+        replaceSlot = explicitIdx;
+        subOut = rt.bowlingSquad[explicitIdx];
+      }
+    }
+
+    if (!subOut) {
+      const nonKeepers = rt.bowlingSquad
+        .map((p, idx) => ({ idx, p }))
+        .filter(({ p }) => p.id !== setup.keeper?.id)
+        .sort((a, b) => a.p.bowlingOvr - b.p.bowlingOvr || a.p.overallRating - b.p.overallRating);
+      const chosen = nonKeepers[0] || { idx: rt.bowlingSquad.length - 1, p: rt.bowlingSquad[rt.bowlingSquad.length - 1] };
+      replaceSlot = chosen.idx;
+      subOut = chosen.p;
+    }
+  }
+
+  let subIn: CricketPlayer | undefined;
+  if (opts.subInPlayerId) {
+    subIn = eligibleBench.find((p) => p.id === opts.subInPlayerId);
+    if (!subIn) {
+      return { applied: false, reason: 'Selected Impact Sub is already in the Playing XI or no longer on the squad.' };
+    }
+    if (!canIntroduceImpactSub(activeList, subIn, subOut, 0)) {
+      return {
+        applied: false,
+        reason: `Overseas limit block: Bringing **${subIn.name}** (✈️ Overseas) for **${subOut.name}** would exceed the max **${MAX_MATCH_OVERSEAS_WITH_IMPACT} Overseas** allowed per match.`,
+      };
+    }
+  } else {
+    const sortedBench = [...eligibleBench]
+      .filter((s) => canIntroduceImpactSub(activeList, s, subOut, 0))
+      .sort((a, b) => {
+        if (opts.preferRole === 'BOWL') return b.bowlingOvr - a.bowlingOvr;
+        if (opts.preferRole === 'BAT') return b.battingOvr - a.battingOvr;
+        return b.overallRating - a.overallRating;
+      });
+    subIn = sortedBench[0];
+    if (!subIn) {
+      return { applied: false, reason: `${team.code} has no eligible Overseas/Indian Impact Sub available for ${subOut.name}.` };
+    }
+  }
+
+  session.lockedSubByTeam.set(teamId, {
+    inPlayer: subIn,
+    outPlayerId: subOut.id,
+    outPlayerName: subOut.name,
+  });
+
+  if (isBatting) {
+    rt.battingOrder[replaceSlot] = subIn;
+    const oldRow = rt.batMap.get(subOut.id);
+    if (oldRow && oldRow.balls === 0 && !oldRow.out) {
+      rt.batMap.delete(subOut.id);
+    }
+    rt.batMap.set(subIn.id, {
+      playerId: subIn.id,
+      name: subIn.name,
+      isImpactSub: true,
+      runs: 0,
+      balls: 0,
+      fours: 0,
+      sixes: 0,
+      out: false,
+      dismissal: 'not out',
+    });
+    rt.batImpactSubTriggered = true;
+    rt.impactSubUsed = `Bat Sub: ${subIn.name} ⇄ ${subOut.name}`;
+  } else {
+    rt.bowlingSquad[replaceSlot] = subIn;
+    rt.rankedBowlers = rankBowlersForSquad(rt.bowlingSquad);
+    rt.avgFielding = rt.bowlingSquad.reduce((s, p) => s + p.fieldingOvr, 0) / Math.max(1, rt.bowlingSquad.length);
+    rt.impactSubUsed = `Bowl Sub: ${subIn.name} ⇄ ${subOut.name}`;
+  }
+
+  const tag = opts.reasonLabel ? ` *(Pre-Set: ${opts.reasonLabel})*` : '';
+  const announcement = `🔄 **IMPACT PLAYER (${team.code})${tag}:** **${subIn.name}** IN ⇄ **${subOut.name}** OUT`;
+  rt.pendingImpactAnnouncements = rt.pendingImpactAnnouncements || [];
+  rt.pendingImpactAnnouncements.push(announcement);
+
+  return {
+    applied: true,
+    reason: announcement,
+    teamCode: team.code,
+    inPlayer: subIn,
+    outPlayer: subOut,
+    announcement,
+    role: isBatting ? 'BAT' : 'BOWL',
   };
 }
 
@@ -823,35 +1035,13 @@ export function createInningsRuntime(
     bowlingSquad = applyPreMatchOrLockedImpact(bowlingSquad, lockedBowlSub.inPlayer, lockedBowlSub.outPlayerId);
   }
 
-  let impactSubUsed: string | undefined;
-  if (!session.lockedSubByTeam.has(bowlingTeam.id) && bowlSetup.subs.length > 0) {
-    const currentBowlers = bowlingSquad.filter((p) => p.bowlingOvr >= 60).length;
-    const replaceTarget = [...bowlingSquad]
-      .filter((p) => p.id !== bowlSetup.keeper?.id && p.bowlingOvr < 55)
-      .sort((a, b) => a.bowlingOvr - b.bowlingOvr)[0];
-    const bestSubBowler = replaceTarget
-      ? [...bowlSetup.subs]
-          .filter((s) => canIntroduceImpactSub(bowlingSquad, s, replaceTarget, 0))
-          .sort((a, b) => b.bowlingOvr - a.bowlingOvr)[0]
-      : undefined;
-    const shouldSubBowler =
-      bowlSetup.tactics.impactSubMode === 'EXTRA_BOWLER' ||
-      (bowlSetup.tactics.impactSubMode === 'AUTO' && (isSecondInnings || currentBowlers < 5));
+  const impactSubUsed: string | undefined = lockedBatSub
+    ? `Active Impact: ${lockedBatSub.inPlayer.name}`
+    : lockedBowlSub
+    ? `Active Impact: ${lockedBowlSub.inPlayer.name}`
+    : undefined;
 
-    if (shouldSubBowler && bestSubBowler && replaceTarget && bestSubBowler.bowlingOvr >= 68) {
-      const idx = bowlingSquad.findIndex((p) => p.id === replaceTarget.id);
-      if (idx >= 0) {
-        bowlingSquad[idx] = bestSubBowler;
-        session.lockedSubByTeam.set(bowlingTeam.id, { inPlayer: bestSubBowler, outPlayerId: replaceTarget.id });
-        impactSubUsed = `Bowl Sub: ${bestSubBowler.name}`;
-      }
-    }
-  }
-
-  const rankedBowlers = [...bowlingSquad]
-    .sort((a, b) => b.bowlingOvr + (b.primaryRole === 'BOWLER' ? 12 : 0) - (a.bowlingOvr + (a.primaryRole === 'BOWLER' ? 12 : 0)))
-    .slice(0, Math.min(6, bowlingSquad.length));
-
+  const rankedBowlers = rankBowlersForSquad(bowlingSquad);
   const avgFielding = bowlingSquad.reduce((s, p) => s + p.fieldingOvr, 0) / Math.max(1, bowlingSquad.length);
   const keeperOvr = bowlSetup.keeper?.keepingOvr ?? 72;
   const batCaptainAura = ((batSetup.captain?.temperament ?? 78) - 75) * 0.16;
@@ -862,6 +1052,7 @@ export function createInningsRuntime(
     batMap.set(p.id, {
       playerId: p.id,
       name: p.name,
+      isImpactSub: lockedBatSub?.inPlayer.id === p.id || undefined,
       runs: 0,
       balls: 0,
       fours: 0,
@@ -871,7 +1062,7 @@ export function createInningsRuntime(
     });
   }
 
-  return {
+  const rt: InningsRuntimeState = {
     battingTeam,
     bowlingTeam,
     isSecondInnings,
@@ -907,8 +1098,70 @@ export function createInningsRuntime(
     fiftyDone: new Set<string>(),
     hundredDone: new Set<string>(),
     impactSubUsed,
+    pendingImpactAnnouncements: [],
     overSummaries: [],
   };
+
+  session.activeInningsRuntime = rt;
+
+  const bowlPlan = getSituationalImpactPlanForTeam(session, bowlingTeam.id, bowlSetup.tactics);
+  if (!session.lockedSubByTeam.has(bowlingTeam.id)) {
+    const startBowlMatch =
+      bowlPlan.enabled &&
+      ((!isSecondInnings && bowlPlan.triggerMode === 'INNINGS_1_OVER' && bowlPlan.triggerOver <= 1) ||
+        (isSecondInnings &&
+          (bowlPlan.triggerMode === 'INNINGS_2_START' ||
+            (bowlPlan.triggerMode === 'INNINGS_2_OVER' && bowlPlan.triggerOver <= 1))));
+
+    if (startBowlMatch) {
+      applyImpactSubstitutionNow(session, rt, bowlingTeam.id, {
+        subInPlayerId: bowlPlan.subInPlayerId,
+        subOutPlayerId: bowlPlan.subOutPlayerId,
+        preferRole: 'BOWL',
+        reasonLabel: isSecondInnings ? 'Bowl Pre-Plan' : 'Start Pre-Plan',
+      });
+    } else if (!bowlPlan.enabled && bowlSetup.subs.length > 0) {
+      const currentBowlers = rt.bowlingSquad.filter((p) => p.bowlingOvr >= 60).length;
+      const replaceTarget = [...rt.bowlingSquad]
+        .filter((p) => p.id !== bowlSetup.keeper?.id && p.bowlingOvr < 55)
+        .sort((a, b) => a.bowlingOvr - b.bowlingOvr)[0];
+      const bestSubBowler = replaceTarget
+        ? [...bowlSetup.subs]
+            .filter((s) => canIntroduceImpactSub(rt.bowlingSquad, s, replaceTarget, 0))
+            .sort((a, b) => b.bowlingOvr - a.bowlingOvr)[0]
+        : undefined;
+      const shouldAutoBowl =
+        bowlSetup.tactics.impactSubMode === 'EXTRA_BOWLER' ||
+        (bowlSetup.tactics.impactSubMode === 'AUTO' && (isSecondInnings || currentBowlers < 5));
+      if (shouldAutoBowl && bestSubBowler && replaceTarget && bestSubBowler.bowlingOvr >= 68) {
+        applyImpactSubstitutionNow(session, rt, bowlingTeam.id, {
+          subInPlayerId: bestSubBowler.id,
+          subOutPlayerId: replaceTarget.id,
+          preferRole: 'BOWL',
+          reasonLabel: 'Smart Auto Bowl Sub',
+        });
+      }
+    }
+  }
+
+  const batPlan = getSituationalImpactPlanForTeam(session, battingTeam.id, batSetup.tactics);
+  if (!session.lockedSubByTeam.has(battingTeam.id) && batPlan.enabled) {
+    const startBatMatch =
+      (!isSecondInnings && batPlan.triggerMode === 'INNINGS_1_OVER' && batPlan.triggerOver <= 1) ||
+      (isSecondInnings &&
+        (batPlan.triggerMode === 'INNINGS_2_START' ||
+          (batPlan.triggerMode === 'INNINGS_2_OVER' && batPlan.triggerOver <= 1)));
+    if (startBatMatch) {
+      applyImpactSubstitutionNow(session, rt, battingTeam.id, {
+        subInPlayerId: batPlan.subInPlayerId,
+        subOutPlayerId: batPlan.subOutPlayerId,
+        preferRole: 'BAT',
+        reasonLabel: isSecondInnings ? '2nd Innings Bat Plan' : 'Start Pre-Plan',
+      });
+    }
+  }
+
+  return rt;
 }
 
 function adjustFieldingCredit(
@@ -938,6 +1191,39 @@ export function prepareOverRuntime(
   over: number
 ): OverRuntimeContext {
   session.controlState.currentOver = over;
+
+  const overTriggerMode = rt.isSecondInnings ? 'INNINGS_2_OVER' : 'INNINGS_1_OVER';
+  const bowlPlan = getSituationalImpactPlanForTeam(session, rt.bowlingTeam.id, rt.bowlSetup.tactics);
+  if (
+    !session.lockedSubByTeam.has(rt.bowlingTeam.id) &&
+    bowlPlan.enabled &&
+    bowlPlan.triggerMode === overTriggerMode &&
+    over >= bowlPlan.triggerOver
+  ) {
+    applyImpactSubstitutionNow(session, rt, rt.bowlingTeam.id, {
+      subInPlayerId: bowlPlan.subInPlayerId,
+      subOutPlayerId: bowlPlan.subOutPlayerId,
+      preferRole: 'BOWL',
+      reasonLabel: `Over ${over} Plan`,
+    });
+  }
+
+  const batPlan = getSituationalImpactPlanForTeam(session, rt.battingTeam.id, rt.batSetup.tactics);
+  if (
+    !session.lockedSubByTeam.has(rt.battingTeam.id) &&
+    !rt.batImpactSubTriggered &&
+    batPlan.enabled &&
+    batPlan.triggerMode === overTriggerMode &&
+    over >= batPlan.triggerOver
+  ) {
+    applyImpactSubstitutionNow(session, rt, rt.battingTeam.id, {
+      subInPlayerId: batPlan.subInPlayerId,
+      subOutPlayerId: batPlan.subOutPlayerId,
+      preferRole: 'BAT',
+      reasonLabel: `Over ${over} Plan`,
+    });
+  }
+
   const bowlOv = session.controlState.overridesByTeamId.get(rt.bowlingTeam.id);
   const livePickedId = bowlOv?.nextBowlerId || null;
   if (bowlOv) bowlOv.nextBowlerId = null;
@@ -1074,48 +1360,53 @@ export function executeNextDelivery(
   const ctrl = session.controlState;
   let pendingMilestoneAlert: string | undefined;
 
-  if (
-    !rt.batImpactSubTriggered &&
-    rt.batSetup.subs.length > 0 &&
-    (rt.batSetup.tactics.impactSubMode === 'BAT_DEEP' ||
-      (rt.batSetup.tactics.impactSubMode === 'AUTO' &&
-        ((rt.totalWickets >= 4 && over <= 16) || (rt.isSecondInnings && (rt.targetRuns ?? 0) >= 180 && rt.totalWickets >= 3))))
-  ) {
-    let replaceSlot = -1;
-    let lowestBat = 999;
-    for (let i = rt.nextBatterIdx; i < rt.battingOrder.length; i++) {
-      const candOut = rt.battingOrder[i];
-      if (!rt.isSecondInnings && candOut.bowlingOvr >= 60) continue;
-      if (candOut.battingOvr < lowestBat) {
-        lowestBat = candOut.battingOvr;
-        replaceSlot = i;
-      }
-    }
-    const replaceTarget = replaceSlot >= 0 ? rt.battingOrder[replaceSlot] : undefined;
-    const bestBatSub = replaceTarget
-      ? [...rt.batSetup.subs]
-          .filter((s) => !rt.batMap.has(s.id) && canIntroduceImpactSub(rt.battingOrder, s, replaceTarget, 0))
-          .sort((a, b) => b.battingOvr - a.battingOvr)[0]
-      : undefined;
-    if (replaceTarget && bestBatSub && bestBatSub.battingOvr >= 70 && bestBatSub.battingOvr > lowestBat) {
-      const replaced = replaceTarget;
-      rt.battingOrder[replaceSlot] = bestBatSub;
-      session.lockedSubByTeam.set(rt.battingTeam.id, { inPlayer: bestBatSub, outPlayerId: replaced.id });
-      rt.batMap.set(bestBatSub.id, {
-        playerId: bestBatSub.id,
-        name: bestBatSub.name,
-        isImpactSub: true,
-        runs: 0,
-        balls: 0,
-        fours: 0,
-        sixes: 0,
-        out: false,
-        dismissal: 'not out',
+  if (!rt.batImpactSubTriggered && !session.lockedSubByTeam.has(rt.battingTeam.id) && rt.batSetup.subs.length > 0) {
+    const batPlan = getSituationalImpactPlanForTeam(session, rt.battingTeam.id, rt.batSetup.tactics);
+    if (batPlan.enabled && batPlan.triggerMode === 'AT_WICKETS' && rt.totalWickets >= batPlan.triggerWickets) {
+      const subRes = applyImpactSubstitutionNow(session, rt, rt.battingTeam.id, {
+        subInPlayerId: batPlan.subInPlayerId,
+        subOutPlayerId: batPlan.subOutPlayerId,
+        preferRole: 'BAT',
+        reasonLabel: `${rt.totalWickets} Wkts Plan`,
       });
-      rt.batImpactSubTriggered = true;
-      rt.impactSubUsed = `Bat Sub: ${bestBatSub.name}`;
-      pendingMilestoneAlert = `🔄 Impact Player IN: **${bestBatSub.name}** replaces ${replaced.name}`;
-      overCtx.overHighlights.push(pendingMilestoneAlert);
+      if (subRes.applied && subRes.announcement) {
+        pendingMilestoneAlert = subRes.announcement;
+        overCtx.overHighlights.push(pendingMilestoneAlert);
+      }
+    } else if (
+      !batPlan.enabled &&
+      (rt.batSetup.tactics.impactSubMode === 'BAT_DEEP' ||
+        (rt.batSetup.tactics.impactSubMode === 'AUTO' &&
+          ((rt.totalWickets >= 4 && over <= 16) || (rt.isSecondInnings && (rt.targetRuns ?? 0) >= 180 && rt.totalWickets >= 3))))
+    ) {
+      let replaceSlot = -1;
+      let lowestBat = 999;
+      for (let i = rt.nextBatterIdx; i < rt.battingOrder.length; i++) {
+        const candOut = rt.battingOrder[i];
+        if (!rt.isSecondInnings && candOut.bowlingOvr >= 60) continue;
+        if (candOut.battingOvr < lowestBat) {
+          lowestBat = candOut.battingOvr;
+          replaceSlot = i;
+        }
+      }
+      const replaceTarget = replaceSlot >= 0 ? rt.battingOrder[replaceSlot] : undefined;
+      const bestBatSub = replaceTarget
+        ? [...rt.batSetup.subs]
+            .filter((s) => !rt.batMap.has(s.id) && canIntroduceImpactSub(rt.battingOrder, s, replaceTarget, 0))
+            .sort((a, b) => b.battingOvr - a.battingOvr)[0]
+        : undefined;
+      if (replaceTarget && bestBatSub && bestBatSub.battingOvr >= 70 && bestBatSub.battingOvr > lowestBat) {
+        const subRes = applyImpactSubstitutionNow(session, rt, rt.battingTeam.id, {
+          subInPlayerId: bestBatSub.id,
+          subOutPlayerId: replaceTarget.id,
+          preferRole: 'BAT',
+          reasonLabel: 'Smart Auto Bat Sub',
+        });
+        if (subRes.applied && subRes.announcement) {
+          pendingMilestoneAlert = subRes.announcement;
+          overCtx.overHighlights.push(pendingMilestoneAlert);
+        }
+      }
     }
   }
 

@@ -83,8 +83,11 @@ import {
   setImpactSubsFromIds,
   setOppositionMatchupPlan,
   setPlayingXiFromIds,
+  setSituationalImpactPlan,
   swapPlayingXiPlayers,
   updateTeamTactics,
+  type ImpactScenarioKey,
+  type ImpactSubTriggerMode,
 } from '../services/squadService.js';
 import {
   buildCoManagerPanelPayload,
@@ -1402,7 +1405,7 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         return;
       }
 
-      if ((parts[0] === 'tacnav' || parts[0] === 'tacphase' || parts[0] === 'tacbtn') && interaction.guildId) {
+      if ((parts[0] === 'tacnav' || parts[0] === 'tacphase' || parts[0] === 'tacimpact_tab' || parts[0] === 'tacbtn') && interaction.guildId) {
         const sub = parts[1];
         const teamId = parts[2];
         if (sub === 'preview_phase' || sub === 'preview_bowler') {
@@ -1421,6 +1424,12 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
 
         if (parts[0] === 'tacphase') {
           const payload = await buildTacticsMessagePayload(teamId, { tab: 'PHASE', phase: sub as TacticsPhaseTab });
+          await interaction.editReply(payload);
+          return;
+        }
+
+        if (parts[0] === 'tacimpact_tab') {
+          const payload = await buildTacticsMessagePayload(teamId, { tab: 'IMPACT', impactScenario: sub as ImpactScenarioKey });
           await interaction.editReply(payload);
           return;
         }
@@ -1496,7 +1505,7 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           return;
         }
 
-        if (sub === 'cycle_impact') {
+        if (sub === 'cycle_impact' || sub === 'cycle_impact_tab') {
           const t = parseTeamTactics(team.tacticsJson);
           const nextMode =
             t.impactSubMode === 'AUTO'
@@ -1505,7 +1514,19 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
               ? 'EXTRA_BOWLER'
               : 'AUTO';
           await updateTeamTactics(teamId, { impactSubMode: nextMode });
-          await interaction.editReply(await buildTacticsMessagePayload(teamId, { tab: 'MAIN' }));
+          if (sub === 'cycle_impact_tab') {
+            const scenario = (parts[3] as ImpactScenarioKey) || 'BAT_FIRST';
+            await interaction.editReply(await buildTacticsMessagePayload(teamId, { tab: 'IMPACT', impactScenario: scenario }));
+          } else {
+            await interaction.editReply(await buildTacticsMessagePayload(teamId, { tab: 'MAIN' }));
+          }
+          return;
+        }
+
+        if (sub === 'reset_impact') {
+          const scenario = (parts[3] as ImpactScenarioKey) || 'BAT_FIRST';
+          await setSituationalImpactPlan(teamId, scenario, { reset: true });
+          await interaction.editReply(await buildTacticsMessagePayload(teamId, { tab: 'IMPACT', impactScenario: scenario }));
           return;
         }
 
@@ -1913,16 +1934,91 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           parts[0] === 'tacbat' ||
           parts[0] === 'tacbowler' ||
           parts[0] === 'tacmu' ||
-          parts[0] === 'tacovers') &&
+          parts[0] === 'tacovers' ||
+          parts[0] === 'tacimpact') &&
         interaction.guildId
       ) {
         const teamId = parts[2];
-        const isModalTrigger = parts[0] === 'tacsel' && parts[1] === 'matchup' && interaction.values[0] === '__SEARCH__';
+        const isModalTrigger =
+          (parts[0] === 'tacsel' && parts[1] === 'matchup' && interaction.values[0] === '__SEARCH__') ||
+          (parts[0] === 'tacimpact' && parts[1] === 'trigger' && interaction.values[0] === '__CUSTOM_OVER__');
         if (!isModalTrigger) {
           await interaction.deferUpdate().catch(() => {});
         }
         const team = await authorizeTacticsInteraction(interaction, teamId);
         if (!team) return;
+
+        if (parts[0] === 'tacimpact') {
+          const kind = parts[1]; // 'trigger' | 'in' | 'out'
+          const scenario = (parts[3] as ImpactScenarioKey) || 'BAT_FIRST';
+          const val = interaction.values[0];
+
+          if (kind === 'trigger' && val === '__CUSTOM_OVER__') {
+            const modal = new ModalBuilder()
+              .setCustomId(`tacmodal:impact_over:${teamId}:${scenario}`)
+              .setTitle(`Custom Impact Trigger (${scenario === 'BAT_FIRST' ? 'Bat 1st' : 'Bowl 1st'})`);
+            const innInput = new TextInputBuilder()
+              .setCustomId('innings_num')
+              .setLabel('Innings (1 = 1st Innings, 2 = 2nd Innings)')
+              .setStyle(TextInputStyle.Short)
+              .setValue('2')
+              .setRequired(true)
+              .setMaxLength(1);
+            const overInput = new TextInputBuilder()
+              .setCustomId('over_num')
+              .setLabel('Trigger at Start of Over (1–20)')
+              .setStyle(TextInputStyle.Short)
+              .setPlaceholder('e.g. 14')
+              .setRequired(true)
+              .setMaxLength(2);
+            modal.addComponents(
+              new ActionRowBuilder<TextInputBuilder>().addComponents(innInput),
+              new ActionRowBuilder<TextInputBuilder>().addComponents(overInput)
+            );
+            await interaction.showModal(modal);
+            return;
+          }
+
+          if (kind === 'trigger') {
+            if (val === 'AUTO' || val === 'INNINGS_2_START') {
+              await setSituationalImpactPlan(teamId, scenario, {
+                enabled: val !== 'AUTO',
+                triggerMode: val as ImpactSubTriggerMode,
+              });
+            } else {
+              const [mode, rawArg] = val.split(':');
+              const num = Math.max(1, Number(rawArg) || 1);
+              if (mode === 'AT_WICKETS') {
+                await setSituationalImpactPlan(teamId, scenario, {
+                  enabled: true,
+                  triggerMode: 'AT_WICKETS',
+                  triggerWickets: num,
+                });
+              } else {
+                await setSituationalImpactPlan(teamId, scenario, {
+                  enabled: true,
+                  triggerMode: mode as ImpactSubTriggerMode,
+                  triggerOver: num,
+                });
+              }
+            }
+          } else if (kind === 'in') {
+            await setSituationalImpactPlan(
+              teamId,
+              scenario,
+              val === '__AUTO__' ? { clearSubIn: true } : { enabled: true, subInPlayerId: val }
+            );
+          } else if (kind === 'out') {
+            await setSituationalImpactPlan(
+              teamId,
+              scenario,
+              val === '__AUTO__' ? { clearSubOut: true } : { enabled: true, subOutPlayerId: val }
+            );
+          }
+
+          await interaction.editReply(await buildTacticsMessagePayload(teamId, { tab: 'IMPACT', impactScenario: scenario }));
+          return;
+        }
 
         if (parts[0] === 'tacsel') {
           const kind = parts[1];
@@ -2132,6 +2228,28 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
     // ================= MODAL SUBMIT INTERACTIONS =================
     if (interaction.isModalSubmit() && interaction.guildId) {
       const parts = interaction.customId.split(':');
+      if (parts[0] === 'tacmodal' && parts[1] === 'impact_over') {
+        const teamId = parts[2];
+        const scenario = (parts[3] as ImpactScenarioKey) || 'BAT_FIRST';
+        const team = await authorizeTacticsInteraction(interaction, teamId);
+        if (!team) return;
+
+        const inn = Math.min(2, Math.max(1, Number(interaction.fields.getTextInputValue('innings_num').trim()) || 2));
+        const ov = Math.min(20, Math.max(1, Number(interaction.fields.getTextInputValue('over_num').trim()) || 1));
+        await setSituationalImpactPlan(teamId, scenario, {
+          enabled: true,
+          triggerMode: inn === 1 ? 'INNINGS_1_OVER' : 'INNINGS_2_OVER',
+          triggerOver: ov,
+        });
+        const payload = await buildTacticsMessagePayload(teamId, { tab: 'IMPACT', impactScenario: scenario });
+        if (interaction.isFromMessage()) {
+          await interaction.update(payload);
+        } else {
+          await interaction.reply({ ...payload, ephemeral: true });
+        }
+        return;
+      }
+
       if (parts[0] === 'tacmodal' && parts[1] === 'matchup_search') {
         const teamId = parts[2];
         const team = await authorizeTacticsInteraction(interaction, teamId);
