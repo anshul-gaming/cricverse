@@ -112,6 +112,9 @@ export const GuildConfigScalarFieldEnum = {
     staffRoleId: 'staffRoleId',
     formEmojisJson: 'formEmojisJson',
     slashSignature: 'slashSignature',
+    antiPingEnabled: 'antiPingEnabled',
+    antiPingUserId: 'antiPingUserId',
+    antiPingRuleId: 'antiPingRuleId',
     createdAt: 'createdAt',
     updatedAt: 'updatedAt'
 };

@@ -3,7 +3,8 @@ import { prisma } from '../database/prisma.js';
 import { AKASH_CHOPRA_MEGA_AUCTION_TAKE, DEFAULT_MIN_RESERVE_PER_EMPTY_SLOT_LAKHS, } from '../config/constants.js';
 import { resolveTeamCode } from '../config/teams.js';
 import { formatLakhs, parseCurrencyToLakhs } from '../utils/formatters.js';
-import { deferIfSlash, getSourceGuildId, isStaffOrAdmin, replySource, } from '../utils/discordHelpers.js';
+import { deferIfSlash, getSourceGuildId, getSourceUser, isOwnerUser, isStaffOrAdmin, replySource, } from '../utils/discordHelpers.js';
+import { toggleOwnerAntiPing } from '../services/antiPingService.js';
 import { adjustTeamPurse, applyEftpSeason1Retentions, applyPurseStimulusBelowThreshold, getOrCreateActiveSeason, startNewSeason, syncTeamRtmCardsForSeason, updateSeasonSettings, } from '../services/seasonService.js';
 import { assignAssistantCoach, assignTeamManager, sackTeamManager, toggleGuildAdvisorRole, } from '../services/registrationService.js';
 import { logBulkRetentionTrackerEvent } from '../services/auctionLogService.js';
@@ -418,4 +419,25 @@ export async function cmdOwnerHelp(src, query) {
         return;
     }
     await replySource(src, buildOwnerHelpPanelPayload(resolved || 'QUICK', src.guild));
+}
+export async function cmdAdminAntiPing(src, enabled) {
+    if (!src.guild) {
+        await replySource(src, '❌ Run this inside a server.');
+        return;
+    }
+    const actor = getSourceUser(src);
+    if (!isOwnerUser(src.guild, actor.id)) {
+        await replySource(src, {
+            content: '❌ Only the **Server / Bot Owner** can toggle the Owner Anti-Ping Shield.',
+            ephemeral: true,
+        });
+        return;
+    }
+    await deferIfSlash(src, true);
+    const res = await toggleOwnerAntiPing({
+        guild: src.guild,
+        actorId: actor.id,
+        desiredState: enabled,
+    });
+    await replySource(src, { content: res.message, ephemeral: true });
 }

@@ -112,6 +112,7 @@ Unified reference mapping **every Slash Command (`/`)**, exact **Prefix Command 
 | Wipe Match Info | `/admin resetmatches [clear_schedule]` | `-resetmatches [clear]`, `-admin resetmatches` | `[Admin]` Delete match messages, threads, stats & standings while preserving squads/lineups. |
 | Season Maintenance | `/admin lockretentions\|registration\|autofillsquads\|trades\|tradedeadline\|newseason\|setlogo` | `-admin ...` | `[Admin]` Lock retentions, toggle signups, open/close/auto-deadline trades, start seasons & customize logos. |
 | Form Arrows Config | `/admin formemojis` | `-admin formemojis [reset]` | `[Admin]` Bind or auto-detect the 5 custom server Form Arrow emojis (`+5` to `-6` OVR). |
+| Owner Anti-Ping Shield | `/antiping [enabled]` / `/admin antiping [enabled]` | `-antiping [on\|off]`, `-noping` | `[Owner Only]` Toggle Anti-Ping & Reply Shield (blocks non-admin mentions & replies to old messages, redirecting to `#how-to-play`). |
 | Owner Console Help | `/ownerhelp [section]` | `-ownerhelp [1-5\|topic]`, `-ownerguide` | `[Admin]` Interactive 5-chapter Owner Handbook & 60-Second Season Runbook. |
 | Post Beginner Guide | `/admin postguide` | `-admin postguide`, `-postguide` | `[Admin]` Publish BTFW-style Beginner Guide, 60s Quick Start & Directory to `#how-to-play`. |
 | Post Owner Handbook | `/admin postowner [channel]` | `-admin postowner [#ch]`, `-postowner` | `[Admin]` Publish 5-chapter Owner Handbook & Season Runbook to `#owner-console` (auto-creates private HQ if missing). |

@@ -42,7 +42,7 @@ async function bootstrap() {
             resolve();
         });
     });
-    const [{ logger }, { prisma }, { CricVerseClient }, { onMessageCreate }, { onInteractionCreate }, { syncSlashCommandsForGuild }, { ensurePlayerCatalogSeeded }, { resumeAuctionLoopsOnBoot }, { startKeepAliveWorker }, { findServerOnboardingRoles }, { ensureMissingSeasonChannelsOnBoot }, { startTournamentAutopilotWorker }, { ensureTournamentSchemaColumns },] = await Promise.all([
+    const [{ logger }, { prisma }, { CricVerseClient }, { onMessageCreate }, { onInteractionCreate }, { syncSlashCommandsForGuild }, { ensurePlayerCatalogSeeded }, { resumeAuctionLoopsOnBoot }, { startKeepAliveWorker }, { findServerOnboardingRoles }, { ensureMissingSeasonChannelsOnBoot }, { startTournamentAutopilotWorker }, { ensureTournamentSchemaColumns }, { enforceOwnerAntiPingOnUpdate, ensureAntiPingColumns },] = await Promise.all([
         import('./utils/logger.js'),
         import('./database/prisma.js'),
         import('./client/CricVerseClient.js'),
@@ -56,6 +56,7 @@ async function bootstrap() {
         import('./services/serverSetupService.js'),
         import('./services/autopilotService.js'),
         import('./services/tournamentService.js'),
+        import('./services/antiPingService.js'),
     ]);
     logger.info({ port }, 'Initializing CricVerse — IPL Team Manager & Simulator Engine...');
     startKeepAliveWorker();
@@ -104,6 +105,7 @@ async function bootstrap() {
             healthState.lastLoginError = null;
             logger.info(`🏏 Bot is LIVE as ${c.user?.tag}!`);
             await ensureTournamentSchemaColumns().catch((err) => logger.warn({ err }, 'Failed ensuring tournament schema columns on boot'));
+            await ensureAntiPingColumns().catch((err) => logger.warn({ err }, 'Failed ensuring anti-ping schema columns on boot'));
             const playerCount = await ensurePlayerCatalogSeeded().catch((err) => {
                 logger.warn({ err }, 'Failed seeding player catalog on boot');
                 return 0;
@@ -135,6 +137,9 @@ async function bootstrap() {
         c.on('messageCreate', async (message) => {
             healthState.lastEventAt = new Date().toISOString();
             await onMessageCreate(message);
+        });
+        c.on('messageUpdate', async (oldMessage, newMessage) => {
+            await enforceOwnerAntiPingOnUpdate(oldMessage, newMessage).catch(() => { });
         });
         c.on('interactionCreate', async (interaction) => {
             healthState.lastEventAt = new Date().toISOString();

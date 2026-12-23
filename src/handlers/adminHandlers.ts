@@ -9,10 +9,13 @@ import { formatLakhs, parseCurrencyToLakhs } from '../utils/formatters.js';
 import {
   deferIfSlash,
   getSourceGuildId,
+  getSourceUser,
+  isOwnerUser,
   isStaffOrAdmin,
   replySource,
   type CommandSource,
 } from '../utils/discordHelpers.js';
+import { toggleOwnerAntiPing } from '../services/antiPingService.js';
 import {
   adjustTeamPurse,
   applyEftpSeason1Retentions,
@@ -558,4 +561,26 @@ export async function cmdOwnerHelp(src: CommandSource, query?: string): Promise<
   }
 
   await replySource(src, buildOwnerHelpPanelPayload(resolved || 'QUICK', src.guild));
+}
+
+export async function cmdAdminAntiPing(src: CommandSource, enabled?: boolean): Promise<void> {
+  if (!src.guild) {
+    await replySource(src, '❌ Run this inside a server.');
+    return;
+  }
+  const actor = getSourceUser(src);
+  if (!isOwnerUser(src.guild, actor.id)) {
+    await replySource(src, {
+      content: '❌ Only the **Server / Bot Owner** can toggle the Owner Anti-Ping Shield.',
+      ephemeral: true,
+    });
+    return;
+  }
+  await deferIfSlash(src, true);
+  const res = await toggleOwnerAntiPing({
+    guild: src.guild,
+    actorId: actor.id,
+    desiredState: enabled,
+  });
+  await replySource(src, { content: res.message, ephemeral: true });
 }

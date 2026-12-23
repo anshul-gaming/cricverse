@@ -184,6 +184,7 @@ import {
 } from '../handlers/auctionAndMatchHandlers.js';
 import {
   cmdAdminAdvisor,
+  cmdAdminAntiPing,
   cmdAdminAssign,
   cmdAdminAssistant,
   cmdAdminAutoFillSquads,
@@ -215,6 +216,8 @@ function resolveInitialSlashEphemeral(interaction: ChatInputCommandInteraction):
       : '';
   const inWarRoom = chName.includes('war-room');
 
+  if (cmd === 'antiping') return true;
+  if (cmd === 'admin' && interaction.options.getSubcommand(false) === 'antiping') return true;
   if (cmd === 'ownerhelp') {
     const inOwnerConsole = ['owner-console', 'owner-hq', 'owner-zone', 'admin-hq', 'staff-chat'].some((k) =>
       chName.includes(k)
@@ -692,6 +695,9 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           }
           return;
         }
+        case 'antiping':
+          await cmdAdminAntiPing(interaction, interaction.options.getBoolean('enabled') ?? undefined);
+          return;
         case 'admin': {
           const sub = interaction.options.getSubcommand();
           if (sub === 'megaauction') {
@@ -794,6 +800,8 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
               interaction,
               targetCh && 'send' in targetCh ? (targetCh as any) : undefined
             );
+          } else if (sub === 'antiping') {
+            await cmdAdminAntiPing(interaction, interaction.options.getBoolean('enabled') ?? undefined);
           }
           return;
         }

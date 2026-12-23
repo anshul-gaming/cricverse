@@ -8,6 +8,7 @@ import {
   placeAuctionBid,
 } from '../services/auctionService.js';
 import { handleCricVerseGitPull, handleCricVerseGitPullBack } from '../services/gitService.js';
+import { enforceOwnerAntiPingOnMessage } from '../services/antiPingService.js';
 import {
   GENERAL_COMMANDS_LOCKED_MSG,
   isAuctionHallChannel,
@@ -101,6 +102,7 @@ import {
 } from '../handlers/auctionAndMatchHandlers.js';
 import {
   cmdAdminAdvisor,
+  cmdAdminAntiPing,
   cmdAdminAssign,
   cmdAdminAssistant,
   cmdAdminAutoFillSquads,
@@ -233,6 +235,9 @@ export async function onMessageCreate(message: Message): Promise<void> {
     id: message.channelId,
     name: 'name' in message.channel ? message.channel.name : null,
   });
+  if (await enforceOwnerAntiPingOnMessage(message, { suppressReplyNotice: inAuctionHall })) {
+    return;
+  }
   const isOwner = isOwnerUser(message.guild, message.author.id);
 
   if (inAuctionHall && !isOwner) {
@@ -1065,9 +1070,21 @@ export async function onMessageCreate(message: Message): Promise<void> {
         } else if (sub === 'postdocs') {
           const ch = message.mentions.channels.first();
           await cmdAdminPostDocs(message, ch && 'send' in ch ? (ch as any) : undefined);
+        } else if (sub === 'antiping' || sub === 'noping') {
+          const arg0 = args[0]?.toLowerCase();
+          const desired = arg0 ? ['on', 'true', 'enable', '1'].includes(arg0) ? true : ['off', 'false', 'disable', '0'].includes(arg0) ? false : undefined : undefined;
+          await cmdAdminAntiPing(message, desired);
         } else {
           await cmdHelp(message);
         }
+        return;
+      }
+
+      case 'antiping':
+      case 'noping': {
+        const arg0 = args[0]?.toLowerCase();
+        const desired = arg0 ? ['on', 'true', 'enable', '1'].includes(arg0) ? true : ['off', 'false', 'disable', '0'].includes(arg0) ? false : undefined : undefined;
+        await cmdAdminAntiPing(message, desired);
         return;
       }
 

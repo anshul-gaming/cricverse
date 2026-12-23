@@ -3,11 +3,12 @@ import { FRANCHISE_MAP } from '../config/teams.js';
 import { prisma } from '../database/prisma.js';
 import { beginPendingAuctionBid, getPendingSeasonIdForChannel, placeAuctionBid, } from '../services/auctionService.js';
 import { handleCricVerseGitPull, handleCricVerseGitPullBack } from '../services/gitService.js';
+import { enforceOwnerAntiPingOnMessage } from '../services/antiPingService.js';
 import { GENERAL_COMMANDS_LOCKED_MSG, isAuctionHallChannel, isGeneralChannel, isGeneralCommandAttempt, isOwnerUser, } from '../utils/discordHelpers.js';
 import { logger } from '../utils/logger.js';
 import { cmdCoManagerAssign, cmdCoManagerLeave, cmdCoManagerPanel, cmdCoManagerRemove, cmdCoManagerWork, cmdForm, cmdGuide, cmdHelp, cmdIconBoard, cmdIconList, cmdIconPick, cmdIconRelease, cmdIconToggle, cmdLineupAuto, cmdLineupBuilder, cmdLineupLeadership, cmdLineupSet, cmdLineupView, cmdPlayerSearch, cmdPlayerView, cmdRegister, cmdRelease, cmdRetain, cmdRetainables, cmdRetentionsList, cmdSetup, cmdSquad, cmdTactics, cmdTeamInfo, cmdTeams, cmdTradeList, cmdTradePropose, cmdTradeRespond, } from '../handlers/leagueHandlers.js';
 import { cmdAuctionBidder, cmdAuctionContinue, cmdAuctionHelper, cmdAuctionNext, cmdAuctionNominate, cmdAuctionPause, cmdAuctionPick, cmdAuctionPoolMode, cmdAuctionPools, cmdAuctionRoomLock, cmdAuctionSneakPeek, cmdAuctionSold, cmdAuctionStart, cmdAuctionStatus, cmdAuctionStop, cmdAuctionTimer, cmdAuctionUnsold, cmdBid, cmdCaps, cmdFantasyLb, cmdFantasyMy, cmdFantasyPick, cmdH2H, cmdLineupLock, cmdMatchFriendly, cmdMatchScorecard, cmdMatchSim, cmdMatchSimMatchday, cmdMatchStop, cmdMatchdayDigest, cmdOdds, cmdPredictPlace, cmdPredictWallet, cmdRecords, cmdScheduleAutopilot, cmdScheduleAutoSeason, cmdScheduleBracket, cmdScheduleCalendar, cmdScheduleGenerate, cmdScheduleGroups, cmdScheduleList, cmdSchedulePlayoffs, cmdSchedulePostpone, cmdScheduleSetGroup, cmdScheduleSetTime, cmdStandings, } from '../handlers/auctionAndMatchHandlers.js';
-import { cmdAdminAdvisor, cmdAdminAssign, cmdAdminAssistant, cmdAdminAutoFillSquads, cmdAdminFormEmojis, cmdAdminLoadEftp, cmdAdminLockRetentions, cmdAdminMegaAuction, cmdAdminNewSeason, cmdAdminPostDocs, cmdAdminPostGuide, cmdAdminPostOwner, cmdAdminPurse, cmdOwnerHelp, cmdAdminRegistration, cmdAdminResetAuction, cmdAdminResetMatches, cmdAdminSack, cmdAdminSetLogo, cmdAdminStimulus, cmdAdminTradeDeadline, cmdAdminTrades, } from '../handlers/adminHandlers.js';
+import { cmdAdminAdvisor, cmdAdminAntiPing, cmdAdminAssign, cmdAdminAssistant, cmdAdminAutoFillSquads, cmdAdminFormEmojis, cmdAdminLoadEftp, cmdAdminLockRetentions, cmdAdminMegaAuction, cmdAdminNewSeason, cmdAdminPostDocs, cmdAdminPostGuide, cmdAdminPostOwner, cmdAdminPurse, cmdOwnerHelp, cmdAdminRegistration, cmdAdminResetAuction, cmdAdminResetMatches, cmdAdminSack, cmdAdminSetLogo, cmdAdminStimulus, cmdAdminTradeDeadline, cmdAdminTrades, } from '../handlers/adminHandlers.js';
 const PREFIX = '-';
 const AUCTION_CHAT_BID_REGEX = /^₹?\s*(\d+(?:\.\d+)?)\s*(?:cr|crores?|l|lakhs?)?$/i;
 function parsePostponePrefixMins(rawArg) {
@@ -104,6 +105,9 @@ export async function onMessageCreate(message) {
         id: message.channelId,
         name: 'name' in message.channel ? message.channel.name : null,
     });
+    if (await enforceOwnerAntiPingOnMessage(message, { suppressReplyNotice: inAuctionHall })) {
+        return;
+    }
     const isOwner = isOwnerUser(message.guild, message.author.id);
     if (inAuctionHall && !isOwner) {
         if (!content.startsWith(PREFIX)) {
@@ -942,9 +946,21 @@ export async function onMessageCreate(message) {
                     const ch = message.mentions.channels.first();
                     await cmdAdminPostDocs(message, ch && 'send' in ch ? ch : undefined);
                 }
+                else if (sub === 'antiping' || sub === 'noping') {
+                    const arg0 = args[0]?.toLowerCase();
+                    const desired = arg0 ? ['on', 'true', 'enable', '1'].includes(arg0) ? true : ['off', 'false', 'disable', '0'].includes(arg0) ? false : undefined : undefined;
+                    await cmdAdminAntiPing(message, desired);
+                }
                 else {
                     await cmdHelp(message);
                 }
+                return;
+            }
+            case 'antiping':
+            case 'noping': {
+                const arg0 = args[0]?.toLowerCase();
+                const desired = arg0 ? ['on', 'true', 'enable', '1'].includes(arg0) ? true : ['off', 'false', 'disable', '0'].includes(arg0) ? false : undefined : undefined;
+                await cmdAdminAntiPing(message, desired);
                 return;
             }
             case 'resetmatches':
