@@ -79,6 +79,7 @@ import {
   cmdPredictPlace,
   cmdPredictWallet,
   cmdScheduleBracket,
+  cmdScheduleCalendar,
   cmdScheduleGenerate,
   cmdScheduleGroups,
   cmdScheduleList,
@@ -611,12 +612,21 @@ export async function onMessageCreate(message: Message): Promise<void> {
           await cmdScheduleGroups(message);
         } else if (sub === 'bracket') {
           await cmdScheduleBracket(message);
+        } else if (sub === 'calendar' || sub === 'cal') {
+          await cmdScheduleCalendar(message);
         } else if (sub === 'playoffs') {
           await cmdSchedulePlayoffs(message);
         } else if (sub === 'results') {
-          await cmdScheduleList(message, 'RESULTS');
+          const md = args[1] && /^\d+$/.test(args[1]) ? Number(args[1]) : undefined;
+          await cmdScheduleList(message, 'RESULTS', { matchday: md });
+        } else if (sub === 'mine' || sub === 'my') {
+          await cmdScheduleList(message, 'FIXTURES', { filter: 'MINE' });
+        } else if (sub && /^\d+$/.test(sub)) {
+          await cmdScheduleList(message, 'FIXTURES', { matchday: Number(sub) });
+        } else if (sub === 'md' && args[1] && /^\d+$/.test(args[1])) {
+          await cmdScheduleList(message, 'FIXTURES', { matchday: Number(args[1]) });
         } else {
-          await cmdScheduleList(message, 'FIXTURES');
+          await cmdScheduleList(message, 'FIXTURES', { filter: sub && sub !== 'list' ? sub : undefined });
         }
         return;
       }
@@ -630,13 +640,31 @@ export async function onMessageCreate(message: Message): Promise<void> {
         await cmdScheduleBracket(message);
         return;
 
-      case 'fixtures':
-        await cmdScheduleList(message, 'FIXTURES');
+      case 'calendar':
+        await cmdScheduleCalendar(message);
         return;
 
-      case 'results':
-        await cmdScheduleList(message, 'RESULTS');
+      case 'fixtures': {
+        const arg0 = args[0]?.toLowerCase();
+        if (!arg0) {
+          await cmdScheduleList(message, 'FIXTURES');
+        } else if (/^\d+$/.test(arg0)) {
+          await cmdScheduleList(message, 'FIXTURES', { matchday: Number(arg0) });
+        } else if (arg0 === 'md' && args[1] && /^\d+$/.test(args[1])) {
+          await cmdScheduleList(message, 'FIXTURES', { matchday: Number(args[1]) });
+        } else if (arg0 === 'mine' || arg0 === 'my') {
+          await cmdScheduleList(message, 'FIXTURES', { filter: 'MINE' });
+        } else {
+          await cmdScheduleList(message, 'FIXTURES', { filter: args[0] });
+        }
         return;
+      }
+
+      case 'results': {
+        const md = args[0] && /^\d+$/.test(args[0]) ? Number(args[0]) : undefined;
+        await cmdScheduleList(message, 'RESULTS', { matchday: md });
+        return;
+      }
 
       case 'playoffs':
         await cmdSchedulePlayoffs(message);

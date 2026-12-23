@@ -161,10 +161,11 @@ export async function cmdHelp(src: CommandSource): Promise<void> {
           '• `/tactics` (`-tactics`) — **Private War Room** phase tactics, per-batter tempo/intent, per-bowler fields/plans, vs-batsman matchups & Over 1–20 planner',
       },
       {
-        name: '🏆 Season, 2-Group Playoffs, Fantasy & Predictions',
+        name: '🏆 Season, Calendar, Stadiums & Playoffs',
         value:
-          '• `/schedule groups` (`-groups`) • `/schedule bracket` (`-bracket`) • `/schedule list|results` (`-fixtures`, `-results`)\n' +
-          '• `/match sim|friendly` • `/schedule generate|playoffs` — *(Head Admin & Owner only)*\n' +
+          '• `-fixtures [1..16]` / `-fixtures mine` / `-fixtures <team>` (`/schedule list|mine`) — Matchdays & Stadium links\n' +
+          '• `/schedule groups` (`-groups`) • `/schedule bracket` (`-bracket`) • `-results [md]` • `#calendar`\n' +
+          '• `/match sim|friendly` • `/schedule generate|calendar|playoffs` — *(Head Admin & Owner only; streams in Home Stadium channels!)*\n' +
           '• `/standings` (`-pt`) • `/caps` (`-caps`) • `/match scorecard` (`-scorecard`)\n' +
           '• `/fantasy pick|my|list|lb` (`-fantasy ...`) • `/predict` & `/odds` (`-bet`, `-odds`)',
       },

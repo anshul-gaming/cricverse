@@ -160,6 +160,21 @@ export const IPL_FRANCHISES: readonly FranchiseDefinition[] = [
   },
 ] as const;
 
+export const STADIUM_CHANNEL_SLUGS: Record<string, string> = {
+  MI: 'wankhede-mumbai',
+  CSK: 'chepauk-chennai',
+  RCB: 'chinnaswamy-bengaluru',
+  KKR: 'eden-gardens-kolkata',
+  SRH: 'uppal-hyderabad',
+  DC: 'arun-jaitley-delhi',
+  RR: 'sawai-mansingh-jaipur',
+  PBKS: 'mullanpur-punjab',
+  LSG: 'ekana-lucknow',
+  GT: 'narendra-modi-ahmedabad',
+  KTK: 'jln-kochi',
+  RPS: 'mca-pune',
+};
+
 export const FRANCHISE_MAP = new Map<string, FranchiseDefinition>(
   IPL_FRANCHISES.map((f) => [f.code, f])
 );
