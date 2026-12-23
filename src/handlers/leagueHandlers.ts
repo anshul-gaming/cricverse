@@ -163,8 +163,8 @@ export async function cmdHelp(src: CommandSource): Promise<void> {
       {
         name: '🏆 Season, Fantasy 5 & Match Predictions',
         value:
-          '• `/schedule generate|list|results|playoffs` (`-fixtures`, `-results`)\n' +
-          '• `/match sim|friendly|scorecard` (`-sim`, `-friendly mi csk`)\n' +
+          '• `/schedule list|results` (`-fixtures`, `-results`) • `/match scorecard` (`-scorecard`)\n' +
+          '• `/match sim|friendly` • `/schedule generate|playoffs` — *(Head Admin & Owner only)*\n' +
           '• `/standings` (`-pt`) • `/caps` (`-caps`)\n' +
           '• `/fantasy pick|my|list|lb` (`-fantasy ...`) • `/predict` & `/odds` (`-bet`, `-odds`)',
       },
@@ -997,7 +997,7 @@ export async function buildLineupCardPayload(
   const quickActions = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder().setCustomId(`lubtn:tab:XI:${team.id}`).setLabel('Pick 11 Players').setEmoji('✅').setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId(`lubtn:tab:ORDER:${team.id}`).setLabel('Batting Order').setEmoji('↕️').setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId(`lubtn:tab:ROLES:${team.id}`).setLabel('C / VC / WK & Subs').setEmoji('👑').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(`lubtn:tab:ROLES:${team.id}`).setLabel('C/VC/WK & 5 Subs').setEmoji('👑').setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId(`lubtn:auto:${team.id}`).setLabel('Auto Best XI').setEmoji('⚡').setStyle(ButtonStyle.Secondary)
   );
 
@@ -1077,7 +1077,7 @@ export async function buildLineupBuilderPayload(teamId: string, opts: BuildLineu
       .setStyle(tab === 'ORDER' ? ButtonStyle.Primary : ButtonStyle.Secondary),
     new ButtonBuilder()
       .setCustomId(`lubtn:tab:ROLES:${team.id}`)
-      .setLabel('C / VC / WK & Subs')
+      .setLabel('C/VC/WK & 5 Subs')
       .setEmoji('👑')
       .setStyle(tab === 'ROLES' ? ButtonStyle.Primary : ButtonStyle.Secondary),
     new ButtonBuilder()
@@ -1096,7 +1096,7 @@ export async function buildLineupBuilderPayload(teamId: string, opts: BuildLineu
     tab === 'ORDER'
       ? 'Pick any XI player below, then drop them straight into **Batting Slot #1–#11** or tap **⬆️ / ⬇️**!'
       : tab === 'XI'
-      ? 'Open the dropdown below: your current 11 are already checked — uncheck outgoing players & check replacements!'
+      ? 'Check/uncheck your **11 Starting XI** below, then open **👑 C/VC/WK & 5 Subs** to choose your **5 Impact Players**!'
       : 'Pick **Captain**, **Vice-Captain**, **Wicketkeeper**, and up to **5 Impact Player Bench** options below!';
 
   const embed = new EmbedBuilder()

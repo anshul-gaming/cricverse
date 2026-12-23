@@ -70,6 +70,34 @@ export function isStaffOrAdmin(src, staffRoleId) {
     }
     return false;
 }
+export function isHeadAdminOrOwner(src) {
+    if (!src.guild)
+        return false;
+    const user = getSourceUser(src);
+    if (isOwnerUser(src.guild, user.id))
+        return true;
+    const member = src.member;
+    if (!member)
+        return false;
+    if (typeof member.permissions?.has === 'function' && member.permissions.has(PermissionFlagsBits.Administrator)) {
+        return true;
+    }
+    const isHeadAdminRoleName = (name) => {
+        const norm = (name || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+        return norm.includes('head admin') || norm === 'headadmin';
+    };
+    if (typeof member.roles?.cache?.some === 'function') {
+        if (member.roles.cache.some((r) => isHeadAdminRoleName(r.name)))
+            return true;
+    }
+    if (Array.isArray(member.roles)) {
+        for (const roleId of member.roles) {
+            if (isHeadAdminRoleName(src.guild.roles.cache.get(roleId)?.name))
+                return true;
+        }
+    }
+    return false;
+}
 export async function replySource(src, payload) {
     if (src instanceof Message) {
         if (typeof payload === 'string') {

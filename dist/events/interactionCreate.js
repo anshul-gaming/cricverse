@@ -2,7 +2,7 @@ import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, EmbedB
 import { MAX_UNSOLD_NOMINATIONS_PER_TEAM } from '../config/constants.js';
 import { FIELD_PRESET_MAP } from '../config/fieldPresets.js';
 import { prisma } from '../database/prisma.js';
-import { GENERAL_COMMANDS_LOCKED_MSG, isAuctionHallChannel, isGeneralChannel, isOwnerUser, isStaffOrAdmin, } from '../utils/discordHelpers.js';
+import { GENERAL_COMMANDS_LOCKED_MSG, isAuctionHallChannel, isGeneralChannel, isHeadAdminOrOwner, isOwnerUser, isStaffOrAdmin, } from '../utils/discordHelpers.js';
 import { formatLakhs } from '../utils/formatters.js';
 import { logger } from '../utils/logger.js';
 import { getOrCreateActiveSeason } from '../services/seasonService.js';
@@ -63,6 +63,20 @@ export async function onInteractionCreate(interaction) {
                     await interaction
                         .reply({
                         content: GENERAL_COMMANDS_LOCKED_MSG,
+                        ephemeral: true,
+                    })
+                        .catch(() => { });
+                    return;
+                }
+            }
+            if (interaction.guild && !isHeadAdminOrOwner(interaction)) {
+                const subCmd = interaction.options.getSubcommand(false);
+                const isLockedMatchCmd = (interaction.commandName === 'match' && (subCmd === 'sim' || subCmd === 'friendly')) ||
+                    (interaction.commandName === 'schedule' && (subCmd === 'generate' || subCmd === 'playoffs'));
+                if (isLockedMatchCmd) {
+                    await interaction
+                        .reply({
+                        content: '🔒 **Match & Friendly commands are locked!** Only the **Server Owner** and **Head Admins** can run matches or generate schedules.',
                         ephemeral: true,
                     })
                         .catch(() => { });

@@ -533,6 +533,22 @@ export async function onMessageCreate(message) {
                 return;
             case 'sim':
             case 'match': {
+                if (args[0]?.toLowerCase() === 'friendly') {
+                    const rest = args.slice(1);
+                    if (rest.length < 2) {
+                        await cmdMatchFriendly(message, { home: rest[0] || '', away: rest[1] || '' });
+                        return;
+                    }
+                    const fast = rest.some((a) => a.toLowerCase() === 'fast');
+                    const pitch = rest.find((a) => ['FLAT_HIGHWAY', 'PACE_BOUNCE', 'SPIN_TURNER', 'BALANCED'].includes(a.toUpperCase()));
+                    await cmdMatchFriendly(message, {
+                        home: rest[0],
+                        away: rest[1],
+                        pitch: pitch ? pitch.toUpperCase() : undefined,
+                        mode: fast ? 'FAST' : 'LIVE',
+                    });
+                    return;
+                }
                 const fast = args.some((a) => a.toLowerCase() === 'fast');
                 const numArg = args.find((a) => /^\d+$/.test(a));
                 await cmdMatchSim(message, {
@@ -542,15 +558,11 @@ export async function onMessageCreate(message) {
                 return;
             }
             case 'friendly': {
-                if (args.length < 2) {
-                    await message.reply('Usage: `-friendly <team1> <team2> [fast]` (e.g. `-friendly mi csk`)');
-                    return;
-                }
                 const fast = args.some((a) => a.toLowerCase() === 'fast');
                 const pitch = args.find((a) => ['FLAT_HIGHWAY', 'PACE_BOUNCE', 'SPIN_TURNER', 'BALANCED'].includes(a.toUpperCase()));
                 await cmdMatchFriendly(message, {
-                    home: args[0],
-                    away: args[1],
+                    home: args[0] || '',
+                    away: args[1] || '',
                     pitch: pitch ? pitch.toUpperCase() : undefined,
                     mode: fast ? 'FAST' : 'LIVE',
                 });
