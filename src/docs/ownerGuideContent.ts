@@ -92,10 +92,10 @@ export const CRICVERSE_OWNER_SECTIONS: CricVerseOwnerSection[] = [
       `**2-Group League Draw, Auto-Schedule & Calendar**\n` +
       `• \`/schedule autoseason [kickoff_ist] [start_date] [mode]\` (\`-autoschedule [19:30] [tomorrow]\`) — **One-shot 1-Matchday/Day plan:** draws 96 matches across 16 days (+4 Playoff days), fills missing XIs & posts Multi-Phase \`#calendar\`.\n` +
       `• \`/schedule setgroup <team> <1|2>\` & \`/schedule generate [single|double|reshuffle]\` — Customize groups or draw 96 matches.\n` +
-      `• \`/schedule postpone [days]\` (\`-postpone 1d\`) & \`/schedule settime <19:30> [only_today]\` (\`-settime 20:00\`) — Shift first match IST time & auto-cascade all sequential games of that day.\n` +
+      `• \`/schedule postpone [days]\` (\`-postpone 1d\`) & \`/schedule settime <19:30> [only_today]\` (\`-settime 20:00\`) — Shift first match IST time & auto-cascade **+15m** match slots.\n` +
       `• \`/schedule calendar\` — Refreshes \`#calendar\`.\n\n` +
-      `**Daily Sequential Matchday Engine (WispByte Safe)**\n` +
-      `• \`/schedule autopilot [enabled] [kickoff_ist] [mode] [run_now]\` (\`-autopilot on 19:30\`, \`-runmatchday\`) — Plays **1 Matchday/Day** sequentially **one after another** (` + '`~10s/over`' + `), archiving Scorecards into Stadium Threads!\n` +
+      `**Daily Strict-Slot Matchday Engine (WispByte Safe)**\n` +
+      `• \`/schedule autopilot [enabled] [kickoff_ist] [mode] [run_now]\` (\`-autopilot on 19:30\`, \`-runmatchday\`) — Plays **1 Matchday/Day** waiting strictly for each **+15m** slot (` + '`~10s/over`' + `), archiving Scorecards into Stadium Threads!\n` +
       `• \`/lineup lock [locked]\` (\`-lineuplock\`) — Lock/unlock Playing XIs before kickoffs.\n\n` +
       `**Manual Sims & 6-Team Page Playoffs**\n` +
       `• \`/match sim [mode] [#]\`, \`/match sim_matchday [mode]\`, \`/match stop\` (\`-stopmatch\`), \`/match friendly <home> <away>\` — Owner/Head Admin live controls & emergency halt.\n` +
