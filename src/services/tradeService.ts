@@ -17,7 +17,7 @@ import {
 import { resolveTeamCode } from '../config/teams.js';
 import { formatLakhs, formatPlayerRoleTag } from '../utils/formatters.js';
 import { getEffectiveBidderId } from './registrationService.js';
-import { resolveAuthorizedTeam, parseJsonIdList, parseTeamTactics } from './squadService.js';
+import { resolveAuthorizedTeam, parseJsonIdList, stripPlayersFromTeamPlanning } from './squadService.js';
 import { logTradeTrackerEvent, normalizeTrackerChannelName } from './auctionLogService.js';
 import type { CricketPlayer, FranchiseTeam, TeamRosterPlayer } from '../../generated/prisma/client/client.js';
 
@@ -389,38 +389,6 @@ export function buildTradeOfferEmbedAndButtons(opts: {
   }
 
   return { embed, components };
-}
-
-function stripPlayersFromTeamPlanning(team: FranchiseTeam, leavingIds: Set<string>) {
-  const xi = parseJsonIdList(team.playingXiJson).filter((id) => !leavingIds.has(id));
-  const subs = parseJsonIdList(team.impactSubsJson).filter((id) => !leavingIds.has(id));
-  const tactics = parseTeamTactics(team.tacticsJson);
-
-  for (const pid of leavingIds) {
-    delete tactics.bowlerPlans[pid];
-    delete tactics.batterPlans[pid];
-  }
-  for (const [overKey, bowlerId] of Object.entries(tactics.overBowlerPlan)) {
-    if (leavingIds.has(bowlerId)) {
-      delete tactics.overBowlerPlan[overKey];
-    }
-  }
-  for (const mPlan of Object.values(tactics.matchupPlans)) {
-    if (mPlan.preferredBowlerId && leavingIds.has(mPlan.preferredBowlerId)) {
-      delete mPlan.preferredBowlerId;
-    }
-  }
-
-  return {
-    captainPlayerId: team.captainPlayerId && leavingIds.has(team.captainPlayerId) ? null : team.captainPlayerId,
-    viceCaptainPlayerId:
-      team.viceCaptainPlayerId && leavingIds.has(team.viceCaptainPlayerId) ? null : team.viceCaptainPlayerId,
-    wicketkeeperPlayerId:
-      team.wicketkeeperPlayerId && leavingIds.has(team.wicketkeeperPlayerId) ? null : team.wicketkeeperPlayerId,
-    playingXiJson: JSON.stringify(xi),
-    impactSubsJson: JSON.stringify(subs),
-    tacticsJson: JSON.stringify(tactics),
-  };
 }
 
 export async function proposePlayerTrade(opts: {

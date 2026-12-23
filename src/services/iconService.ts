@@ -9,7 +9,14 @@ import {
 } from '../data/playersIcons.js';
 import { formatLakhs, formatPlayerRoleTag } from '../utils/formatters.js';
 import { ensurePlayerCatalogSeeded } from './playerService.js';
-import { resolveAuthorizedTeam } from './squadService.js';
+import { resolveAuthorizedTeam, stripPlayersFromTeamPlanning } from './squadService.js';
+
+function buildIconWindowLockedMessage(): string {
+  return (
+    '🔒 **Franchise Icon Picks & Changes are currently OFF!**\n' +
+    'Commissioner can turn them ON anytime with `/icon toggle enabled:True` (`-icon toggle on`).'
+  );
+}
 
 export function getTeamIconOptions(teamCode: string): FranchiseIconDefinition[] {
   const norm = resolveTeamCode(teamCode) || teamCode.trim().toUpperCase();
@@ -23,6 +30,7 @@ export async function pickFranchiseIcon(opts: {
   memberRoleIds?: string[];
   playerQuery: string;
   teamOverride?: string;
+  channelId?: string;
 }): Promise<{
   success: boolean;
   message: string;
@@ -41,6 +49,7 @@ export async function pickFranchiseIcon(opts: {
     priceLakhs: number;
     eraNote: string;
     remainingPurseLakhs: number;
+    replacedPlayerName?: string;
   };
 }> {
   await ensurePlayerCatalogSeeded();
@@ -50,12 +59,8 @@ export async function pickFranchiseIcon(opts: {
   if (!season.iconPicksEnabled) {
     return {
       success: false,
-      message: '❌ Franchise Icon Picks are currently disabled! Commissioner can enable them with `/icon toggle enabled:true`.',
+      message: buildIconWindowLockedMessage(),
     };
-  }
-
-  if (season.retentionLocked && !opts.isAdmin) {
-    return { success: false, message: '🔒 Icon & Retention window is already locked for this season!' };
   }
 
   const { team, error } = await resolveAuthorizedTeam(
@@ -64,7 +69,8 @@ export async function pickFranchiseIcon(opts: {
     opts.isAdmin,
     opts.teamOverride,
     opts.memberRoleIds || [],
-    'RETENTIONS'
+    'RETENTIONS',
+    opts.channelId
   );
   if (!team) {
     return { success: false, message: error || '❌ You must manage a franchise to pick an Icon Legend.' };
@@ -105,12 +111,10 @@ export async function pickFranchiseIcon(opts: {
     });
 
     const existingIcon = currentRoster.find((r) => r.acquiredVia === 'ICON');
-    if (existingIcon) {
+    if (existingIcon && existingIcon.playerId === dbPlayer.id) {
       return {
         success: false,
-        message:
-          `❌ ${team.emoji} **${team.name}** already drafted Icon Legend **${existingIcon.player.name}** (OVR ${existingIcon.player.overallRating})!\n` +
-          `Use \`/icon release\` first if you want to swap before the lock deadline.`,
+        message: `👑 ${team.emoji} **${team.name}** already has **${dbPlayer.name}** (OVR ${dbPlayer.overallRating}) set as their Franchise Icon!`,
       };
     }
 
@@ -118,18 +122,23 @@ export async function pickFranchiseIcon(opts: {
       where: { seasonId_playerId: { seasonId: season.id, playerId: dbPlayer.id } },
       include: { team: true },
     });
-    if (ownedElsewhere) {
+    if (ownedElsewhere && ownedElsewhere.teamId !== team.id) {
       return {
         success: false,
         message: `❌ **${dbPlayer.name}** is already claimed by ${ownedElsewhere.team.emoji} **${ownedElsewhere.team.code}**.`,
       };
     }
 
-    if (currentRoster.length >= season.maxSquadSize) {
+    // Evaluate squad size, overseas quota, and purse headroom AFTER removing any outgoing Icon being swapped.
+    const effectiveRoster = existingIcon
+      ? currentRoster.filter((r) => r.id !== existingIcon.id)
+      : currentRoster;
+
+    if (effectiveRoster.length >= season.maxSquadSize) {
       return { success: false, message: `❌ ${team.code} squad is already at max size (${season.maxSquadSize}).` };
     }
 
-    const overseasNow = currentRoster.filter((r) => r.player.isOverseas).length;
+    const overseasNow = effectiveRoster.filter((r) => r.player.isOverseas).length;
     if (dbPlayer.isOverseas && overseasNow >= season.maxOverseasSquad) {
       return {
         success: false,
@@ -138,17 +147,22 @@ export async function pickFranchiseIcon(opts: {
     }
 
     const freshTeam = await tx.franchiseTeam.findUniqueOrThrow({ where: { id: team.id } });
+    const refundedSpentLakhs = Math.max(0, freshTeam.spentLakhs - (existingIcon?.priceLakhs ?? 0));
     const guard = computeMaxSafeSpendLakhs({
       totalPurseLakhs: freshTeam.totalPurseLakhs,
-      spentLakhs: freshTeam.spentLakhs,
-      currentSquadCount: currentRoster.length,
+      spentLakhs: refundedSpentLakhs,
+      currentSquadCount: effectiveRoster.length,
       minSquadSize: season.minSquadSize,
     });
-    if (ICON_PICK_FEE_LAKHS > guard.maxSafeSpendLakhs) {
+    if (ICON_PICK_FEE_LAKHS > 0 && ICON_PICK_FEE_LAKHS > guard.maxSafeSpendLakhs) {
       return {
         success: false,
         message: `❌ Insufficient purse for Icon fee (**${formatLakhs(ICON_PICK_FEE_LAKHS)}**). Safe spend: **${formatLakhs(guard.maxSafeSpendLakhs)}**.`,
       };
+    }
+
+    if (existingIcon) {
+      await tx.teamRosterPlayer.delete({ where: { id: existingIcon.id } });
     }
 
     await tx.teamRosterPlayer.create({
@@ -169,20 +183,27 @@ export async function pickFranchiseIcon(opts: {
       },
     });
 
-    if (ICON_PICK_FEE_LAKHS > 0) {
+    const newSpentLakhs = refundedSpentLakhs + ICON_PICK_FEE_LAKHS;
+    if (existingIcon || newSpentLakhs !== freshTeam.spentLakhs) {
       await tx.franchiseTeam.update({
         where: { id: team.id },
-        data: { spentLakhs: { increment: ICON_PICK_FEE_LAKHS } },
+        data: {
+          spentLakhs: newSpentLakhs,
+          ...(existingIcon ? stripPlayersFromTeamPlanning(freshTeam, new Set([existingIcon.playerId])) : {}),
+        },
       });
     }
 
-    const remainingPurseLakhs = freshTeam.totalPurseLakhs - (freshTeam.spentLakhs + ICON_PICK_FEE_LAKHS);
+    const remainingPurseLakhs = freshTeam.totalPurseLakhs - newSpentLakhs;
     return {
       success: true,
-      message:
-        `👑 ${team.emoji} **${team.name}** drafted Franchise Icon **${dbPlayer.name}** ` +
-        `(${dbPlayer.isOverseas ? `✈️ ${dbPlayer.country}` : '🇮🇳 India'} • ${formatPlayerRoleTag(dbPlayer)} • OVR **${dbPlayer.overallRating}/100**)!` +
-        `\n📜 *${matched.eraNote}* • 💰 **Fee:** ${ICON_PICK_FEE_LAKHS === 0 ? 'Free Franchise Icon (₹0)' : formatLakhs(ICON_PICK_FEE_LAKHS)} • **Purse Left:** **${formatLakhs(remainingPurseLakhs)}**`,
+      message: existingIcon
+        ? `🔄 ${team.emoji} **${team.name}** swapped Franchise Icon: ~~${existingIcon.player.name}~~ → **${dbPlayer.name}** ` +
+          `(${dbPlayer.isOverseas ? `✈️ ${dbPlayer.country}` : '🇮🇳 India'} • ${formatPlayerRoleTag(dbPlayer)} • OVR **${dbPlayer.overallRating}/100**)!` +
+          `\n📜 *${matched.eraNote}* • 💰 **Fee:** ${ICON_PICK_FEE_LAKHS === 0 ? 'Free Franchise Icon (₹0)' : formatLakhs(ICON_PICK_FEE_LAKHS)} • **Purse Left:** **${formatLakhs(remainingPurseLakhs)}**`
+        : `👑 ${team.emoji} **${team.name}** drafted Franchise Icon **${dbPlayer.name}** ` +
+          `(${dbPlayer.isOverseas ? `✈️ ${dbPlayer.country}` : '🇮🇳 India'} • ${formatPlayerRoleTag(dbPlayer)} • OVR **${dbPlayer.overallRating}/100**)!` +
+          `\n📜 *${matched.eraNote}* • 💰 **Fee:** ${ICON_PICK_FEE_LAKHS === 0 ? 'Free Franchise Icon (₹0)' : formatLakhs(ICON_PICK_FEE_LAKHS)} • **Purse Left:** **${formatLakhs(remainingPurseLakhs)}**`,
       trackerPayload: {
         player: dbPlayer,
         team: {
@@ -194,6 +215,7 @@ export async function pickFranchiseIcon(opts: {
         priceLakhs: ICON_PICK_FEE_LAKHS,
         eraNote: matched.eraNote,
         remainingPurseLakhs,
+        replacedPlayerName: existingIcon?.player.name,
       },
     };
   }, PRISMA_INTERACTIVE_TX_OPTS);
@@ -205,6 +227,7 @@ export async function releaseFranchiseIcon(opts: {
   isAdmin: boolean;
   memberRoleIds?: string[];
   teamOverride?: string;
+  channelId?: string;
 }): Promise<{
   success: boolean;
   message: string;
@@ -213,8 +236,8 @@ export async function releaseFranchiseIcon(opts: {
 }> {
   const season = await prisma.leagueSeason.findUnique({ where: { id: opts.seasonId } });
   if (!season) return { success: false, message: '❌ Active season not found.' };
-  if (season.retentionLocked && !opts.isAdmin) {
-    return { success: false, message: '🔒 Icon & Retention window is locked!' };
+  if (!season.iconPicksEnabled) {
+    return { success: false, message: buildIconWindowLockedMessage() };
   }
 
   const { team, error } = await resolveAuthorizedTeam(
@@ -223,7 +246,8 @@ export async function releaseFranchiseIcon(opts: {
     opts.isAdmin,
     opts.teamOverride,
     opts.memberRoleIds || [],
-    'RETENTIONS'
+    'RETENTIONS',
+    opts.channelId
   );
   if (!team) {
     return { success: false, message: error || '❌ You must manage a franchise to release your Icon Legend.' };
@@ -238,20 +262,22 @@ export async function releaseFranchiseIcon(opts: {
   }
 
   await prisma.$transaction(async (tx) => {
+    const freshTeam = await tx.franchiseTeam.findUniqueOrThrow({ where: { id: team.id } });
     await tx.teamRosterPlayer.delete({ where: { id: existingIcon.id } });
-    if (existingIcon.priceLakhs > 0) {
-      await tx.franchiseTeam.update({
-        where: { id: team.id },
-        data: { spentLakhs: { decrement: existingIcon.priceLakhs } },
-      });
-    }
+    await tx.franchiseTeam.update({
+      where: { id: team.id },
+      data: {
+        spentLakhs: Math.max(0, freshTeam.spentLakhs - existingIcon.priceLakhs),
+        ...stripPlayersFromTeamPlanning(freshTeam, new Set([existingIcon.playerId])),
+      },
+    });
   }, PRISMA_INTERACTIVE_TX_OPTS);
 
   return {
     success: true,
     teamCode: team.code,
     playerName: existingIcon.player.name,
-    message: `🗑️ Released **${existingIcon.player.name}** from ${team.emoji} **${team.name}**'s Icon slot. You can now pick another Icon via \`/icon pick\`.`,
+    message: `🗑️ Released **${existingIcon.player.name}** from ${team.emoji} **${team.name}**'s Icon slot. Pick another with \`/icon pick <player>\` or \`/icon change <player>\`.`,
   };
 }
 
@@ -266,7 +292,7 @@ export async function buildIconListEmbed(seasonId: string, teamCodeInput?: strin
   ]);
 
   const pickedByTeamCode = new Map(iconRows.map((r) => [r.team.code, r.player]));
-  const statusTag = season?.iconPicksEnabled ? '🟢 OPEN (1 Icon per Franchise • Equal 91–92 OVR)' : '🔴 PAUSED (/icon toggle)';
+  const statusTag = season?.iconPicksEnabled ? '🟢 OPEN (1 Icon per Franchise • Equal 91–92 OVR)' : '🔴 LOCKED (/icon toggle)';
 
   if (teamCodeInput) {
     const code = resolveTeamCode(teamCodeInput) || teamCodeInput.trim().toUpperCase();
@@ -308,7 +334,7 @@ export async function buildIconListEmbed(seasonId: string, teamCodeInput?: strin
           `**Draft Status:** ${picked ? `✅ Drafted **${picked.name}** (OVR ${picked.overallRating})` : '⏳ Not picked yet'}\n\n` +
           blocks.join('\n\n')
       )
-      .setFooter({ text: `Draft one with /icon pick player:<name> • Inspect card with /player view <name>` });
+      .setFooter({ text: `Pick/swap with /icon change player:<name> • Inspect card with /player view <name>` });
   }
 
   const embed = new EmbedBuilder()
@@ -317,7 +343,7 @@ export async function buildIconListEmbed(seasonId: string, teamCodeInput?: strin
     .setDescription(
       `**Status:** ${statusTag}\n` +
         `Every franchise can draft **1 Legend** from its career history (*all 48 Icons excluded from regular auction pools*).\n` +
-        `Run \`/icon list team:<code>\` for detailed 0–100 ratings or \`/icon pick player:<name>\` to lock yours in!`
+        `Run \`/icon list team:<code>\` for detailed 0–100 ratings or \`/icon change player:<name>\` to pick/swap yours!`
     );
 
   for (const f of IPL_FRANCHISES) {
@@ -370,8 +396,8 @@ export async function buildIconBoardEmbed(seasonId: string): Promise<EmbedBuilde
     .setColor('#A855F7')
     .setTitle(`👑 Franchise Icon Draft Board (${iconRows.length}/${teams.length} Claimed)`)
     .setDescription(
-      `**Season:** ${season?.name || 'Season 1'} • **Icon Window:** ${season?.iconPicksEnabled ? '🟢 Enabled' : '🔴 Disabled'}\n\n` +
+      `**Season:** ${season?.name || 'Season 1'} • **Icon Window:** ${season?.iconPicksEnabled ? '🟢 Open (Toggle OFF with /icon toggle)' : '🔴 Locked'}\n\n` +
         lines.join('\n')
     )
-    .setFooter({ text: 'Use /icon pick <player> to draft or /icon release to swap before lock.' });
+    .setFooter({ text: 'Use /icon change <player> (or /icon pick) while open • Commissioner toggles ON/OFF via /icon toggle' });
 }

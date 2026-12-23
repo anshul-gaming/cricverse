@@ -216,12 +216,19 @@ export async function logIconPickTrackerEvent(opts: {
   priceLakhs: number;
   eraNote: string;
   remainingPurseLakhs: number;
+  replacedPlayerName?: string;
 }): Promise<void> {
+  const isSwap = Boolean(opts.replacedPlayerName);
   const embed = new EmbedBuilder()
     .setColor(opts.team.colorHex as `#${string}`)
-    .setTitle(`👑 ICON DRAFTED — ${opts.player.name} → ${opts.team.emoji} ${opts.team.code}`)
+    .setTitle(
+      isSwap
+        ? `👑🔄 ICON SWAPPED — ${opts.replacedPlayerName} → ${opts.player.name} (${opts.team.emoji} ${opts.team.code})`
+        : `👑 ICON DRAFTED — ${opts.player.name} → ${opts.team.emoji} ${opts.team.code}`
+    )
     .setDescription(
       `**Franchise:** ${opts.team.emoji} **${opts.team.name}**\n` +
+        (isSwap ? `**Previous Icon:** ~~${opts.replacedPlayerName}~~\n` : '') +
         `**Legend:** **${opts.player.name}** (${opts.player.isOverseas ? `✈️ ${opts.player.country}` : '🇮🇳 India'} • ${formatPlayerRoleTag(opts.player)} • **OVR ${opts.player.overallRating}**)\n` +
         `**Era:** *${opts.eraNote}* • **Fee:** ${opts.priceLakhs === 0 ? '₹0 (Franchise Icon)' : formatLakhs(opts.priceLakhs)}\n` +
         `**Purse Left:** **${formatLakhs(opts.remainingPurseLakhs)}**`

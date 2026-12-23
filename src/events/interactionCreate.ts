@@ -257,7 +257,7 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           const sub = interaction.options.getSubcommand();
           if (sub === 'list') {
             await cmdIconList(interaction, interaction.options.getString('team') || undefined);
-          } else if (sub === 'pick') {
+          } else if (sub === 'pick' || sub === 'change') {
             await cmdIconPick(
               interaction,
               interaction.options.getString('player') || undefined,
