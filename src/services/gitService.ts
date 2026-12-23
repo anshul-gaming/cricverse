@@ -12,6 +12,14 @@ async function runCmd(cmd: string, cwd = process.cwd()): Promise<{ stdout: strin
   return await execAsync(cmd, { cwd });
 }
 
+function isPrebuiltRuntimeHost(projectDir: string): boolean {
+  try {
+    const pkgRaw = fs.readFileSync(path.join(projectDir, 'package.json'), 'utf8');
+    if (pkgRaw.includes('Using prebuilt dist')) return true;
+  } catch {}
+  return !fs.existsSync(path.join(projectDir, 'node_modules', 'typescript'));
+}
+
 export async function handleCricVerseGitPull(message: Message, args: string[]) {
   if (message.author.id !== MASTER_ADMIN && !process.env.OWNER_ID?.includes(message.author.id)) {
     return await message.reply('❌ Unauthorized: Only the Bot Owner can trigger git updates.');
@@ -21,11 +29,16 @@ export async function handleCricVerseGitPull(message: Message, args: string[]) {
 
   let previousCommit = '';
   try {
+    const projectDir = fs.existsSync(path.join(process.cwd(), 'package.json'))
+      ? process.cwd()
+      : (fs.existsSync(path.join(process.cwd(), 'cricverse', 'package.json')) ? path.join(process.cwd(), 'cricverse') : process.cwd());
+    const prebuiltHost = isPrebuiltRuntimeHost(projectDir);
+
     const { stdout: headSha } = await runCmd('git rev-parse HEAD');
     previousCommit = headSha.trim();
     fs.writeFileSync(BACKUP_FILE, previousCommit, 'utf8');
 
-    const targetBranch = args[0] || 'main';
+    const targetBranch = args[0] || (prebuiltHost ? 'wispbyte' : 'main');
     await runCmd('git stash').catch(() => {});
     const { stdout: pullOut } = await runCmd(`git pull origin ${targetBranch}`);
 
@@ -36,15 +49,21 @@ export async function handleCricVerseGitPull(message: Message, args: string[]) {
       return await statusMsg.edit(`✅ **CricVerse is already up to date** at commit \`${currentCommit.trim()}\`.`);
     }
 
-    await statusMsg.edit(`📥 **Pulled commit \`${currentCommit.trim()}\`**: *"${commitMessage.trim()}"*\n⚙️ **Validating Prisma types & TypeScript build...**`);
+    await statusMsg.edit(
+      prebuiltHost
+        ? `📥 **Pulled prebuilt commit \`${currentCommit.trim()}\`** (${targetBranch}): *"${commitMessage.trim()}"*\n⚙️ **Verifying prebuilt bundle...**`
+        : `📥 **Pulled commit \`${currentCommit.trim()}\`**: *"${commitMessage.trim()}"*\n⚙️ **Validating Prisma types & TypeScript build...**`
+    );
 
     try {
-      const projectDir = fs.existsSync(path.join(process.cwd(), 'package.json'))
-        ? process.cwd()
-        : (fs.existsSync(path.join(process.cwd(), 'cricverse', 'package.json')) ? path.join(process.cwd(), 'cricverse') : process.cwd());
-
-      await runCmd('npx prisma generate', projectDir);
-      await runCmd('npx tsc', projectDir);
+      if (prebuiltHost) {
+        if (!fs.existsSync(path.join(projectDir, 'dist', 'index.js'))) {
+          throw new Error('Missing prebuilt dist/index.js after pull');
+        }
+      } else {
+        await runCmd('npx prisma generate', projectDir);
+        await runCmd('npx tsc', projectDir);
+      }
     } catch (buildError: any) {
       const errorOutput = buildError.stderr || buildError.stdout || buildError.message || 'Build Error';
       await runCmd(`git reset --hard ${previousCommit}`);
@@ -110,9 +129,16 @@ export async function handleCricVerseGitPullBack(message: Message) {
       ? process.cwd()
       : (fs.existsSync(path.join(process.cwd(), 'cricverse', 'package.json')) ? path.join(process.cwd(), 'cricverse') : process.cwd());
 
+    const prebuiltHost = isPrebuiltRuntimeHost(projectDir);
     await runCmd(`git reset --hard ${targetSha}`);
-    await runCmd('npx prisma generate', projectDir);
-    await runCmd('npx tsc', projectDir);
+    if (prebuiltHost) {
+      if (!fs.existsSync(path.join(projectDir, 'dist', 'index.js'))) {
+        throw new Error('Missing prebuilt dist/index.js after rollback');
+      }
+    } else {
+      await runCmd('npx prisma generate', projectDir);
+      await runCmd('npx tsc', projectDir);
+    }
 
     const { stdout: rolledCommit } = await runCmd('git rev-parse --short HEAD');
     const rollbackEmbed = new EmbedBuilder()
