@@ -16,7 +16,7 @@ import { handleLiveMatchInteraction } from '../services/liveMatchConsole.js';
 import { renderFieldSettingMap } from '../renderers/cricketGifRenderer.js';
 import { assignBowlerToOvers, assignTeamLeadershipRole, autoConfigurePlayingXi, buildAutoPlayingXi, parseJsonIdList, parseTeamTactics, reorderPlayingXiPlayer, resetTeamTacticsToDefault, resolveAuthorizedTeam, resolvePlannedOverTactics, setBatterTacticalPlan, setBowlerTacticalPlan, setImpactSubsFromIds, setOppositionMatchupPlan, setPlayingXiFromIds, swapPlayingXiPlayers, updateTeamTactics, } from '../services/squadService.js';
 import { buildCoManagerPanelPayload, buildLineupBuilderPayload, buildLineupCardPayload, buildTacticsMessagePayload, cmdCoManagerAssign, cmdCoManagerLeave, cmdCoManagerPanel, cmdCoManagerRemove, cmdCoManagerWork, cmdHelp, cmdIconBoard, cmdIconList, cmdIconPick, cmdIconRelease, cmdIconToggle, cmdLineupAuto, cmdLineupBuilder, cmdLineupLeadership, cmdLineupSet, cmdLineupView, cmdPlayerSearch, cmdPlayerView, cmdRegister, cmdRelease, cmdRetain, cmdRetainables, cmdRetentionsList, cmdSetup, cmdSquad, cmdTactics, cmdTeamInfo, cmdTeams, cmdTradeList, cmdTradePropose, cmdTradeRespond, computeBalancedOverBowlerPlan, } from '../handlers/leagueHandlers.js';
-import { cmdAuctionBidder, cmdAuctionContinue, cmdAuctionHelper, cmdAuctionNext, cmdAuctionNominate, cmdAuctionPause, cmdAuctionPick, cmdAuctionPoolMode, cmdAuctionPools, cmdAuctionRoomLock, cmdAuctionSneakPeek, cmdAuctionSold, cmdAuctionStart, cmdAuctionStatus, cmdAuctionStop, cmdAuctionTimer, cmdAuctionUnsold, cmdBid, cmdCaps, cmdFantasyLb, cmdFantasyMy, cmdFantasyPick, cmdMatchFriendly, cmdMatchScorecard, cmdMatchSim, cmdOdds, cmdPredictPlace, cmdPredictWallet, cmdScheduleGenerate, cmdScheduleList, cmdSchedulePlayoffs, cmdStandings, } from '../handlers/auctionAndMatchHandlers.js';
+import { cmdAuctionBidder, cmdAuctionContinue, cmdAuctionHelper, cmdAuctionNext, cmdAuctionNominate, cmdAuctionPause, cmdAuctionPick, cmdAuctionPoolMode, cmdAuctionPools, cmdAuctionRoomLock, cmdAuctionSneakPeek, cmdAuctionSold, cmdAuctionStart, cmdAuctionStatus, cmdAuctionStop, cmdAuctionTimer, cmdAuctionUnsold, cmdBid, cmdCaps, cmdFantasyLb, cmdFantasyMy, cmdFantasyPick, cmdMatchFriendly, cmdMatchScorecard, cmdMatchSim, cmdOdds, cmdPredictPlace, cmdPredictWallet, cmdScheduleBracket, cmdScheduleGenerate, cmdScheduleGroups, cmdScheduleList, cmdSchedulePlayoffs, cmdStandings, } from '../handlers/auctionAndMatchHandlers.js';
 import { cmdAdminAdvisor, cmdAdminAssign, cmdAdminAssistant, cmdAdminAutoFillSquads, cmdAdminLoadEftp, cmdAdminLockRetentions, cmdAdminMegaAuction, cmdAdminNewSeason, cmdAdminPurse, cmdAdminRegistration, cmdAdminResetAuction, cmdAdminSack, cmdAdminSetLogo, cmdAdminStimulus, cmdAdminTrades, } from '../handlers/adminHandlers.js';
 function resolveInitialSlashEphemeral(interaction) {
     const cmd = interaction.commandName;
@@ -312,8 +312,15 @@ export async function onInteractionCreate(interaction) {
                 case 'schedule': {
                     const sub = interaction.options.getSubcommand();
                     if (sub === 'generate') {
-                        const fmt = interaction.options.getString('format') || 'SINGLE';
-                        await cmdScheduleGenerate(interaction, fmt);
+                        const fmt = interaction.options.getString('format') || 'GROUP_IPL';
+                        const reshuffle = interaction.options.getBoolean('reshuffle') ?? false;
+                        await cmdScheduleGenerate(interaction, fmt, reshuffle);
+                    }
+                    else if (sub === 'groups') {
+                        await cmdScheduleGroups(interaction);
+                    }
+                    else if (sub === 'bracket') {
+                        await cmdScheduleBracket(interaction);
                     }
                     else if (sub === 'list') {
                         await cmdScheduleList(interaction, 'FIXTURES');

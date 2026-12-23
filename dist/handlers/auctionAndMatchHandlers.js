@@ -12,8 +12,8 @@ import { getTeamWithSquad, resolveAuthorizedTeam } from '../services/squadServic
 import { buildAuctionHelperMessagePayload, } from '../services/auctionAiHelperService.js';
 import { autoNominateAiUnsoldForTeam, buildAuctionPoolForSeason, buildUnsoldNominationPanelPayload, buildUnsoldNominationsBoardEmbed, continueAuction, getAuctionPoolDetail, getAuctionPoolsOverview, getAuctionSetSneakPeek, launchNominatedUnsoldReauction, nominateUnsoldPlayerForTeam, placeAuctionBid, removeUnsoldNominationForTeam, settleActiveLot, startNextQueuedLot, stopAuctionMidRun, togglePauseAuction, } from '../services/auctionService.js';
 import { buildPoolPickerPanelPayload, buildPoolShortlistBoardEmbed, clearMyPoolPicks, isSeasonPickedOnlyMode, pickOrTogglePlayerInPool, setSeasonPickedOnlyMode, } from '../services/poolPickService.js';
-import { generatePlayoffsForSeason, generateSeasonSchedule, getSeasonLeaderboards, getSeasonStandings, runScheduledOrFriendlyMatch, } from '../services/tournamentService.js';
-import { renderIplFixturesOrResultsCard, renderIplTableCard, } from '../renderers/tableAndFixturesRenderer.js';
+import { formatFixtureStageLabel, generatePlayoffsForSeason, generateSeasonSchedule, getGroupedStandings, getSeasonLeaderboards, getSeasonPlayoffBracketSnapshot, runScheduledOrFriendlyMatch, } from '../services/tournamentService.js';
+import { renderIplFixturesOrResultsCard, renderIplPlayoffBracketCard, renderIplTableCard, } from '../renderers/tableAndFixturesRenderer.js';
 import { renderCapsLeaderboardCard } from '../renderers/statsAndPlayerRenderer.js';
 import { getActiveFantasyMatchday, getFantasyLeaderboard, getUserFantasyEntries, pickFantasyFive, } from '../services/fantasyService.js';
 import { computeMatchWinOdds, getOrCreatePredictionWallet, parseCoinStake, placeMatchPrediction, } from '../services/predictionService.js';
@@ -461,7 +461,7 @@ export async function cmdBid(src, amountArg, teamArg) {
     await replySource(src, { content: res.message, ephemeral: !res.success });
 }
 const MATCH_LOCKED_MSG = '🔒 **Match & Friendly commands are locked!** Only the **Server Owner** and **Head Admins** can run simulated matches or generate schedules.';
-export async function cmdScheduleGenerate(src, format = 'SINGLE') {
+export async function cmdScheduleGenerate(src, format = 'GROUP_IPL', reshuffleGroups = false) {
     const guildId = getSourceGuildId(src);
     if (!guildId)
         return;
@@ -470,8 +470,110 @@ export async function cmdScheduleGenerate(src, format = 'SINGLE') {
         return;
     }
     const { season } = await getOrCreateActiveSeason(guildId);
-    const res = await generateSeasonSchedule(season.id, guildId, format);
+    const res = await generateSeasonSchedule(season.id, guildId, format, { reshuffleGroups });
     await replySource(src, res.message);
+}
+export async function cmdScheduleGroups(src) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    const { season } = await getOrCreateActiveSeason(guildId);
+    const grouped = await getGroupedStandings(season.id);
+    if (!grouped.hasGroups) {
+        await replySource(src, 'ℹ️ This season does not have **Group 1 & Group 2** seeded yet! Head Admin/Owner can run `/schedule generate` (`GROUP_IPL`) to draw the 2 groups of 6.');
+        return;
+    }
+    const fmtGroup = (list) => list
+        .map((t, i) => {
+        const badge = i === 0 ? '👑 #1 (Q1)' : i < 3 ? `✅ #${i + 1} (Elim)` : `⬜ #${i + 1}`;
+        return `${badge} ${t.emoji} **${t.code}** — ${t.won}W-${t.lost}L • **${t.points} pts** (${t.nrrLabel})`;
+    })
+        .join('\n');
+    const embed = new EmbedBuilder()
+        .setColor('#38BDF8')
+        .setTitle(`📊 2-Group IPL Blueprint — ${season.name}`)
+        .setDescription(`Each team plays its own group **2× (10 matches)** + opposite group **1× (6 matches)** = **16 league matches/team**!\n` +
+        `Top **3** from each group qualify for the **6-Team Page-Playoff Bracket** (\`/schedule bracket\`).`)
+        .addFields({ name: `🔹 Group 1 (${grouped.group1.length})`, value: fmtGroup(grouped.group1), inline: true }, { name: `🔸 Group 2 (${grouped.group2.length})`, value: fmtGroup(grouped.group2), inline: true });
+    await replySource(src, { embeds: [embed] });
+}
+export async function cmdScheduleBracket(src) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    await deferIfSlash(src, false);
+    const { season } = await getOrCreateActiveSeason(guildId);
+    const snap = await getSeasonPlayoffBracketSnapshot(season.id);
+    const g1 = snap.grouped.group1;
+    const g2 = snap.grouped.group2;
+    const toNode = (title, fx, fallbackHome, fallbackAway) => {
+        if (!fx) {
+            return {
+                title,
+                status: 'PENDING',
+                home: fallbackHome,
+                away: fallbackAway,
+            };
+        }
+        const done = fx.status === 'COMPLETED';
+        return {
+            title,
+            matchNumber: fx.matchNumber,
+            status: done ? 'COMPLETED' : 'SCHEDULED',
+            home: {
+                code: fx.homeTeam.code,
+                score: done ? `${fx.homeRuns ?? 0}/${fx.homeWickets ?? 0}` : null,
+                isWinner: done && fx.winnerTeamId === fx.homeTeamId,
+            },
+            away: {
+                code: fx.awayTeam.code,
+                score: done ? `${fx.awayRuns ?? 0}/${fx.awayWickets ?? 0}` : null,
+                isWinner: done && fx.winnerTeamId === fx.awayTeamId,
+            },
+            note: fx.winMargin,
+        };
+    };
+    const q1Node = toNode('QUALIFIER 1', snap.q1, { code: g1[0]?.code || 'G1 #1', label: 'G1 #1' }, { code: g2[0]?.code || 'G2 #1', label: 'G2 #1' });
+    const e1Node = toNode('ELIMINATOR 1', snap.elim1, { code: g1[1]?.code || 'G1 #2', label: 'G1 #2' }, { code: g2[2]?.code || 'G2 #3', label: 'G2 #3' });
+    const e2Node = toNode('ELIMINATOR 2', snap.elim2, { code: g2[1]?.code || 'G2 #2', label: 'G2 #2' }, { code: g1[2]?.code || 'G1 #3', label: 'G1 #3' });
+    const eSfNode = toNode('ELIM SEMI-FINAL', snap.elimSf, { code: 'W(Elim 1)' }, { code: 'W(Elim 2)' });
+    const q2Node = toNode('QUALIFIER 2', snap.q2, { code: 'Loser(Q1)' }, { code: 'W(Elim SF)' });
+    const finNode = toNode('GRAND FINAL', snap.final, { code: 'Winner(Q1)' }, { code: 'Winner(Q2)' });
+    const champCode = snap.final?.status === 'COMPLETED' && snap.final.winnerTeamId
+        ? snap.final.winnerTeamId === snap.final.homeTeamId
+            ? snap.final.homeTeam.code
+            : snap.final.awayTeam.code
+        : null;
+    const png = renderIplPlayoffBracketCard({
+        seasonName: season.name,
+        q1: q1Node,
+        elim1: e1Node,
+        elim2: e2Node,
+        elimSf: eSfNode,
+        q2: q2Node,
+        final: finNode,
+        championCode: champCode,
+    });
+    const fmtLine = (n) => `**${n.title}**${n.matchNumber ? ` (#${n.matchNumber})` : ''}: ` +
+        `\`${n.home.code}${n.home.score ? ` ${n.home.score}` : ''}\` vs \`${n.away.code}${n.away.score ? ` ${n.away.score}` : ''}\`` +
+        (n.note ? ` → **${n.note}**` : n.status === 'PENDING' ? ' *(Projected)*' : ' *(Scheduled)*');
+    const embed = new EmbedBuilder()
+        .setColor('#A855F7')
+        .setTitle(`🏆 Playoff Bracket — ${season.name}`)
+        .setDescription([
+        fmtLine(q1Node),
+        fmtLine(e1Node),
+        fmtLine(e2Node),
+        fmtLine(eSfNode),
+        fmtLine(q2Node),
+        fmtLine(finNode),
+        champCode ? `\n👑 **Champion:** 🏆 **${champCode}**!` : '',
+    ]
+        .filter(Boolean)
+        .join('\n'));
+    const att = new AttachmentBuilder(png, { name: 'ipl_bracket.png' });
+    embed.setImage('attachment://ipl_bracket.png');
+    await replySource(src, { embeds: [embed], files: [att] });
 }
 export async function cmdScheduleList(src, mode = 'FIXTURES') {
     const guildId = getSourceGuildId(src);
@@ -497,7 +599,7 @@ export async function cmdScheduleList(src, mode = 'FIXTURES') {
     const png = targetList.length > 0
         ? await renderIplFixturesOrResultsCard(season.name, mode === 'RESULTS' ? 'OFFICIAL MATCH RESULTS' : 'UPCOMING IPL FIXTURES', mode, targetList.map((f) => ({
             matchNumber: f.matchNumber,
-            stage: f.stage,
+            stage: formatFixtureStageLabel(f.stage),
             status: f.status,
             homeCode: f.homeTeam.code,
             homeName: f.homeTeam.name,
@@ -516,7 +618,7 @@ export async function cmdScheduleList(src, mode = 'FIXTURES') {
     const upText = upcoming.length > 0
         ? upcoming
             .slice(0, 8)
-            .map((f) => `**#${f.matchNumber}** [${f.stage}] ${f.homeTeam.emoji} **${f.homeTeam.code}** vs ${f.awayTeam.emoji} **${f.awayTeam.code}** — *${f.venue}*`)
+            .map((f) => `**#${f.matchNumber}** [${formatFixtureStageLabel(f.stage)}] ${f.homeTeam.emoji} **${f.homeTeam.code}** vs ${f.awayTeam.emoji} **${f.awayTeam.code}** — *${f.venue}*`)
             .join('\n')
         : '*No upcoming fixtures scheduled.*';
     const doneText = completed.length > 0
@@ -667,18 +769,29 @@ export async function cmdStandings(src) {
         return;
     await deferIfSlash(src, false);
     const { season } = await getOrCreateActiveSeason(guildId);
-    const rows = await getSeasonStandings(season.id);
-    const png = await renderIplTableCard(season.name, rows).catch(() => null);
-    const tableLines = rows.map((r, i) => {
+    const grouped = await getGroupedStandings(season.id);
+    const rows = grouped.overall;
+    const png = await renderIplTableCard(season.name, rows, grouped.hasGroups ? { group1: grouped.group1, group2: grouped.group2 } : undefined).catch(() => null);
+    const formatRows = (list, topCount) => list
+        .map((r, i) => {
         const pos = String(i + 1).padStart(2, ' ');
-        const q = i < 4 ? '🟢' : '⚪';
+        const q = i === 0 && grouped.hasGroups ? '👑' : i < topCount ? '🟢' : '⚪';
         return `${q} \`${pos}\` ${r.emoji} **${r.code.padEnd(4)}** | P:${r.played} W:${r.won} L:${r.lost} | **${r.points} pts** | NRR: \`${r.nrrLabel}\` | ${r.formLabel}`;
-    });
+    })
+        .join('\n');
     const embed = new EmbedBuilder()
         .setColor('#F59E0B')
-        .setTitle(`🏆 IPL Points Table — ${season.name}`)
-        .setDescription(tableLines.join('\n'))
-        .setFooter({ text: '🟢 Top 4 qualify for IPL Playoffs (Qualifier 1 & Eliminator)' });
+        .setTitle(`🏆 IPL Points Table — ${season.name}`);
+    if (grouped.hasGroups) {
+        embed
+            .addFields({ name: '🔹 Group 1 (Top 3 Qualify)', value: formatRows(grouped.group1, 3) || '*Empty*' }, { name: '🔸 Group 2 (Top 3 Qualify)', value: formatRows(grouped.group2, 3) || '*Empty*' })
+            .setFooter({ text: '👑 #1 = Qualifier 1 | 🟢 #2 & #3 = Eliminator 1 & 2 | /schedule bracket to view playoff tree' });
+    }
+    else {
+        embed
+            .setDescription(formatRows(rows, 4))
+            .setFooter({ text: '🟢 Top 4 qualify for IPL Playoffs (Qualifier 1 & Eliminator)' });
+    }
     if (png) {
         const att = new AttachmentBuilder(png, { name: 'ipl_standings.png' });
         embed.setImage('attachment://ipl_standings.png');

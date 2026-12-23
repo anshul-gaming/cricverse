@@ -188,6 +188,7 @@ export const FranchiseTeamScalarFieldEnum = {
   logoUrl: 'logoUrl',
   homeVenue: 'homeVenue',
   homePitchType: 'homePitchType',
+  leagueGroup: 'leagueGroup',
   managerId: 'managerId',
   assistantId: 'assistantId',
   coManagersJson: 'coManagersJson',

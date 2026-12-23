@@ -6,7 +6,7 @@ import { handleCricVerseGitPull, handleCricVerseGitPullBack } from '../services/
 import { GENERAL_COMMANDS_LOCKED_MSG, isAuctionHallChannel, isGeneralChannel, isGeneralCommandAttempt, isOwnerUser, } from '../utils/discordHelpers.js';
 import { logger } from '../utils/logger.js';
 import { cmdCoManagerAssign, cmdCoManagerLeave, cmdCoManagerPanel, cmdCoManagerRemove, cmdCoManagerWork, cmdHelp, cmdIconBoard, cmdIconList, cmdIconPick, cmdIconRelease, cmdIconToggle, cmdLineupAuto, cmdLineupBuilder, cmdLineupLeadership, cmdLineupSet, cmdLineupView, cmdPlayerSearch, cmdPlayerView, cmdRegister, cmdRelease, cmdRetain, cmdRetainables, cmdRetentionsList, cmdSetup, cmdSquad, cmdTactics, cmdTeamInfo, cmdTeams, cmdTradeList, cmdTradePropose, cmdTradeRespond, } from '../handlers/leagueHandlers.js';
-import { cmdAuctionBidder, cmdAuctionContinue, cmdAuctionHelper, cmdAuctionNext, cmdAuctionNominate, cmdAuctionPause, cmdAuctionPick, cmdAuctionPoolMode, cmdAuctionPools, cmdAuctionRoomLock, cmdAuctionSneakPeek, cmdAuctionSold, cmdAuctionStart, cmdAuctionStatus, cmdAuctionStop, cmdAuctionTimer, cmdAuctionUnsold, cmdBid, cmdCaps, cmdFantasyLb, cmdFantasyMy, cmdFantasyPick, cmdMatchFriendly, cmdMatchScorecard, cmdMatchSim, cmdOdds, cmdPredictPlace, cmdPredictWallet, cmdScheduleGenerate, cmdScheduleList, cmdSchedulePlayoffs, cmdStandings, } from '../handlers/auctionAndMatchHandlers.js';
+import { cmdAuctionBidder, cmdAuctionContinue, cmdAuctionHelper, cmdAuctionNext, cmdAuctionNominate, cmdAuctionPause, cmdAuctionPick, cmdAuctionPoolMode, cmdAuctionPools, cmdAuctionRoomLock, cmdAuctionSneakPeek, cmdAuctionSold, cmdAuctionStart, cmdAuctionStatus, cmdAuctionStop, cmdAuctionTimer, cmdAuctionUnsold, cmdBid, cmdCaps, cmdFantasyLb, cmdFantasyMy, cmdFantasyPick, cmdMatchFriendly, cmdMatchScorecard, cmdMatchSim, cmdOdds, cmdPredictPlace, cmdPredictWallet, cmdScheduleBracket, cmdScheduleGenerate, cmdScheduleGroups, cmdScheduleList, cmdSchedulePlayoffs, cmdStandings, } from '../handlers/auctionAndMatchHandlers.js';
 import { cmdAdminAdvisor, cmdAdminAssign, cmdAdminAssistant, cmdAdminAutoFillSquads, cmdAdminLoadEftp, cmdAdminLockRetentions, cmdAdminMegaAuction, cmdAdminNewSeason, cmdAdminPurse, cmdAdminRegistration, cmdAdminResetAuction, cmdAdminSack, cmdAdminSetLogo, cmdAdminStimulus, cmdAdminTrades, } from '../handlers/adminHandlers.js';
 const PREFIX = '-';
 const AUCTION_CHAT_BID_REGEX = /^₹?\s*(\d+(?:\.\d+)?)\s*(?:cr|crores?|l|lakhs?)?$/i;
@@ -507,9 +507,17 @@ export async function onMessageCreate(message) {
                 return;
             case 'schedule': {
                 const sub = args[0]?.toLowerCase();
-                if (sub === 'generate' || sub === 'gen') {
-                    const fmt = args[1]?.toUpperCase() === 'DOUBLE' ? 'DOUBLE' : 'SINGLE';
-                    await cmdScheduleGenerate(message, fmt);
+                if (sub === 'generate' || sub === 'gen' || sub === 'reshuffle') {
+                    const upper = args.map((a) => a.toUpperCase());
+                    const fmt = upper.includes('SINGLE') ? 'SINGLE' : upper.includes('DOUBLE') ? 'DOUBLE' : 'GROUP_IPL';
+                    const reshuffle = sub === 'reshuffle' || upper.includes('RESHUFFLE');
+                    await cmdScheduleGenerate(message, fmt, reshuffle);
+                }
+                else if (sub === 'groups' || sub === 'group') {
+                    await cmdScheduleGroups(message);
+                }
+                else if (sub === 'bracket') {
+                    await cmdScheduleBracket(message);
                 }
                 else if (sub === 'playoffs') {
                     await cmdSchedulePlayoffs(message);
@@ -522,6 +530,13 @@ export async function onMessageCreate(message) {
                 }
                 return;
             }
+            case 'groups':
+                await cmdScheduleGroups(message);
+                return;
+            case 'bracket':
+            case 'playoffbracket':
+                await cmdScheduleBracket(message);
+                return;
             case 'fixtures':
                 await cmdScheduleList(message, 'FIXTURES');
                 return;

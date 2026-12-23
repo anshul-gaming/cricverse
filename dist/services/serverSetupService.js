@@ -890,10 +890,11 @@ export async function syncEftpServerStructure(opts) {
                 '• `/lineup view` / `/lineup auto` — Generate your IRL broadcast Playing XI card with real player photos\n' +
                 '• `/tactics` — Set Powerplay/Middle/Death aggression, 2D Field Preset & Bowling Line',
         }, {
-            name: '🏏 Phase 4: Matchday Sim, Fantasy 5 & Standings',
-            value: '• `/match sim` or `/match friendly <home> <away>` — Stream live over-by-over sims with multi-highlight 2D GIF reels & 15s DRS\n' +
-                '• `/standings` • `/caps` • `/schedule list|results` — Meridian Crown cards\n' +
-                '• `/fantasy pick|lb` • `/odds` • `/predict` — Community contests!',
+            name: '🏏 Phase 4: 2-Group League, 6-Team Playoffs & Fantasy',
+            value: '• `/schedule groups` & `/standings` — 2 Groups of 6 (2× own group + 1× other = 16 matches/team); **Top 3/group** reach Playoffs\n' +
+                '• `/schedule bracket` (`-bracket`) — Visual 6-Team Page-Playoff tree (`Q1`, `Elim 1 & 2`, `Elim SF`, `Q2`, `Final`)\n' +
+                '• `/match sim` or `/match friendly` *(Head Admin & Owner)* — Live sims with 2D GIFs & 15s DRS\n' +
+                '• `/caps` • `/fantasy pick|lb` • `/odds` • `/predict` — Leaderboards & community contests!',
         })
             .setFooter({ text: 'All commands support both Slash (/) and Prefix (-)' });
         await howToPlay.send({ embeds: [guideEmbed] }).catch(() => { });

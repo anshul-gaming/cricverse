@@ -560,25 +560,31 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
 
     new SlashCommandBuilder()
       .setName('schedule')
-      .setDescription('View IPL fixtures/results (generate & playoffs: Head Admin & Owner only)')
+      .setDescription('View IPL fixtures, groups & bracket (generate/playoffs: Head Admin & Owner only)')
       .addSubcommand((sc) =>
         sc
           .setName('generate')
-          .setDescription('[Head Admin/Owner] Generate full league schedule for all IPL franchises')
+          .setDescription('[Head Admin/Owner] Generate 2-Group IPL schedule (2x own + 1x other = 96 matches)')
           .addStringOption((o) =>
             o
               .setName('format')
-              .setDescription('Round-robin mode')
+              .setDescription('Schedule format (default: 2 Groups of 6 IPL Blueprint)')
               .setRequired(false)
               .addChoices(
-                { name: 'Single Round-Robin (45 matches)', value: 'SINGLE' },
-                { name: 'Double Round-Robin (90 matches)', value: 'DOUBLE' }
+                { name: '2 Groups of 6 (2x Group + 1x Cross = 96 Matches)', value: 'GROUP_IPL' },
+                { name: 'Single Round-Robin', value: 'SINGLE' },
+                { name: 'Double Round-Robin', value: 'DOUBLE' }
               )
           )
+          .addBooleanOption((o) =>
+            o.setName('reshuffle').setDescription('Draw fresh Group 1 & Group 2 assignments?').setRequired(false)
+          )
       )
+      .addSubcommand((sc) => sc.setName('groups').setDescription('View Group 1 & Group 2 tables and playoff qualification path'))
+      .addSubcommand((sc) => sc.setName('bracket').setDescription('View the 6-Team Page-Playoff Knockout Bracket graphic'))
       .addSubcommand((sc) => sc.setName('list').setDescription('View upcoming fixtures (Golden Crown card)'))
       .addSubcommand((sc) => sc.setName('results').setDescription('View recent match results (Golden Crown card)'))
-      .addSubcommand((sc) => sc.setName('playoffs').setDescription('[Head Admin/Owner] Generate IPL Top-4 Playoffs (Qualifier 1 & Eliminator)')),
+      .addSubcommand((sc) => sc.setName('playoffs').setDescription('[Head Admin/Owner] Seed & start 6-Team Group Playoffs (Q1, Elim 1 & 2)')),
 
     new SlashCommandBuilder()
       .setName('match')

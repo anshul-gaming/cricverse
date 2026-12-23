@@ -42,6 +42,50 @@ import {
 import { scoreFantasyAfterMatch } from './fantasyService.js';
 import { settlePredictionsForMatch } from './predictionService.js';
 
+export type ScheduleFormatMode = 'GROUP_IPL' | 'SINGLE' | 'DOUBLE';
+
+const PLAYOFF_STAGE_SET = new Set<string>([
+  'QUALIFIER_1',
+  'ELIMINATOR_1',
+  'ELIMINATOR_2',
+  'ELIMINATOR_SF',
+  'ELIMINATOR',
+  'QUALIFIER_2',
+  'FINAL',
+]);
+
+export function isLeagueStage(stage?: string | null): boolean {
+  if (!stage) return false;
+  return stage === 'LEAGUE' || stage.startsWith('LEAGUE_');
+}
+
+export function isPlayoffStage(stage?: string | null): boolean {
+  return Boolean(stage && PLAYOFF_STAGE_SET.has(stage));
+}
+
+export function formatFixtureStageLabel(stage: string): string {
+  switch (stage) {
+    case 'LEAGUE_G1':
+      return 'GROUP 1';
+    case 'LEAGUE_G2':
+      return 'GROUP 2';
+    case 'LEAGUE_CROSS':
+      return 'CROSS-GRP';
+    case 'QUALIFIER_1':
+      return 'QUALIFIER 1';
+    case 'ELIMINATOR_1':
+      return 'ELIMINATOR 1';
+    case 'ELIMINATOR_2':
+      return 'ELIMINATOR 2';
+    case 'ELIMINATOR_SF':
+      return 'ELIM SF';
+    case 'QUALIFIER_2':
+      return 'QUALIFIER 2';
+    default:
+      return stage.replace(/_/g, ' ');
+  }
+}
+
 function buildCircleRoundRobinPairs(teamIds: string[]): Array<Array<[string, string]>> {
   const arr = [...teamIds];
   if (arr.length % 2 === 1) arr.push('BYE');
@@ -65,10 +109,34 @@ function buildCircleRoundRobinPairs(teamIds: string[]): Array<Array<[string, str
   return rounds;
 }
 
+function buildCrossGroupRounds(g1Ids: string[], g2Ids: string[]): Array<Array<[string, string]>> {
+  const maxLen = Math.max(g1Ids.length, g2Ids.length);
+  const aPad = [...g1Ids];
+  const bPad = [...g2Ids];
+  while (aPad.length < maxLen) aPad.push('BYE');
+  while (bPad.length < maxLen) bPad.push('BYE');
+
+  const rounds: Array<Array<[string, string]>> = [];
+  for (let r = 0; r < maxLen; r++) {
+    const pairs: Array<[string, string]> = [];
+    for (let i = 0; i < maxLen; i++) {
+      const t1 = aPad[i];
+      const t2 = bPad[(i + r) % maxLen];
+      if (t1 !== 'BYE' && t2 !== 'BYE') {
+        // Flip home/away by round parity so every G1 and G2 team splits cross-group home/away evenly
+        pairs.push(r % 2 === 0 ? [t1, t2] : [t2, t1]);
+      }
+    }
+    if (pairs.length > 0) rounds.push(pairs);
+  }
+  return rounds;
+}
+
 export async function generateSeasonSchedule(
   seasonId: string,
   guildId: string,
-  mode: 'SINGLE' | 'DOUBLE' = 'SINGLE'
+  mode: ScheduleFormatMode = 'GROUP_IPL',
+  opts: { reshuffleGroups?: boolean } = {}
 ): Promise<{ success: boolean; matchCount: number; message: string }> {
   const existingPlayed = await prisma.matchFixture.count({
     where: { seasonId, status: 'COMPLETED' },
@@ -88,25 +156,119 @@ export async function generateSeasonSchedule(
     orderBy: { code: 'asc' },
   });
   const byId = new Map(teams.map((t) => [t.id, t]));
+
+  const useGroupedFormat = mode === 'GROUP_IPL' && teams.length >= 6;
+  const scheduledEntries: Array<{ homeId: string; awayId: string; stage: string }> = [];
+
+  if (useGroupedFormat) {
+    const existingG1 = teams.filter((t) => t.leagueGroup === 'G1');
+    const existingG2 = teams.filter((t) => t.leagueGroup === 'G2');
+    const expectedG1Count = Math.ceil(teams.length / 2);
+    const expectedG2Count = Math.floor(teams.length / 2);
+    const hasBalancedGroups =
+      !opts.reshuffleGroups &&
+      existingG1.length === expectedG1Count &&
+      existingG2.length === expectedG2Count;
+
+    let group1 = existingG1;
+    let group2 = existingG2;
+    if (!hasBalancedGroups) {
+      const shuffled = [...teams].sort(() => 0.5 - Math.random());
+      group1 = shuffled.slice(0, expectedG1Count);
+      group2 = shuffled.slice(expectedG1Count);
+      await prisma.$transaction([
+        ...group1.map((t) => prisma.franchiseTeam.update({ where: { id: t.id }, data: { leagueGroup: 'G1' } })),
+        ...group2.map((t) => prisma.franchiseTeam.update({ where: { id: t.id }, data: { leagueGroup: 'G2' } })),
+      ]);
+    }
+
+    const g1Leg1 = buildCircleRoundRobinPairs(group1.map((t) => t.id));
+    const g2Leg1 = buildCircleRoundRobinPairs(group2.map((t) => t.id));
+    const intraRounds = Math.max(g1Leg1.length, g2Leg1.length);
+
+    // Phase 1: Intra-group Leg 1 (interleaved round-by-round across Group 1 & Group 2)
+    for (let r = 0; r < intraRounds; r++) {
+      for (const [h, a] of g1Leg1[r] || []) scheduledEntries.push({ homeId: h, awayId: a, stage: 'LEAGUE_G1' });
+      for (const [h, a] of g2Leg1[r] || []) scheduledEntries.push({ homeId: h, awayId: a, stage: 'LEAGUE_G2' });
+    }
+
+    // Phase 2: Cross-group (Group 1 vs Group 2 once each)
+    const crossRounds = buildCrossGroupRounds(
+      group1.map((t) => t.id),
+      group2.map((t) => t.id)
+    );
+    for (const roundPairs of crossRounds) {
+      for (const [h, a] of roundPairs) {
+        scheduledEntries.push({ homeId: h, awayId: a, stage: 'LEAGUE_CROSS' });
+      }
+    }
+
+    // Phase 3: Intra-group Leg 2 (reversed venues from Leg 1)
+    for (let r = 0; r < intraRounds; r++) {
+      for (const [h, a] of g1Leg1[r] || []) scheduledEntries.push({ homeId: a, awayId: h, stage: 'LEAGUE_G1' });
+      for (const [h, a] of g2Leg1[r] || []) scheduledEntries.push({ homeId: a, awayId: h, stage: 'LEAGUE_G2' });
+    }
+
+    await prisma.matchFixture.createMany({
+      data: scheduledEntries.map((m, idx) => {
+        const home = byId.get(m.homeId)!;
+        return {
+          seasonId,
+          guildId,
+          matchNumber: idx + 1,
+          stage: m.stage,
+          homeTeamId: m.homeId,
+          awayTeamId: m.awayId,
+          venue: home.homeVenue,
+          pitchType: home.homePitchType,
+          dewActive: Math.random() < 0.45,
+          status: 'SCHEDULED',
+        };
+      }),
+    });
+
+    await prisma.leagueSeason.update({
+      where: { id: seasonId },
+      data: { status: 'SEASON' },
+    });
+
+    const g1Label = group1.map((t) => `${t.emoji}**${t.code}**`).join(', ');
+    const g2Label = group2.map((t) => `${t.emoji}**${t.code}**`).join(', ');
+    const perTeamMatches = (group1.length - 1) * 2 + group2.length;
+
+    return {
+      success: true,
+      matchCount: scheduledEntries.length,
+      message:
+        `📅 Generated **${scheduledEntries.length} Group-Stage Matches** (**${perTeamMatches} matches/team**: 2× Own Group + 1× Opposite Group)!\n\n` +
+        `🔹 **Group 1 (${group1.length}):** ${g1Label}\n` +
+        `🔸 **Group 2 (${group2.length}):** ${g2Label}\n` +
+        `🏆 *Top 3 from each group advance to the 6-Team Page-Playoffs (\`/schedule bracket\`)!*`,
+    };
+  }
+
+  // Fallback Single or Double Round-Robin
+  await prisma.franchiseTeam.updateMany({ where: { seasonId }, data: { leagueGroup: null } });
   const rounds = buildCircleRoundRobinPairs(teams.map((t) => t.id));
-  const allPairs: Array<[string, string]> = [];
-  for (const r of rounds) allPairs.push(...r);
+  for (const r of rounds) {
+    for (const [h, a] of r) scheduledEntries.push({ homeId: h, awayId: a, stage: 'LEAGUE' });
+  }
   if (mode === 'DOUBLE') {
     for (const r of rounds) {
-      for (const [h, a] of r) allPairs.push([a, h]);
+      for (const [h, a] of r) scheduledEntries.push({ homeId: a, awayId: h, stage: 'LEAGUE' });
     }
   }
 
   await prisma.matchFixture.createMany({
-    data: allPairs.map(([homeId, awayId], idx) => {
-      const home = byId.get(homeId)!;
+    data: scheduledEntries.map((m, idx) => {
+      const home = byId.get(m.homeId)!;
       return {
         seasonId,
         guildId,
         matchNumber: idx + 1,
-        stage: 'LEAGUE',
-        homeTeamId: homeId,
-        awayTeamId: awayId,
+        stage: m.stage,
+        homeTeamId: m.homeId,
+        awayTeamId: m.awayId,
         venue: home.homeVenue,
         pitchType: home.homePitchType,
         dewActive: Math.random() < 0.45,
@@ -122,8 +284,8 @@ export async function generateSeasonSchedule(
 
   return {
     success: true,
-    matchCount: allPairs.length,
-    message: `📅 Generated **${allPairs.length} league matches** (${mode === 'DOUBLE' ? 'Double Round-Robin' : 'Single Round-Robin'}) for all ${teams.length} IPL franchises!`,
+    matchCount: scheduledEntries.length,
+    message: `📅 Generated **${scheduledEntries.length} league matches** (${mode === 'DOUBLE' ? 'Double Round-Robin' : 'Single Round-Robin'}) for all ${teams.length} IPL franchises!`,
   };
 }
 
@@ -131,15 +293,11 @@ export async function generatePlayoffsForSeason(seasonId: string, guildId: strin
   success: boolean;
   message: string;
 }> {
-  const standings = await getSeasonStandings(seasonId);
-  if (standings.length < 4) {
-    return { success: false, message: '❌ Need at least 4 teams to generate IPL Playoffs.' };
-  }
   const existingPlayoff = await prisma.matchFixture.findFirst({
-    where: { seasonId, stage: { in: ['QUALIFIER_1', 'ELIMINATOR', 'QUALIFIER_2', 'FINAL'] } },
+    where: { seasonId, stage: { in: Array.from(PLAYOFF_STAGE_SET) } },
   });
   if (existingPlayoff) {
-    return { success: false, message: '⚠️ Playoff fixtures are already generated for this season.' };
+    return { success: false, message: '⚠️ Playoff fixtures are already generated for this season. Use `/schedule bracket` to view them!' };
   }
 
   const maxMatch = await prisma.matchFixture.aggregate({
@@ -147,6 +305,75 @@ export async function generatePlayoffsForSeason(seasonId: string, guildId: strin
     _max: { matchNumber: true },
   });
   const baseNo = maxMatch._max.matchNumber ?? 0;
+
+  const grouped = await getGroupedStandings(seasonId);
+  if (grouped.hasGroups && grouped.group1.length >= 3 && grouped.group2.length >= 3) {
+    const [a, b, c] = grouped.group1;
+    const [g, h, i] = grouped.group2;
+
+    await prisma.matchFixture.createMany({
+      data: [
+        {
+          seasonId,
+          guildId,
+          matchNumber: baseNo + 1,
+          stage: 'QUALIFIER_1',
+          homeTeamId: a.teamId,
+          awayTeamId: g.teamId,
+          venue: 'Narendra Modi Stadium, Ahmedabad',
+          pitchType: 'BALANCED',
+          dewActive: true,
+          status: 'SCHEDULED',
+        },
+        {
+          seasonId,
+          guildId,
+          matchNumber: baseNo + 2,
+          stage: 'ELIMINATOR_1',
+          homeTeamId: b.teamId,
+          awayTeamId: i.teamId,
+          venue: 'MA Chidambaram Stadium, Chepauk',
+          pitchType: 'SPIN_TURNER',
+          dewActive: false,
+          status: 'SCHEDULED',
+        },
+        {
+          seasonId,
+          guildId,
+          matchNumber: baseNo + 3,
+          stage: 'ELIMINATOR_2',
+          homeTeamId: h.teamId,
+          awayTeamId: c.teamId,
+          venue: 'Wankhede Stadium, Mumbai',
+          pitchType: 'FLAT_HIGHWAY',
+          dewActive: true,
+          status: 'SCHEDULED',
+        },
+      ],
+    });
+
+    await prisma.leagueSeason.update({
+      where: { id: seasonId },
+      data: { status: 'PLAYOFFS' },
+    }).catch(() => {});
+
+    return {
+      success: true,
+      message:
+        `🏆 **6-TEAM GROUP PLAYOFFS LOCKED IN!**\n\n` +
+        `**Group 1 Top 3:** 1️⃣ ${a.emoji}**${a.code}** • 2️⃣ ${b.emoji}**${b.code}** • 3️⃣ ${c.emoji}**${c.code}**\n` +
+        `**Group 2 Top 3:** 1️⃣ ${g.emoji}**${g.code}** • 2️⃣ ${h.emoji}**${h.code}** • 3️⃣ ${i.emoji}**${i.code}**\n\n` +
+        `• **Qualifier 1 (` + `#${baseNo + 1}` + `):** ${a.emoji} **${a.code}** (G1 #1) vs ${g.emoji} **${g.code}** (G2 #1) → *Winner to Final, Loser to Q2*\n` +
+        `• **Eliminator 1 (` + `#${baseNo + 2}` + `):** ${b.emoji} **${b.code}** (G1 #2) vs ${i.emoji} **${i.code}** (G2 #3) → *Winner to Elim SF*\n` +
+        `• **Eliminator 2 (` + `#${baseNo + 3}` + `):** ${h.emoji} **${h.code}** (G2 #2) vs ${c.emoji} **${c.code}** (G1 #3) → *Winner to Elim SF*\n\n` +
+        `🗺️ Run \`/schedule bracket\` (` + '`-bracket`' + `) anytime to track the visual knockout tree!`,
+    };
+  }
+
+  const standings = grouped.overall;
+  if (standings.length < 4) {
+    return { success: false, message: '❌ Need at least 4 teams to generate IPL Playoffs.' };
+  }
 
   const [t1, t2, t3, t4] = standings;
   await prisma.matchFixture.createMany({
@@ -177,6 +404,11 @@ export async function generatePlayoffsForSeason(seasonId: string, guildId: strin
       },
     ],
   });
+
+  await prisma.leagueSeason.update({
+    where: { id: seasonId },
+    data: { status: 'PLAYOFFS' },
+  }).catch(() => {});
 
   return {
     success: true,
@@ -299,8 +531,8 @@ async function persistMatchOutcome(opts: {
 
     if (!isOfficialLeagueOrPlayoff) return;
 
-    // Update Standings & NRR for LEAGUE matches (standard IPL: NRR based on league phase)
-    if (opts.stage === 'LEAGUE') {
+    // Update Standings & NRR for league-phase matches (LEAGUE, LEAGUE_G1, LEAGUE_G2, LEAGUE_CROSS)
+    if (isLeagueStage(opts.stage)) {
       const updateTeamRecord = async (team: TeamInput, batInn: InningsResult, bowlInn: InningsResult, won: boolean) => {
         const formArr: string[] = (() => {
           try {
@@ -487,34 +719,73 @@ async function persistMatchOutcome(opts: {
     }
   }
 
-  // Auto-create Qualifier 2 or Final if Q1 & Eliminator just finished!
-  if (opts.stage === 'QUALIFIER_1' || opts.stage === 'ELIMINATOR') {
+  // Auto-create next Playoff round (ELIMINATOR_SF, QUALIFIER_2, FINAL) when prerequisites complete
+  if (isPlayoffStage(opts.stage)) {
     await advancePlayoffBracketIfReady(opts.seasonId);
   }
 }
 
-async function advancePlayoffBracketIfReady(seasonId: string): Promise<void> {
+export async function advancePlayoffBracketIfReady(seasonId: string): Promise<void> {
   const playoffs = await prisma.matchFixture.findMany({
-    where: { seasonId, stage: { in: ['QUALIFIER_1', 'ELIMINATOR', 'QUALIFIER_2', 'FINAL'] } },
+    where: { seasonId, stage: { in: Array.from(PLAYOFF_STAGE_SET) } },
     orderBy: { matchNumber: 'asc' },
   });
+  if (playoffs.length === 0) return;
 
   const q1 = playoffs.find((f) => f.stage === 'QUALIFIER_1');
-  const elim = playoffs.find((f) => f.stage === 'ELIMINATOR');
-  const q2 = playoffs.find((f) => f.stage === 'QUALIFIER_2');
+  const elim1 = playoffs.find((f) => f.stage === 'ELIMINATOR_1');
+  const elim2 = playoffs.find((f) => f.stage === 'ELIMINATOR_2');
+  let elimSf = playoffs.find((f) => f.stage === 'ELIMINATOR_SF');
+  const legacyElim = playoffs.find((f) => f.stage === 'ELIMINATOR');
+  let q2 = playoffs.find((f) => f.stage === 'QUALIFIER_2');
   const fin = playoffs.find((f) => f.stage === 'FINAL');
 
-  if (q1?.status === 'COMPLETED' && elim?.status === 'COMPLETED' && !q2 && q1.winnerTeamId && elim.winnerTeamId) {
+  let maxNo = Math.max(...playoffs.map((p) => p.matchNumber));
+
+  // Step 1 (6-team bracket): Winner(ELIM 1) vs Winner(ELIM 2) -> ELIMINATOR_SF
+  if (
+    elim1?.status === 'COMPLETED' &&
+    elim2?.status === 'COMPLETED' &&
+    !elimSf &&
+    elim1.winnerTeamId &&
+    elim2.winnerTeamId
+  ) {
+    maxNo += 1;
+    elimSf = await prisma.matchFixture.create({
+      data: {
+        seasonId,
+        guildId: elim1.guildId,
+        matchNumber: maxNo,
+        stage: 'ELIMINATOR_SF',
+        homeTeamId: elim1.winnerTeamId,
+        awayTeamId: elim2.winnerTeamId,
+        venue: 'Eden Gardens, Kolkata',
+        pitchType: 'FLAT_HIGHWAY',
+        dewActive: true,
+        status: 'SCHEDULED',
+      },
+    });
+  }
+
+  // Step 2: Loser(Q1) vs Winner(ELIMINATOR_SF or legacy ELIMINATOR) -> QUALIFIER_2
+  const elimDecider = elimSf || (!elim1 && !elim2 ? legacyElim : undefined);
+  if (
+    q1?.status === 'COMPLETED' &&
+    elimDecider?.status === 'COMPLETED' &&
+    !q2 &&
+    q1.winnerTeamId &&
+    elimDecider.winnerTeamId
+  ) {
     const q1Loser = q1.winnerTeamId === q1.homeTeamId ? q1.awayTeamId : q1.homeTeamId;
-    const maxNo = Math.max(...playoffs.map((p) => p.matchNumber));
-    await prisma.matchFixture.create({
+    maxNo += 1;
+    q2 = await prisma.matchFixture.create({
       data: {
         seasonId,
         guildId: q1.guildId,
-        matchNumber: maxNo + 1,
+        matchNumber: maxNo,
         stage: 'QUALIFIER_2',
         homeTeamId: q1Loser,
-        awayTeamId: elim.winnerTeamId,
+        awayTeamId: elimDecider.winnerTeamId,
         venue: 'MA Chidambaram Stadium, Chepauk',
         pitchType: 'BALANCED',
         dewActive: true,
@@ -523,13 +794,14 @@ async function advancePlayoffBracketIfReady(seasonId: string): Promise<void> {
     });
   }
 
+  // Step 3: Winner(Q1) vs Winner(Q2) -> GRAND FINAL
   if (q1?.status === 'COMPLETED' && q2?.status === 'COMPLETED' && !fin && q1.winnerTeamId && q2.winnerTeamId) {
-    const maxNo = Math.max(...playoffs.map((p) => p.matchNumber));
+    maxNo += 1;
     await prisma.matchFixture.create({
       data: {
         seasonId,
         guildId: q1.guildId,
-        matchNumber: maxNo + 1,
+        matchNumber: maxNo,
         stage: 'FINAL',
         homeTeamId: q1.winnerTeamId,
         awayTeamId: q2.winnerTeamId,
@@ -539,6 +811,13 @@ async function advancePlayoffBracketIfReady(seasonId: string): Promise<void> {
         status: 'SCHEDULED',
       },
     });
+  }
+
+  if (fin?.status === 'COMPLETED') {
+    await prisma.leagueSeason.update({
+      where: { id: seasonId },
+      data: { status: 'COMPLETED' },
+    }).catch(() => {});
   }
 }
 
@@ -1284,10 +1563,10 @@ export async function runScheduledOrFriendlyMatch(opts: {
   }
 
   const stage = fixture ? fixture.stage : 'FRIENDLY';
-  const matchLabel = fixture ? `${fixture.stage.replace('_', ' ')} • Match #${fixture.matchNumber}` : 'EXHIBITION T20';
+  const matchLabel = fixture ? `${formatFixtureStageLabel(fixture.stage)} • Match #${fixture.matchNumber}` : 'EXHIBITION T20';
   const venue = fixture?.venue || homeTeam.homeVenue;
   const resolvedPitch = opts.pitchOverride ?? ((fixture?.pitchType as PitchType) || (homeTeam.homePitchType as PitchType));
-  const isNeutral = Boolean(fixture && fixture.stage !== 'LEAGUE');
+  const isNeutral = Boolean(fixture && !isLeagueStage(fixture.stage));
 
   if (opts.liveMode && opts.channelId) {
     const ch = (await opts.client.channels.fetch(opts.channelId).catch(() => null)) as (TextBasedChannel & { send: Function }) | null;
@@ -1359,6 +1638,7 @@ export async function getSeasonStandings(seasonId: string) {
         name: t.name,
         emoji: t.emoji,
         logoUrl: t.logoUrl,
+        leagueGroup: t.leagueGroup || null,
         played: t.played,
         won: t.won,
         lost: t.lost,
@@ -1370,6 +1650,37 @@ export async function getSeasonStandings(seasonId: string) {
       };
     })
     .sort((a, b) => b.points - a.points || b.nrr - a.nrr || b.won - a.won || a.code.localeCompare(b.code));
+}
+
+export async function getGroupedStandings(seasonId: string) {
+  const overall = await getSeasonStandings(seasonId);
+  const group1 = overall.filter((r) => r.leagueGroup === 'G1');
+  const group2 = overall.filter((r) => r.leagueGroup === 'G2');
+  const hasGroups = group1.length > 0 && group2.length > 0;
+  return { hasGroups, group1, group2, overall };
+}
+
+export async function getSeasonPlayoffBracketSnapshot(seasonId: string) {
+  const [grouped, playoffs] = await Promise.all([
+    getGroupedStandings(seasonId),
+    prisma.matchFixture.findMany({
+      where: { seasonId, stage: { in: Array.from(PLAYOFF_STAGE_SET) } },
+      include: { homeTeam: true, awayTeam: true },
+      orderBy: { matchNumber: 'asc' },
+    }),
+  ]);
+  const byStage = new Map(playoffs.map((p) => [p.stage, p]));
+  return {
+    grouped,
+    playoffs,
+    q1: byStage.get('QUALIFIER_1') || null,
+    elim1: byStage.get('ELIMINATOR_1') || null,
+    elim2: byStage.get('ELIMINATOR_2') || null,
+    elimSf: byStage.get('ELIMINATOR_SF') || null,
+    legacyElim: byStage.get('ELIMINATOR') || null,
+    q2: byStage.get('QUALIFIER_2') || null,
+    final: byStage.get('FINAL') || null,
+  };
 }
 
 export async function getSeasonLeaderboards(seasonId: string) {

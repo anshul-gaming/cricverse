@@ -161,11 +161,11 @@ export async function cmdHelp(src: CommandSource): Promise<void> {
           '• `/tactics` (`-tactics`) — **Private War Room** phase tactics, per-batter tempo/intent, per-bowler fields/plans, vs-batsman matchups & Over 1–20 planner',
       },
       {
-        name: '🏆 Season, Fantasy 5 & Match Predictions',
+        name: '🏆 Season, 2-Group Playoffs, Fantasy & Predictions',
         value:
-          '• `/schedule list|results` (`-fixtures`, `-results`) • `/match scorecard` (`-scorecard`)\n' +
+          '• `/schedule groups` (`-groups`) • `/schedule bracket` (`-bracket`) • `/schedule list|results` (`-fixtures`, `-results`)\n' +
           '• `/match sim|friendly` • `/schedule generate|playoffs` — *(Head Admin & Owner only)*\n' +
-          '• `/standings` (`-pt`) • `/caps` (`-caps`)\n' +
+          '• `/standings` (`-pt`) • `/caps` (`-caps`) • `/match scorecard` (`-scorecard`)\n' +
           '• `/fantasy pick|my|list|lb` (`-fantasy ...`) • `/predict` & `/odds` (`-bet`, `-odds`)',
       },
       {

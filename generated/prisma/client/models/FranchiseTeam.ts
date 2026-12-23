@@ -70,6 +70,7 @@ export type FranchiseTeamMinAggregateOutputType = {
   logoUrl: string | null
   homeVenue: string | null
   homePitchType: string | null
+  leagueGroup: string | null
   managerId: string | null
   assistantId: string | null
   coManagersJson: string | null
@@ -112,6 +113,7 @@ export type FranchiseTeamMaxAggregateOutputType = {
   logoUrl: string | null
   homeVenue: string | null
   homePitchType: string | null
+  leagueGroup: string | null
   managerId: string | null
   assistantId: string | null
   coManagersJson: string | null
@@ -154,6 +156,7 @@ export type FranchiseTeamCountAggregateOutputType = {
   logoUrl: number
   homeVenue: number
   homePitchType: number
+  leagueGroup: number
   managerId: number
   assistantId: number
   coManagersJson: number
@@ -230,6 +233,7 @@ export type FranchiseTeamMinAggregateInputType = {
   logoUrl?: true
   homeVenue?: true
   homePitchType?: true
+  leagueGroup?: true
   managerId?: true
   assistantId?: true
   coManagersJson?: true
@@ -272,6 +276,7 @@ export type FranchiseTeamMaxAggregateInputType = {
   logoUrl?: true
   homeVenue?: true
   homePitchType?: true
+  leagueGroup?: true
   managerId?: true
   assistantId?: true
   coManagersJson?: true
@@ -314,6 +319,7 @@ export type FranchiseTeamCountAggregateInputType = {
   logoUrl?: true
   homeVenue?: true
   homePitchType?: true
+  leagueGroup?: true
   managerId?: true
   assistantId?: true
   coManagersJson?: true
@@ -443,6 +449,7 @@ export type FranchiseTeamGroupByOutputType = {
   logoUrl: string | null
   homeVenue: string
   homePitchType: string
+  leagueGroup: string | null
   managerId: string | null
   assistantId: string | null
   coManagersJson: string
@@ -508,6 +515,7 @@ export type FranchiseTeamWhereInput = {
   logoUrl?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
   homeVenue?: Prisma.StringFilter<"FranchiseTeam"> | string
   homePitchType?: Prisma.StringFilter<"FranchiseTeam"> | string
+  leagueGroup?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
   managerId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
   assistantId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
   coManagersJson?: Prisma.StringFilter<"FranchiseTeam"> | string
@@ -559,6 +567,7 @@ export type FranchiseTeamOrderByWithRelationInput = {
   logoUrl?: Prisma.SortOrderInput | Prisma.SortOrder
   homeVenue?: Prisma.SortOrder
   homePitchType?: Prisma.SortOrder
+  leagueGroup?: Prisma.SortOrderInput | Prisma.SortOrder
   managerId?: Prisma.SortOrderInput | Prisma.SortOrder
   assistantId?: Prisma.SortOrderInput | Prisma.SortOrder
   coManagersJson?: Prisma.SortOrder
@@ -614,6 +623,7 @@ export type FranchiseTeamWhereUniqueInput = Prisma.AtLeast<{
   logoUrl?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
   homeVenue?: Prisma.StringFilter<"FranchiseTeam"> | string
   homePitchType?: Prisma.StringFilter<"FranchiseTeam"> | string
+  leagueGroup?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
   managerId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
   assistantId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
   coManagersJson?: Prisma.StringFilter<"FranchiseTeam"> | string
@@ -665,6 +675,7 @@ export type FranchiseTeamOrderByWithAggregationInput = {
   logoUrl?: Prisma.SortOrderInput | Prisma.SortOrder
   homeVenue?: Prisma.SortOrder
   homePitchType?: Prisma.SortOrder
+  leagueGroup?: Prisma.SortOrderInput | Prisma.SortOrder
   managerId?: Prisma.SortOrderInput | Prisma.SortOrder
   assistantId?: Prisma.SortOrderInput | Prisma.SortOrder
   coManagersJson?: Prisma.SortOrder
@@ -715,6 +726,7 @@ export type FranchiseTeamScalarWhereWithAggregatesInput = {
   logoUrl?: Prisma.StringNullableWithAggregatesFilter<"FranchiseTeam"> | string | null
   homeVenue?: Prisma.StringWithAggregatesFilter<"FranchiseTeam"> | string
   homePitchType?: Prisma.StringWithAggregatesFilter<"FranchiseTeam"> | string
+  leagueGroup?: Prisma.StringNullableWithAggregatesFilter<"FranchiseTeam"> | string | null
   managerId?: Prisma.StringNullableWithAggregatesFilter<"FranchiseTeam"> | string | null
   assistantId?: Prisma.StringNullableWithAggregatesFilter<"FranchiseTeam"> | string | null
   coManagersJson?: Prisma.StringWithAggregatesFilter<"FranchiseTeam"> | string
@@ -756,6 +768,7 @@ export type FranchiseTeamCreateInput = {
   logoUrl?: string | null
   homeVenue: string
   homePitchType?: string
+  leagueGroup?: string | null
   managerId?: string | null
   assistantId?: string | null
   coManagersJson?: string
@@ -807,6 +820,7 @@ export type FranchiseTeamUncheckedCreateInput = {
   logoUrl?: string | null
   homeVenue: string
   homePitchType?: string
+  leagueGroup?: string | null
   managerId?: string | null
   assistantId?: string | null
   coManagersJson?: string
@@ -856,6 +870,7 @@ export type FranchiseTeamUpdateInput = {
   logoUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   homeVenue?: Prisma.StringFieldUpdateOperationsInput | string
   homePitchType?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   managerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
@@ -907,6 +922,7 @@ export type FranchiseTeamUncheckedUpdateInput = {
   logoUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   homeVenue?: Prisma.StringFieldUpdateOperationsInput | string
   homePitchType?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   managerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
@@ -957,6 +973,7 @@ export type FranchiseTeamCreateManyInput = {
   logoUrl?: string | null
   homeVenue: string
   homePitchType?: string
+  leagueGroup?: string | null
   managerId?: string | null
   assistantId?: string | null
   coManagersJson?: string
@@ -998,6 +1015,7 @@ export type FranchiseTeamUpdateManyMutationInput = {
   logoUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   homeVenue?: Prisma.StringFieldUpdateOperationsInput | string
   homePitchType?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   managerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1040,6 +1058,7 @@ export type FranchiseTeamUncheckedUpdateManyInput = {
   logoUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   homeVenue?: Prisma.StringFieldUpdateOperationsInput | string
   homePitchType?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   managerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1097,6 +1116,7 @@ export type FranchiseTeamCountOrderByAggregateInput = {
   logoUrl?: Prisma.SortOrder
   homeVenue?: Prisma.SortOrder
   homePitchType?: Prisma.SortOrder
+  leagueGroup?: Prisma.SortOrder
   managerId?: Prisma.SortOrder
   assistantId?: Prisma.SortOrder
   coManagersJson?: Prisma.SortOrder
@@ -1155,6 +1175,7 @@ export type FranchiseTeamMaxOrderByAggregateInput = {
   logoUrl?: Prisma.SortOrder
   homeVenue?: Prisma.SortOrder
   homePitchType?: Prisma.SortOrder
+  leagueGroup?: Prisma.SortOrder
   managerId?: Prisma.SortOrder
   assistantId?: Prisma.SortOrder
   coManagersJson?: Prisma.SortOrder
@@ -1197,6 +1218,7 @@ export type FranchiseTeamMinOrderByAggregateInput = {
   logoUrl?: Prisma.SortOrder
   homeVenue?: Prisma.SortOrder
   homePitchType?: Prisma.SortOrder
+  leagueGroup?: Prisma.SortOrder
   managerId?: Prisma.SortOrder
   assistantId?: Prisma.SortOrder
   coManagersJson?: Prisma.SortOrder
@@ -1420,6 +1442,7 @@ export type FranchiseTeamCreateWithoutSeasonInput = {
   logoUrl?: string | null
   homeVenue: string
   homePitchType?: string
+  leagueGroup?: string | null
   managerId?: string | null
   assistantId?: string | null
   coManagersJson?: string
@@ -1469,6 +1492,7 @@ export type FranchiseTeamUncheckedCreateWithoutSeasonInput = {
   logoUrl?: string | null
   homeVenue: string
   homePitchType?: string
+  leagueGroup?: string | null
   managerId?: string | null
   assistantId?: string | null
   coManagersJson?: string
@@ -1548,6 +1572,7 @@ export type FranchiseTeamScalarWhereInput = {
   logoUrl?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
   homeVenue?: Prisma.StringFilter<"FranchiseTeam"> | string
   homePitchType?: Prisma.StringFilter<"FranchiseTeam"> | string
+  leagueGroup?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
   managerId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
   assistantId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
   coManagersJson?: Prisma.StringFilter<"FranchiseTeam"> | string
@@ -1589,6 +1614,7 @@ export type FranchiseTeamCreateWithoutRosterInput = {
   logoUrl?: string | null
   homeVenue: string
   homePitchType?: string
+  leagueGroup?: string | null
   managerId?: string | null
   assistantId?: string | null
   coManagersJson?: string
@@ -1639,6 +1665,7 @@ export type FranchiseTeamUncheckedCreateWithoutRosterInput = {
   logoUrl?: string | null
   homeVenue: string
   homePitchType?: string
+  leagueGroup?: string | null
   managerId?: string | null
   assistantId?: string | null
   coManagersJson?: string
@@ -1703,6 +1730,7 @@ export type FranchiseTeamUpdateWithoutRosterInput = {
   logoUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   homeVenue?: Prisma.StringFieldUpdateOperationsInput | string
   homePitchType?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   managerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1753,6 +1781,7 @@ export type FranchiseTeamUncheckedUpdateWithoutRosterInput = {
   logoUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   homeVenue?: Prisma.StringFieldUpdateOperationsInput | string
   homePitchType?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   managerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1801,6 +1830,7 @@ export type FranchiseTeamCreateWithoutHighestBidsInput = {
   logoUrl?: string | null
   homeVenue: string
   homePitchType?: string
+  leagueGroup?: string | null
   managerId?: string | null
   assistantId?: string | null
   coManagersJson?: string
@@ -1851,6 +1881,7 @@ export type FranchiseTeamUncheckedCreateWithoutHighestBidsInput = {
   logoUrl?: string | null
   homeVenue: string
   homePitchType?: string
+  leagueGroup?: string | null
   managerId?: string | null
   assistantId?: string | null
   coManagersJson?: string
@@ -1915,6 +1946,7 @@ export type FranchiseTeamUpdateWithoutHighestBidsInput = {
   logoUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   homeVenue?: Prisma.StringFieldUpdateOperationsInput | string
   homePitchType?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   managerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1965,6 +1997,7 @@ export type FranchiseTeamUncheckedUpdateWithoutHighestBidsInput = {
   logoUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   homeVenue?: Prisma.StringFieldUpdateOperationsInput | string
   homePitchType?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   managerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
@@ -2013,6 +2046,7 @@ export type FranchiseTeamCreateWithoutHomeFixturesInput = {
   logoUrl?: string | null
   homeVenue: string
   homePitchType?: string
+  leagueGroup?: string | null
   managerId?: string | null
   assistantId?: string | null
   coManagersJson?: string
@@ -2063,6 +2097,7 @@ export type FranchiseTeamUncheckedCreateWithoutHomeFixturesInput = {
   logoUrl?: string | null
   homeVenue: string
   homePitchType?: string
+  leagueGroup?: string | null
   managerId?: string | null
   assistantId?: string | null
   coManagersJson?: string
@@ -2116,6 +2151,7 @@ export type FranchiseTeamCreateWithoutAwayFixturesInput = {
   logoUrl?: string | null
   homeVenue: string
   homePitchType?: string
+  leagueGroup?: string | null
   managerId?: string | null
   assistantId?: string | null
   coManagersJson?: string
@@ -2166,6 +2202,7 @@ export type FranchiseTeamUncheckedCreateWithoutAwayFixturesInput = {
   logoUrl?: string | null
   homeVenue: string
   homePitchType?: string
+  leagueGroup?: string | null
   managerId?: string | null
   assistantId?: string | null
   coManagersJson?: string
@@ -2230,6 +2267,7 @@ export type FranchiseTeamUpdateWithoutHomeFixturesInput = {
   logoUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   homeVenue?: Prisma.StringFieldUpdateOperationsInput | string
   homePitchType?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   managerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
@@ -2280,6 +2318,7 @@ export type FranchiseTeamUncheckedUpdateWithoutHomeFixturesInput = {
   logoUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   homeVenue?: Prisma.StringFieldUpdateOperationsInput | string
   homePitchType?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   managerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
@@ -2339,6 +2378,7 @@ export type FranchiseTeamUpdateWithoutAwayFixturesInput = {
   logoUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   homeVenue?: Prisma.StringFieldUpdateOperationsInput | string
   homePitchType?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   managerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
@@ -2389,6 +2429,7 @@ export type FranchiseTeamUncheckedUpdateWithoutAwayFixturesInput = {
   logoUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   homeVenue?: Prisma.StringFieldUpdateOperationsInput | string
   homePitchType?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   managerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
@@ -2437,6 +2478,7 @@ export type FranchiseTeamCreateWithoutPlayerStatsInput = {
   logoUrl?: string | null
   homeVenue: string
   homePitchType?: string
+  leagueGroup?: string | null
   managerId?: string | null
   assistantId?: string | null
   coManagersJson?: string
@@ -2487,6 +2529,7 @@ export type FranchiseTeamUncheckedCreateWithoutPlayerStatsInput = {
   logoUrl?: string | null
   homeVenue: string
   homePitchType?: string
+  leagueGroup?: string | null
   managerId?: string | null
   assistantId?: string | null
   coManagersJson?: string
@@ -2551,6 +2594,7 @@ export type FranchiseTeamUpdateWithoutPlayerStatsInput = {
   logoUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   homeVenue?: Prisma.StringFieldUpdateOperationsInput | string
   homePitchType?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   managerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
@@ -2601,6 +2645,7 @@ export type FranchiseTeamUncheckedUpdateWithoutPlayerStatsInput = {
   logoUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   homeVenue?: Prisma.StringFieldUpdateOperationsInput | string
   homePitchType?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   managerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
@@ -2649,6 +2694,7 @@ export type FranchiseTeamCreateWithoutUnsoldNominationsInput = {
   logoUrl?: string | null
   homeVenue: string
   homePitchType?: string
+  leagueGroup?: string | null
   managerId?: string | null
   assistantId?: string | null
   coManagersJson?: string
@@ -2699,6 +2745,7 @@ export type FranchiseTeamUncheckedCreateWithoutUnsoldNominationsInput = {
   logoUrl?: string | null
   homeVenue: string
   homePitchType?: string
+  leagueGroup?: string | null
   managerId?: string | null
   assistantId?: string | null
   coManagersJson?: string
@@ -2763,6 +2810,7 @@ export type FranchiseTeamUpdateWithoutUnsoldNominationsInput = {
   logoUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   homeVenue?: Prisma.StringFieldUpdateOperationsInput | string
   homePitchType?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   managerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
@@ -2813,6 +2861,7 @@ export type FranchiseTeamUncheckedUpdateWithoutUnsoldNominationsInput = {
   logoUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   homeVenue?: Prisma.StringFieldUpdateOperationsInput | string
   homePitchType?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   managerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
@@ -2861,6 +2910,7 @@ export type FranchiseTeamCreateWithoutProposedTradesInput = {
   logoUrl?: string | null
   homeVenue: string
   homePitchType?: string
+  leagueGroup?: string | null
   managerId?: string | null
   assistantId?: string | null
   coManagersJson?: string
@@ -2911,6 +2961,7 @@ export type FranchiseTeamUncheckedCreateWithoutProposedTradesInput = {
   logoUrl?: string | null
   homeVenue: string
   homePitchType?: string
+  leagueGroup?: string | null
   managerId?: string | null
   assistantId?: string | null
   coManagersJson?: string
@@ -2964,6 +3015,7 @@ export type FranchiseTeamCreateWithoutReceivedTradesInput = {
   logoUrl?: string | null
   homeVenue: string
   homePitchType?: string
+  leagueGroup?: string | null
   managerId?: string | null
   assistantId?: string | null
   coManagersJson?: string
@@ -3014,6 +3066,7 @@ export type FranchiseTeamUncheckedCreateWithoutReceivedTradesInput = {
   logoUrl?: string | null
   homeVenue: string
   homePitchType?: string
+  leagueGroup?: string | null
   managerId?: string | null
   assistantId?: string | null
   coManagersJson?: string
@@ -3078,6 +3131,7 @@ export type FranchiseTeamUpdateWithoutProposedTradesInput = {
   logoUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   homeVenue?: Prisma.StringFieldUpdateOperationsInput | string
   homePitchType?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   managerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
@@ -3128,6 +3182,7 @@ export type FranchiseTeamUncheckedUpdateWithoutProposedTradesInput = {
   logoUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   homeVenue?: Prisma.StringFieldUpdateOperationsInput | string
   homePitchType?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   managerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
@@ -3187,6 +3242,7 @@ export type FranchiseTeamUpdateWithoutReceivedTradesInput = {
   logoUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   homeVenue?: Prisma.StringFieldUpdateOperationsInput | string
   homePitchType?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   managerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
@@ -3237,6 +3293,7 @@ export type FranchiseTeamUncheckedUpdateWithoutReceivedTradesInput = {
   logoUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   homeVenue?: Prisma.StringFieldUpdateOperationsInput | string
   homePitchType?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   managerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
@@ -3285,6 +3342,7 @@ export type FranchiseTeamCreateManySeasonInput = {
   logoUrl?: string | null
   homeVenue: string
   homePitchType?: string
+  leagueGroup?: string | null
   managerId?: string | null
   assistantId?: string | null
   coManagersJson?: string
@@ -3326,6 +3384,7 @@ export type FranchiseTeamUpdateWithoutSeasonInput = {
   logoUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   homeVenue?: Prisma.StringFieldUpdateOperationsInput | string
   homePitchType?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   managerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
@@ -3375,6 +3434,7 @@ export type FranchiseTeamUncheckedUpdateWithoutSeasonInput = {
   logoUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   homeVenue?: Prisma.StringFieldUpdateOperationsInput | string
   homePitchType?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   managerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
@@ -3424,6 +3484,7 @@ export type FranchiseTeamUncheckedUpdateManyWithoutSeasonInput = {
   logoUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   homeVenue?: Prisma.StringFieldUpdateOperationsInput | string
   homePitchType?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   managerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
@@ -3560,6 +3621,7 @@ export type FranchiseTeamSelect<ExtArgs extends runtime.Types.Extensions.Interna
   logoUrl?: boolean
   homeVenue?: boolean
   homePitchType?: boolean
+  leagueGroup?: boolean
   managerId?: boolean
   assistantId?: boolean
   coManagersJson?: boolean
@@ -3612,6 +3674,7 @@ export type FranchiseTeamSelectCreateManyAndReturn<ExtArgs extends runtime.Types
   logoUrl?: boolean
   homeVenue?: boolean
   homePitchType?: boolean
+  leagueGroup?: boolean
   managerId?: boolean
   assistantId?: boolean
   coManagersJson?: boolean
@@ -3655,6 +3718,7 @@ export type FranchiseTeamSelectUpdateManyAndReturn<ExtArgs extends runtime.Types
   logoUrl?: boolean
   homeVenue?: boolean
   homePitchType?: boolean
+  leagueGroup?: boolean
   managerId?: boolean
   assistantId?: boolean
   coManagersJson?: boolean
@@ -3698,6 +3762,7 @@ export type FranchiseTeamSelectScalar = {
   logoUrl?: boolean
   homeVenue?: boolean
   homePitchType?: boolean
+  leagueGroup?: boolean
   managerId?: boolean
   assistantId?: boolean
   coManagersJson?: boolean
@@ -3728,7 +3793,7 @@ export type FranchiseTeamSelectScalar = {
   updatedAt?: boolean
 }
 
-export type FranchiseTeamOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "seasonId" | "guildId" | "code" | "name" | "shortName" | "emoji" | "colorHex" | "logoUrl" | "homeVenue" | "homePitchType" | "managerId" | "assistantId" | "coManagersJson" | "activeBidderId" | "roleId" | "officeChannelId" | "totalPurseLakhs" | "spentLakhs" | "rtmCardsLeft" | "captainPlayerId" | "viceCaptainPlayerId" | "wicketkeeperPlayerId" | "playingXiJson" | "impactSubsJson" | "tacticsJson" | "played" | "won" | "lost" | "tied" | "noResult" | "points" | "runsScored" | "ballsFaced" | "runsConceded" | "ballsBowled" | "formJson" | "createdAt" | "updatedAt", ExtArgs["result"]["franchiseTeam"]>
+export type FranchiseTeamOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "seasonId" | "guildId" | "code" | "name" | "shortName" | "emoji" | "colorHex" | "logoUrl" | "homeVenue" | "homePitchType" | "leagueGroup" | "managerId" | "assistantId" | "coManagersJson" | "activeBidderId" | "roleId" | "officeChannelId" | "totalPurseLakhs" | "spentLakhs" | "rtmCardsLeft" | "captainPlayerId" | "viceCaptainPlayerId" | "wicketkeeperPlayerId" | "playingXiJson" | "impactSubsJson" | "tacticsJson" | "played" | "won" | "lost" | "tied" | "noResult" | "points" | "runsScored" | "ballsFaced" | "runsConceded" | "ballsBowled" | "formJson" | "createdAt" | "updatedAt", ExtArgs["result"]["franchiseTeam"]>
 export type FranchiseTeamInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   season?: boolean | Prisma.LeagueSeasonDefaultArgs<ExtArgs>
   roster?: boolean | Prisma.FranchiseTeam$rosterArgs<ExtArgs>
@@ -3773,6 +3838,7 @@ export type $FranchiseTeamPayload<ExtArgs extends runtime.Types.Extensions.Inter
     logoUrl: string | null
     homeVenue: string
     homePitchType: string
+    leagueGroup: string | null
     managerId: string | null
     assistantId: string | null
     coManagersJson: string
@@ -4244,6 +4310,7 @@ export interface FranchiseTeamFieldRefs {
   readonly logoUrl: Prisma.FieldRef<"FranchiseTeam", 'String'>
   readonly homeVenue: Prisma.FieldRef<"FranchiseTeam", 'String'>
   readonly homePitchType: Prisma.FieldRef<"FranchiseTeam", 'String'>
+  readonly leagueGroup: Prisma.FieldRef<"FranchiseTeam", 'String'>
   readonly managerId: Prisma.FieldRef<"FranchiseTeam", 'String'>
   readonly assistantId: Prisma.FieldRef<"FranchiseTeam", 'String'>
   readonly coManagersJson: Prisma.FieldRef<"FranchiseTeam", 'String'>
