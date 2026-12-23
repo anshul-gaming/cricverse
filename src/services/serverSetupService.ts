@@ -802,6 +802,8 @@ export async function syncEftpServerStructure(opts: {
     topic: 'Share 2D match GIFs, super over finishes & season scorecards.',
   });
   await Promise.all([enforceUnverifiedDeny(generalCh), enforceUnverifiedDeny(botCmdsCh), enforceUnverifiedDeny(clipsCh)]);
+  // Lock slash commands (UseApplicationCommands) inside #general while preserving normal chat & Admin/Owner permissions.
+  await generalCh.permissionOverwrites.edit(guild.id, { UseApplicationCommands: false }).catch(() => {});
 
   // 3. STRICT ROLE-GATED PRIVATE TEAM WAR ROOMS (All Franchises)
   const warRooms: Array<{ code: string; channelId: string; roleId: string }> = [];
@@ -902,9 +904,8 @@ export async function syncEftpServerStructure(opts: {
             `**Private Commands For Your Franchise:**\n` +
             `• \`/retainables [team]\` — See all previous-season players you can retain & their stat ₹ prices\n` +
             `• \`/retain <player>\` & \`/release <player>\` — Lock your core (up to 5: 3 Capped IND, 1 Foreigner, 1 Uncapped IND; max ₹18 Cr; unused slots = 🪪 RTM Cards)\n` +
-            `• \`/lineup view\` — Preview your IRL broadcast Playing XI graphic with player portraits\n` +
-            `• \`/lineup set <11 comma-separated names>\` or \`/lineup auto\` — Set secret batting order & Impact Bench\n` +
-            `• \`/lineup captain\` / \`vicecaptain\` / \`keeper\` — Appoint matchday leadership\n` +
+            `• \`/lineup builder\` & \`/lineup order\` — **Interactive Click-and-Pick XI, Batting Order & Impact Subs Builder** *(no typing lists!)*\n` +
+            `• \`/lineup view\` / \`/lineup auto\` — Preview your broadcast Playing XI card or auto-pick optimal XI\n` +
             `• \`/tactics\` — Configure Powerplay/Middle/Death plans, 2D Field Setup & Bowling Line\n` +
             `• \`/comanager\` — Appoint Co-Managers & split Auction, Retentions, Lineup & Tactics duties\n\n` +
             `**Home Venue:** ${team.homeVenue} (${team.homePitchType})`
@@ -1034,9 +1035,8 @@ export async function syncEftpServerStructure(opts: {
         {
           name: '🔒 Phase 3: Secret War Room Prep (Use ONLY Inside Your War Room)',
           value:
-            '• `/lineup view` — Generate your IRL broadcast Playing XI card with real player photos\n' +
-            '• `/lineup set <11 names>` / `/lineup auto` — Set your exact batting order & Impact Subs\n' +
-            '• `/lineup captain` / `/lineup vicecaptain` / `/lineup keeper` — Assign team leadership\n' +
+            '• `/lineup builder` / `/lineup order` — Interactive dropdown Playing XI, Batting Order & C/VC/WK builder *(no typing!)*\n' +
+            '• `/lineup view` / `/lineup auto` — Generate your IRL broadcast Playing XI card with real player photos\n' +
             '• `/tactics` — Set Powerplay/Middle/Death aggression, 2D Field Preset & Bowling Line',
         },
         {

@@ -274,18 +274,31 @@ export function buildSlashCommands() {
             .addSubcommand((sc) => sc.setName('leave').setDescription('Step down voluntarily from your Co-Manager position')),
         new SlashCommandBuilder()
             .setName('lineup')
-            .setDescription('Manage your Playing XI, Impact Subs, Captain, Vice-Captain & Wicketkeeper')
+            .setDescription('Manage your Playing XI, Batting Order, Impact Subs, Captain, VC & WK')
             .addSubcommand((sc) => sc
             .setName('view')
-            .setDescription('View Playing XI & Impact Subs')
+            .setDescription('View Playing XI & Impact Subs broadcast graphic')
             .addStringOption((o) => o.setName('team').setDescription('Team code').setRequired(false).addChoices(...TEAM_CHOICES)))
+            .addSubcommand((sc) => sc
+            .setName('builder')
+            .setDescription('Interactive click-and-pick XI, Batting Order & C/VC/WK Builder (no typing!)')
+            .addStringOption((o) => o
+            .setName('tab')
+            .setDescription('Opening tab (Pick 11, Batting Order, or C/VC/WK & Subs)')
+            .setRequired(false)
+            .addChoices({ name: '✅ Pick 11 Players', value: 'XI' }, { name: '↕️ Drag / Set Batting Order (#1–#11)', value: 'ORDER' }, { name: '👑 Captain, VC, WK & Impact Subs', value: 'ROLES' }))
+            .addStringOption((o) => o.setName('team').setDescription('Admin override: team').setRequired(false).addChoices(...TEAM_CHOICES)))
+            .addSubcommand((sc) => sc
+            .setName('order')
+            .setDescription('Quickly reorder Playing XI Batting Positions (#1–#11) with dropdowns & buttons')
+            .addStringOption((o) => o.setName('team').setDescription('Admin override: team').setRequired(false).addChoices(...TEAM_CHOICES)))
             .addSubcommand((sc) => sc
             .setName('auto')
             .setDescription('Auto-pick the strongest balanced Playing XI (max 4 OS in XI, 5th allowed as Impact Player)')
             .addStringOption((o) => o.setName('team').setDescription('Admin override: team').setRequired(false).addChoices(...TEAM_CHOICES)))
             .addSubcommand((sc) => sc
             .setName('set')
-            .setDescription('Set exact 11-player batting order (comma-separated player names)')
+            .setDescription('(Advanced CSV) Set exact 11-player batting order with comma-separated names')
             .addStringOption((o) => o.setName('players').setDescription('11 comma-separated player names').setRequired(true))
             .addStringOption((o) => o.setName('team').setDescription('Admin override: team').setRequired(false).addChoices(...TEAM_CHOICES)))
             .addSubcommand((sc) => sc

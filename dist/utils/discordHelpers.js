@@ -94,6 +94,26 @@ export async function replySource(src, payload) {
         await src.reply(payload);
     }
 }
+export const GENERAL_COMMANDS_LOCKED_MSG = '🚫 Commands are locked in `#general`! Please use `#bot-commands` or your `#war-room`.';
+export function isGeneralChannel(channel) {
+    const raw = channel?.name;
+    if (!raw)
+        return false;
+    const norm = raw.toLowerCase().replace(/[^a-z0-9-]+/g, '').replace(/^-+|-+$/g, '');
+    return norm === 'general' || norm === 'general-chat' || norm === 'generalchat';
+}
+export function isGeneralCommandAttempt(content) {
+    const trimmed = content.trim();
+    if (!trimmed)
+        return false;
+    if (!/^[-/!?.,$][a-z]{2,}/i.test(trimmed))
+        return false;
+    if (/^\/(?:gen|hj|lh|nm|nbr|pos|neg|srs|tw|cw)$/i.test(trimmed))
+        return false;
+    if (/^\.(?:com|net|org|gg|io|in|co|uk)\b/i.test(trimmed))
+        return false;
+    return true;
+}
 export async function deferIfSlash(src, ephemeral = false) {
     if (src instanceof ChatInputCommandInteraction && !src.deferred && !src.replied) {
         await src.deferReply({ ephemeral }).catch(() => { });

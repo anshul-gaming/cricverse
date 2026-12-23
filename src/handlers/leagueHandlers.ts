@@ -22,6 +22,7 @@ import {
   DEFAULT_MAX_CAPPED_INDIAN_RETENTIONS,
   DEFAULT_MAX_UNCAPPED_RETENTIONS,
   MAX_RETENTION_PRICE_LAKHS,
+  MAX_XI_OVERSEAS,
   PITCH_DESCRIPTIONS,
   classifyCoreRetentionBucket,
   computeStatBasedRetentionPriceLakhs,
@@ -102,6 +103,8 @@ import {
   parseTeamTactics,
   resolveAuthorizedTeam,
   resolvePlannedOverTactics,
+  resolveTeamXiAndSubs,
+  setPlayingXiFromIds,
   setPlayingXiFromNames,
   type BatterIntentOption,
   type BatterTempoOption,
@@ -153,7 +156,8 @@ export async function cmdHelp(src: CommandSource): Promise<void> {
           '• `/squad [team]` (`-squad csk`) — Full roster, staff & purse\n' +
           '• `/trade propose|list|accept|reject|cancel` (`-trade ...`) — **Trade Window!** Swap players or do cash deals cleanly inside `#player-trades`\n' +
           '• `/comanager [assign|work|remove|leave]` (`-comanager`) — Appoint Co-Managers & distribute Auction, Retentions, Lineup & Tactics duties!\n' +
-          '• `/lineup view|auto|set|captain|vicecaptain|keeper` — **Private!** Generates IRL Playing XI graphic with player photos\n' +
+          '• `/lineup builder` / `/lineup order` (`-lineup edit`, `-lineup order`) — **Click-and-Pick XI Builder & Drag Batting Order** *(no typing lists!)*\n' +
+          '• `/lineup view|auto` (`-lineup`) — Broadcast XI PNG graphic & Auto-Optimal XI *(max 4 Overseas + 5th Impact Sub)*\n' +
           '• `/tactics` (`-tactics`) — **Private War Room** phase tactics, per-batter tempo/intent, per-bowler fields/plans, vs-batsman matchups & Over 1–20 planner',
       },
       {
@@ -925,20 +929,15 @@ export async function cmdLineupView(src: CommandSource, teamArg?: string): Promi
 
   await deferIfSlash(src, outsideWarRoom);
 
-  const byId = new Map(team.roster.map((r) => [r.playerId, r.player]));
-  const savedXi = parseJsonIdList(team.playingXiJson)
-    .map((id) => byId.get(id))
-    .filter((p): p is NonNullable<typeof p> => Boolean(p));
-  const savedSubs = parseJsonIdList(team.impactSubsJson)
-    .map((id) => byId.get(id))
-    .filter((p): p is NonNullable<typeof p> => Boolean(p));
-  const fallback = buildAutoPlayingXi(team.roster);
+  const payload = await buildLineupCardPayload(team, { outsideWarRoom });
+  await replySource(src, { ...payload, ephemeral: outsideWarRoom });
+}
 
-  const xi = savedXi.length > 0 ? savedXi : fallback.xi;
-  const subs = savedSubs.length > 0 ? savedSubs : fallback.impactSubs;
-  const capId = team.captainPlayerId || fallback.captainId;
-  const vcId = team.viceCaptainPlayerId || fallback.viceCaptainId;
-  const wkId = team.wicketkeeperPlayerId || fallback.wicketkeeperId;
+export async function buildLineupCardPayload(
+  team: NonNullable<Awaited<ReturnType<typeof getTeamWithSquad>>>,
+  opts: { outsideWarRoom?: boolean } = {}
+) {
+  const { xi, subs, capId, vcId, wkId, isSavedCustom } = resolveTeamXiAndSubs(team);
 
   const xiText = xi
     .map((p, i) => {
@@ -963,7 +962,7 @@ export async function cmdLineupView(src: CommandSource, teamArg?: string): Promi
     name: team.name,
     colorHex: team.colorHex,
     logoUrl: team.logoUrl,
-    subtitle: `${savedXi.length > 0 ? 'CONFIDENTIAL MANAGER XI' : 'AUTO-OPTIMAL XI'} • HOME: ${team.homeVenue}`,
+    subtitle: `${isSavedCustom ? 'CONFIDENTIAL MANAGER XI' : 'AUTO-OPTIMAL XI'} • HOME: ${team.homeVenue}`,
     badgeText: `${team.code} PLAYING XI`,
     xi: mapPlayersToLineupCard(xi, { captainId: capId, viceCaptainId: vcId, keeperId: wkId }),
     subs: mapPlayersToLineupCard(subs, {}),
@@ -975,11 +974,11 @@ export async function cmdLineupView(src: CommandSource, teamArg?: string): Promi
     .setColor(team.colorHex as `#${string}`)
     .setTitle(`🔒 Playing XI Showcase — ${team.emoji} ${team.name}`)
     .setDescription(
-      (savedXi.length > 0
+      (isSavedCustom
         ? '*Custom Manager XI*'
-        : '*Auto-Generated Optimal XI (save with `/lineup auto` or `/lineup set`)*') +
-        `\n✈️ **Starting XI Overseas:** **${xiOsCount}/4** *(5th Overseas may enter as your 1 Impact Player)*` +
-        (outsideWarRoom && team.officeChannelId
+        : '*Auto-Generated Optimal XI (tap **Pick 11** or **Batting Order** below to customize!)*') +
+        `\n✈️ **Starting XI Overseas:** **${xiOsCount}/${MAX_XI_OVERSEAS}** *(5th Overseas may enter as your 1 Impact Player)*` +
+        (opts.outsideWarRoom && team.officeChannelId
           ? `\n📌 *Private tip: Manage your lineup inside <#${team.officeChannelId}>.*`
           : '')
     )
@@ -995,7 +994,365 @@ export async function cmdLineupView(src: CommandSource, teamArg?: string): Promi
     embed.setImage(`attachment://${fileName}`);
   }
 
-  await replySource(src, { embeds: [embed], files, ephemeral: outsideWarRoom });
+  const quickActions = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(`lubtn:tab:XI:${team.id}`).setLabel('Pick 11 Players').setEmoji('✅').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId(`lubtn:tab:ORDER:${team.id}`).setLabel('Batting Order').setEmoji('↕️').setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(`lubtn:tab:ROLES:${team.id}`).setLabel('C / VC / WK & Subs').setEmoji('👑').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(`lubtn:auto:${team.id}`).setLabel('Auto Best XI').setEmoji('⚡').setStyle(ButtonStyle.Secondary)
+  );
+
+  return { embeds: [embed], files, components: [quickActions] };
+}
+
+export type LineupBuilderTab = 'XI' | 'ORDER' | 'ROLES';
+
+export interface BuildLineupBuilderOptions {
+  tab?: LineupBuilderTab;
+  selectedPlayerId?: string;
+  notice?: string;
+}
+
+export async function buildLineupBuilderPayload(teamId: string, opts: BuildLineupBuilderOptions = {}) {
+  const team = await prisma.franchiseTeam.findUnique({
+    where: { id: teamId },
+    include: { roster: { include: { player: true } } },
+  });
+  if (!team) {
+    return {
+      content: '❌ Franchise not found.',
+      embeds: [],
+      components: [],
+      files: [],
+    };
+  }
+
+  const tab: LineupBuilderTab = opts.tab || 'ORDER';
+  const { xi, subs, bench, capId, vcId, wkId, isSavedCustom } = resolveTeamXiAndSubs(team);
+  const xiOsCount = xi.filter((p) => p.isOverseas).length;
+  const subSet = new Set(subs.map((s) => s.id));
+
+  const selectedPlayer =
+    (opts.selectedPlayerId && xi.find((p) => p.id === opts.selectedPlayerId)) ||
+    xi[0] ||
+    null;
+  const selectedIdx = selectedPlayer ? xi.findIndex((p) => p.id === selectedPlayer.id) : -1;
+
+  const xiLines = xi
+    .map((p, i) => {
+      const isSelected = tab === 'ORDER' && selectedPlayer?.id === p.id;
+      const tags = [
+        p.id === capId ? '(C)' : '',
+        p.id === vcId ? '(VC)' : '',
+        p.id === wkId ? '(WK)' : '',
+        p.isOverseas ? '✈️' : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+      const prefix = isSelected ? '▶ ' : '';
+      const suffix = isSelected ? ' ◀ MOVING' : '';
+      return `${prefix}\`${String(i + 1).padStart(2, '0')}\` **${p.name}** ${tags} — ${formatPlayerRoleTag(p)} (OVR ${p.overallRating})${suffix}`;
+    })
+    .join('\n');
+
+  const benchPreview =
+    bench.length > 0
+      ? bench
+          .slice()
+          .sort((a, b) => Number(subSet.has(b.id)) - Number(subSet.has(a.id)) || b.overallRating - a.overallRating)
+          .slice(0, 14)
+          .map((p) => `${subSet.has(p.id) ? '🔄' : '•'} ${p.name}${p.isOverseas ? ' ✈️' : ''} (${formatPlayerRoleTag(p)} ${p.overallRating})`)
+          .join(', ')
+      : '*No extra bench players*';
+
+  const navRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`lubtn:tab:XI:${team.id}`)
+      .setLabel('Pick 11')
+      .setEmoji('✅')
+      .setStyle(tab === 'XI' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId(`lubtn:tab:ORDER:${team.id}`)
+      .setLabel('Batting Order')
+      .setEmoji('↕️')
+      .setStyle(tab === 'ORDER' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId(`lubtn:tab:ROLES:${team.id}`)
+      .setLabel('C / VC / WK & Subs')
+      .setEmoji('👑')
+      .setStyle(tab === 'ROLES' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId(`lubtn:auto:${team.id}`)
+      .setLabel('Auto Best XI')
+      .setEmoji('⚡')
+      .setStyle(ButtonStyle.Success),
+    new ButtonBuilder()
+      .setCustomId(`lubtn:card:${team.id}`)
+      .setLabel('View Card')
+      .setEmoji('👁️')
+      .setStyle(ButtonStyle.Secondary)
+  );
+
+  const tabHint =
+    tab === 'ORDER'
+      ? 'Pick any XI player below, then drop them straight into **Batting Slot #1–#11** or tap **⬆️ / ⬇️**!'
+      : tab === 'XI'
+      ? 'Open the dropdown below: your current 11 are already checked — uncheck outgoing players & check replacements!'
+      : 'Pick **Captain**, **Vice-Captain**, **Wicketkeeper**, and up to **5 Impact Player Bench** options below!';
+
+  const embed = new EmbedBuilder()
+    .setColor(team.colorHex as `#${string}`)
+    .setTitle(`🛠️ Lineup & Batting Order Builder — ${team.emoji} ${team.name}`)
+    .setDescription(
+      (opts.notice ? `${opts.notice}\n\n` : '') +
+        `**Mode:** ${isSavedCustom ? 'Saved Custom XI' : 'Auto-Optimal Baseline'} • ` +
+        `✈️ **Starting XI Overseas:** **${xiOsCount}/${MAX_XI_OVERSEAS}**\n` +
+        `💡 *${tabHint}*`
+    )
+    .addFields(
+      { name: `🏏 Batting Order (${xi.length}/11)`, value: xiLines || '*No players in squad yet*' },
+      { name: `🔄 Impact Bench & Reserves (🔄 = Active Sub)`, value: benchPreview.slice(0, 1020) }
+    );
+
+  const components: any[] = [];
+
+  if (tab === 'ORDER' && xi.length > 0 && selectedPlayer) {
+    const rowPickSlot = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId(`lussel:pick:${team.id}`)
+        .setPlaceholder(`1️⃣ Select XI Player to Move (Active: #${selectedIdx + 1} ${selectedPlayer.name})`.slice(0, 140))
+        .addOptions(
+          xi.map((p, i) => ({
+            label: `#${i + 1} ${p.name}${p.isOverseas ? ' ✈️' : ''}`.slice(0, 95),
+            value: p.id,
+            description: `${formatPlayerRoleTag(p)} • OVR ${p.overallRating}`.slice(0, 95),
+            default: p.id === selectedPlayer.id,
+          }))
+        )
+    );
+
+    const rowDropSlot = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId(`lussel:slot:${team.id}:${selectedPlayer.id}`)
+        .setPlaceholder(`2️⃣ Move ${selectedPlayer.name} directly to batting #1–#${xi.length}...`.slice(0, 140))
+        .addOptions(
+          xi.map((occupant, i) => {
+            const slotHint = i === 0 || i === 1 ? 'Opener' : i <= 3 ? 'Top Order' : i <= 6 ? 'Middle' : 'Lower';
+            return {
+              label: `Drop at #${i + 1} (${slotHint}) — currently ${occupant.name}`.slice(0, 95),
+              value: String(i),
+              description: i === selectedIdx ? 'Current slot' : `Moves ${selectedPlayer.name} into slot #${i + 1}`.slice(0, 95),
+              default: i === selectedIdx,
+            };
+          })
+        )
+    );
+
+    const rowMoveBtns = new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder()
+        .setCustomId(`lubtn:move:TOP:${team.id}:${selectedPlayer.id}`)
+        .setLabel('#1 Top')
+        .setEmoji('⏫')
+        .setStyle(ButtonStyle.Secondary)
+        .setDisabled(selectedIdx <= 0),
+      new ButtonBuilder()
+        .setCustomId(`lubtn:move:UP:${team.id}:${selectedPlayer.id}`)
+        .setLabel('Up (-1)')
+        .setEmoji('⬆️')
+        .setStyle(ButtonStyle.Primary)
+        .setDisabled(selectedIdx <= 0),
+      new ButtonBuilder()
+        .setCustomId(`lubtn:move:DOWN:${team.id}:${selectedPlayer.id}`)
+        .setLabel('Down (+1)')
+        .setEmoji('⬇️')
+        .setStyle(ButtonStyle.Primary)
+        .setDisabled(selectedIdx >= xi.length - 1),
+      new ButtonBuilder()
+        .setCustomId(`lubtn:move:BOTTOM:${team.id}:${selectedPlayer.id}`)
+        .setLabel(`#${xi.length} Tail`)
+        .setEmoji('⏬')
+        .setStyle(ButtonStyle.Secondary)
+        .setDisabled(selectedIdx >= xi.length - 1)
+    );
+
+    components.push(rowPickSlot, rowDropSlot, rowMoveBtns);
+
+    if (xi.length > 1) {
+      const swapCandidates = xi
+        .map((p, i) => ({ p, slot: i + 1 }))
+        .filter((entry) => entry.p.id !== selectedPlayer.id);
+      if (swapCandidates.length > 0) {
+        const rowSwap = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+          new StringSelectMenuBuilder()
+            .setCustomId(`lussel:swap:${team.id}:${selectedPlayer.id}`)
+            .setPlaceholder(`🔁 Quick Swap #${selectedIdx + 1} ${selectedPlayer.name} ↔ another player...`.slice(0, 140))
+            .addOptions(
+              swapCandidates.map(({ p, slot }) => ({
+                label: `Swap with #${slot} ${p.name}${p.isOverseas ? ' ✈️' : ''}`.slice(0, 95),
+                value: p.id,
+                description: `${formatPlayerRoleTag(p)} • OVR ${p.overallRating}`.slice(0, 95),
+              }))
+            )
+        );
+        components.push(rowSwap);
+      }
+    }
+  } else if (tab === 'XI' && team.roster.length > 0) {
+    const xiSet = new Set(xi.map((p) => p.id));
+    const sortedBench = bench
+      .slice()
+      .sort((a, b) => Number(subSet.has(b.id)) - Number(subSet.has(a.id)) || b.overallRating - a.overallRating);
+    const selectPool = [...xi, ...sortedBench].slice(0, 25);
+    const pickCount = Math.min(11, selectPool.length);
+
+    const rowPickXi = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId(`lussel:xi:${team.id}`)
+        .setPlaceholder(`Tap to check/uncheck ${pickCount} Playing XI players (Max ${MAX_XI_OVERSEAS} ✈️ OS)`.slice(0, 140))
+        .setMinValues(pickCount)
+        .setMaxValues(pickCount)
+        .addOptions(
+          selectPool.map((p) => {
+            const idx = xi.findIndex((x) => x.id === p.id);
+            const tag = idx >= 0 ? `#${idx + 1} XI` : subSet.has(p.id) ? 'Sub' : 'Bench';
+            return {
+              label: `[${tag}] ${p.name}${p.isOverseas ? ' ✈️' : ''}`.slice(0, 95),
+              value: p.id,
+              description: `${formatPlayerRoleTag(p)} • BAT ${p.battingOvr} BWL ${p.bowlingOvr} • OVR ${p.overallRating}`.slice(0, 95),
+              default: xiSet.has(p.id),
+            };
+          })
+        )
+    );
+    components.push(rowPickXi);
+  } else if (tab === 'ROLES' && xi.length > 0) {
+    const rowCap = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId(`lussel:cap:${team.id}`)
+        .setPlaceholder(`Captain (C): ${xi.find((p) => p.id === capId)?.name || 'Select Captain'}`.slice(0, 140))
+        .addOptions(
+          xi.map((p, i) => ({
+            label: `©️ #${i + 1} ${p.name}`.slice(0, 95),
+            value: p.id,
+            description: `${formatPlayerRoleTag(p)} • OVR ${p.overallRating}`.slice(0, 95),
+            default: p.id === capId,
+          }))
+        )
+    );
+
+    const rowVc = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId(`lussel:vc:${team.id}`)
+        .setPlaceholder(`Vice-Captain (VC): ${xi.find((p) => p.id === vcId)?.name || 'Select VC'}`.slice(0, 140))
+        .addOptions(
+          xi.map((p, i) => ({
+            label: `VC #${i + 1} ${p.name}`.slice(0, 95),
+            value: p.id,
+            description: `${formatPlayerRoleTag(p)} • OVR ${p.overallRating}`.slice(0, 95),
+            default: p.id === vcId,
+          }))
+        )
+    );
+
+    const wkOrder = xi.slice().sort((a, b) => b.keepingOvr - a.keepingOvr);
+    const rowWk = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId(`lussel:wk:${team.id}`)
+        .setPlaceholder(`Wicketkeeper (WK): ${xi.find((p) => p.id === wkId)?.name || 'Select WK'}`.slice(0, 140))
+        .addOptions(
+          wkOrder.map((p) => ({
+            label: `🧤 ${p.name} (WK ${p.keepingOvr})`.slice(0, 95),
+            value: p.id,
+            description: `${formatPlayerRoleTag(p)} • OVR ${p.overallRating}`.slice(0, 95),
+            default: p.id === wkId,
+          }))
+        )
+    );
+
+    components.push(rowCap, rowVc, rowWk);
+
+    if (bench.length > 0) {
+      const benchChoices = bench
+        .slice()
+        .sort((a, b) => Number(subSet.has(b.id)) - Number(subSet.has(a.id)) || b.overallRating - a.overallRating)
+        .slice(0, 25);
+      const maxSubs = Math.min(5, benchChoices.length);
+      const rowSubs = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+        new StringSelectMenuBuilder()
+          .setCustomId(`lussel:subs:${team.id}`)
+          .setPlaceholder(`🔄 Impact Bench (Pick up to ${maxSubs} subs)`.slice(0, 140))
+          .setMinValues(0)
+          .setMaxValues(maxSubs)
+          .addOptions(
+            benchChoices.map((p) => ({
+              label: `${p.name}${p.isOverseas ? ' ✈️' : ''}`.slice(0, 95),
+              value: p.id,
+              description: `${formatPlayerRoleTag(p)} • OVR ${p.overallRating}`.slice(0, 95),
+              default: subSet.has(p.id),
+            }))
+          )
+      );
+      components.push(rowSubs);
+    }
+  }
+
+  components.push(navRow);
+
+  return {
+    embeds: [embed],
+    components,
+    files: [] as AttachmentBuilder[],
+  };
+}
+
+export async function cmdLineupBuilder(
+  src: CommandSource,
+  tab: LineupBuilderTab = 'XI',
+  teamArg?: string
+): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const user = getSourceUser(src);
+  const roleIds = getSourceRoleIds(src);
+  const { config, season } = await getOrCreateActiveSeason(guildId);
+  const isAdmin = isStaffOrAdmin(src, config.staffRoleId);
+
+  const outsideWarRoom = Boolean(
+    !src.channel || !('name' in src.channel) || !src.channel.name?.toLowerCase().includes('war-room')
+  );
+  await deferIfSlash(src, outsideWarRoom);
+
+  const { team, error } = await resolveAuthorizedTeam(
+    season.id,
+    user.id,
+    isAdmin,
+    teamArg,
+    roleIds,
+    'LINEUP',
+    src.channelId
+  );
+  if (!team) {
+    await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
+    return;
+  }
+  if (team.roster.length === 0) {
+    await replySource(src, {
+      content: `❌ **${team.code}** has no players in its squad yet.`,
+      ephemeral: true,
+    });
+    return;
+  }
+
+  const teamOutsideRoom = Boolean(team.officeChannelId && src.channelId !== team.officeChannelId);
+  if (teamOutsideRoom && !(src instanceof ChatInputCommandInteraction)) {
+    await replySource(
+      src,
+      `🔒 Lineups are private! Use your franchise war room <#${team.officeChannelId}> or run slash \`/lineup builder\` to edit privately.`
+    );
+    return;
+  }
+
+  const payload = await buildLineupBuilderPayload(team.id, { tab });
+  await replySource(src, { ...payload, ephemeral: teamOutsideRoom });
 }
 
 export async function cmdLineupAuto(src: CommandSource, teamArg?: string): Promise<void> {

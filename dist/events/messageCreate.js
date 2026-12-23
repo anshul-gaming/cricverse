@@ -3,9 +3,9 @@ import { FRANCHISE_MAP } from '../config/teams.js';
 import { prisma } from '../database/prisma.js';
 import { beginPendingAuctionBid, getPendingSeasonIdForChannel, placeAuctionBid, } from '../services/auctionService.js';
 import { handleCricVerseGitPull, handleCricVerseGitPullBack } from '../services/gitService.js';
-import { isAuctionHallChannel, isOwnerUser } from '../utils/discordHelpers.js';
+import { GENERAL_COMMANDS_LOCKED_MSG, isAuctionHallChannel, isGeneralChannel, isGeneralCommandAttempt, isOwnerUser, } from '../utils/discordHelpers.js';
 import { logger } from '../utils/logger.js';
-import { cmdCoManagerAssign, cmdCoManagerLeave, cmdCoManagerPanel, cmdCoManagerRemove, cmdCoManagerWork, cmdHelp, cmdIconBoard, cmdIconList, cmdIconPick, cmdIconRelease, cmdIconToggle, cmdLineupAuto, cmdLineupLeadership, cmdLineupSet, cmdLineupView, cmdPlayerSearch, cmdPlayerView, cmdRegister, cmdRelease, cmdRetain, cmdRetainables, cmdRetentionsList, cmdSetup, cmdSquad, cmdTactics, cmdTeamInfo, cmdTeams, cmdTradeList, cmdTradePropose, cmdTradeRespond, } from '../handlers/leagueHandlers.js';
+import { cmdCoManagerAssign, cmdCoManagerLeave, cmdCoManagerPanel, cmdCoManagerRemove, cmdCoManagerWork, cmdHelp, cmdIconBoard, cmdIconList, cmdIconPick, cmdIconRelease, cmdIconToggle, cmdLineupAuto, cmdLineupBuilder, cmdLineupLeadership, cmdLineupSet, cmdLineupView, cmdPlayerSearch, cmdPlayerView, cmdRegister, cmdRelease, cmdRetain, cmdRetainables, cmdRetentionsList, cmdSetup, cmdSquad, cmdTactics, cmdTeamInfo, cmdTeams, cmdTradeList, cmdTradePropose, cmdTradeRespond, } from '../handlers/leagueHandlers.js';
 import { cmdAuctionBidder, cmdAuctionContinue, cmdAuctionHelper, cmdAuctionNext, cmdAuctionNominate, cmdAuctionPause, cmdAuctionPick, cmdAuctionPoolMode, cmdAuctionPools, cmdAuctionRoomLock, cmdAuctionSneakPeek, cmdAuctionSold, cmdAuctionStart, cmdAuctionStatus, cmdAuctionStop, cmdAuctionTimer, cmdAuctionUnsold, cmdBid, cmdCaps, cmdFantasyLb, cmdFantasyMy, cmdFantasyPick, cmdMatchFriendly, cmdMatchScorecard, cmdMatchSim, cmdOdds, cmdPredictPlace, cmdPredictWallet, cmdScheduleGenerate, cmdScheduleList, cmdSchedulePlayoffs, cmdStandings, } from '../handlers/auctionAndMatchHandlers.js';
 import { cmdAdminAdvisor, cmdAdminAssign, cmdAdminAssistant, cmdAdminAutoFillSquads, cmdAdminLoadEftp, cmdAdminLockRetentions, cmdAdminMegaAuction, cmdAdminNewSeason, cmdAdminPurse, cmdAdminRegistration, cmdAdminResetAuction, cmdAdminSack, cmdAdminSetLogo, cmdAdminStimulus, cmdAdminTrades, } from '../handlers/adminHandlers.js';
 const PREFIX = '-';
@@ -78,6 +78,20 @@ export async function onMessageCreate(message) {
                 return;
         }
         await message.delete().catch(() => { });
+        return;
+    }
+    const inGeneral = isGeneralChannel('name' in message.channel ? { name: message.channel.name } : null);
+    if (inGeneral && !isOwner && isGeneralCommandAttempt(content)) {
+        await message.delete().catch(() => { });
+        if ('send' in message.channel) {
+            await message.channel
+                .send({
+                content: `<@${message.author.id}> ${GENERAL_COMMANDS_LOCKED_MSG}`,
+                allowedMentions: { users: [message.author.id] },
+            })
+                .then((m) => setTimeout(() => m.delete().catch(() => { }), 4500))
+                .catch(() => { });
+        }
         return;
     }
     if (!content.startsWith(PREFIX)) {
@@ -448,6 +462,15 @@ export async function onMessageCreate(message) {
                 const sub = args[0]?.toLowerCase();
                 if (!sub) {
                     await cmdLineupView(message);
+                }
+                else if (sub === 'builder' || sub === 'edit' || sub === 'pick') {
+                    await cmdLineupBuilder(message, 'XI', args[1]);
+                }
+                else if (sub === 'order' || sub === 'ord' || sub === 'sort') {
+                    await cmdLineupBuilder(message, 'ORDER', args[1]);
+                }
+                else if (sub === 'roles' || sub === 'subs' || sub === 'leadership') {
+                    await cmdLineupBuilder(message, 'ROLES', args[1]);
                 }
                 else if (sub === 'auto') {
                     await cmdLineupAuto(message, args[1]);

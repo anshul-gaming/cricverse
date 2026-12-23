@@ -487,19 +487,211 @@ export async function setPlayingXiFromNames(teamId, playerQueries) {
         message: `✅ Saved Playing XI batting order (${overseasCount}/${MAX_XI_OVERSEAS} Overseas in Starting XI; 5th Overseas allowed as Impact Player) for ${team.emoji} **${team.name}**!`,
     };
 }
-export async function assignTeamLeadershipRole(teamId, role, playerQuery) {
+export function resolveTeamXiAndSubs(team) {
+    const byId = new Map(team.roster.map((r) => [r.playerId, r.player]));
+    const savedXi = parseJsonIdList(team.playingXiJson)
+        .map((id) => byId.get(id))
+        .filter((p) => Boolean(p));
+    const savedSubs = parseJsonIdList(team.impactSubsJson)
+        .map((id) => byId.get(id))
+        .filter((p) => Boolean(p));
+    const fallback = buildAutoPlayingXi(team.roster);
+    const xi = savedXi.length > 0 ? savedXi : fallback.xi;
+    const xiSet = new Set(xi.map((p) => p.id));
+    const bench = team.roster.map((r) => r.player).filter((p) => !xiSet.has(p.id));
+    const subs = savedXi.length > 0 && savedSubs.length > 0
+        ? savedSubs.filter((p) => !xiSet.has(p.id))
+        : bench.slice().sort((a, b) => b.overallRating - a.overallRating).slice(0, 5);
+    const capId = team.captainPlayerId && xiSet.has(team.captainPlayerId) ? team.captainPlayerId : fallback.captainId;
+    const vcId = team.viceCaptainPlayerId && xiSet.has(team.viceCaptainPlayerId) ? team.viceCaptainPlayerId : fallback.viceCaptainId;
+    const wkId = team.wicketkeeperPlayerId && xiSet.has(team.wicketkeeperPlayerId) ? team.wicketkeeperPlayerId : fallback.wicketkeeperId;
+    return { xi, subs, bench, capId, vcId, wkId, isSavedCustom: savedXi.length > 0 };
+}
+function buildReconciledLineupUpdate(opts) {
+    const rosterIds = new Set(opts.team.roster.map((r) => r.playerId));
+    const cleanXiIds = opts.xiIds.filter((id, idx, arr) => rosterIds.has(id) && arr.indexOf(id) === idx);
+    const xiSet = new Set(cleanXiIds);
+    const byId = new Map(opts.team.roster.map((r) => [r.playerId, r.player]));
+    const xiPlayers = cleanXiIds.map((id) => byId.get(id)).filter(Boolean);
+    const subIds = opts.preferredSubIds && opts.preferredSubIds.length > 0
+        ? opts.preferredSubIds.filter((id, idx, arr) => rosterIds.has(id) && !xiSet.has(id) && arr.indexOf(id) === idx).slice(0, 5)
+        : opts.team.roster
+            .map((r) => r.player)
+            .filter((p) => !xiSet.has(p.id))
+            .sort((a, b) => b.overallRating - a.overallRating)
+            .slice(0, 5)
+            .map((p) => p.id);
+    const defaultWk = xiPlayers.find((p) => p.primaryRole === 'WICKETKEEPER')?.id || cleanXiIds[0] || null;
+    const defaultCap = cleanXiIds[0] || null;
+    const defaultVc = cleanXiIds.find((id) => id !== (opts.team.captainPlayerId && xiSet.has(opts.team.captainPlayerId) ? opts.team.captainPlayerId : defaultCap)) || null;
+    return {
+        playingXiJson: JSON.stringify(cleanXiIds),
+        impactSubsJson: JSON.stringify(subIds),
+        wicketkeeperPlayerId: opts.team.wicketkeeperPlayerId && xiSet.has(opts.team.wicketkeeperPlayerId) ? opts.team.wicketkeeperPlayerId : defaultWk,
+        captainPlayerId: opts.team.captainPlayerId && xiSet.has(opts.team.captainPlayerId) ? opts.team.captainPlayerId : defaultCap,
+        viceCaptainPlayerId: opts.team.viceCaptainPlayerId && xiSet.has(opts.team.viceCaptainPlayerId) ? opts.team.viceCaptainPlayerId : defaultVc,
+    };
+}
+export async function setPlayingXiFromIds(teamId, selectedPlayerIds) {
     const team = await prisma.franchiseTeam.findUnique({
         where: { id: teamId },
         include: { roster: { include: { player: true } } },
     });
     if (!team)
         return { success: false, message: '❌ Team not found.' };
-    const match = team.roster.find((r) => r.player.name.toLowerCase() === playerQuery.trim().toLowerCase() ||
-        r.player.name.toLowerCase().includes(playerQuery.trim().toLowerCase()));
+    const byId = new Map(team.roster.map((r) => [r.playerId, r.player]));
+    const chosenUnique = selectedPlayerIds.filter((id, idx, arr) => byId.has(id) && arr.indexOf(id) === idx);
+    const expectedCount = Math.min(11, team.roster.length);
+    if (chosenUnique.length !== expectedCount) {
+        return {
+            success: false,
+            message: `❌ Please select **${expectedCount}** unique players for your Starting XI (received ${chosenUnique.length}).`,
+        };
+    }
+    const chosenSet = new Set(chosenUnique);
+    const chosenPlayers = chosenUnique.map((id) => byId.get(id));
+    const overseasCount = chosenPlayers.filter((p) => p.isOverseas).length;
+    if (overseasCount > MAX_XI_OVERSEAS) {
+        return {
+            success: false,
+            message: `❌ Starting Playing XI can have at most **${MAX_XI_OVERSEAS} overseas players** (you picked ${overseasCount}). Keep a 5th Overseas on the Impact Bench!`,
+        };
+    }
+    // Preserve current batting order for players remaining in the XI; append newly added players at the end.
+    const currentXiIds = resolveTeamXiAndSubs(team).xi.map((p) => p.id);
+    const preservedOrder = currentXiIds.filter((id) => chosenSet.has(id));
+    const newlyAdded = chosenUnique.filter((id) => !preservedOrder.includes(id));
+    const nextXiIds = [...preservedOrder, ...newlyAdded];
+    const existingSavedSubs = parseJsonIdList(team.impactSubsJson);
+    await prisma.franchiseTeam.update({
+        where: { id: team.id },
+        data: buildReconciledLineupUpdate({
+            team,
+            xiIds: nextXiIds,
+            preferredSubIds: existingSavedSubs,
+        }),
+    });
+    return {
+        success: true,
+        message: `✅ Saved Playing ${nextXiIds.length} (**${overseasCount}/${MAX_XI_OVERSEAS} Overseas**) while keeping your batting order! Use **↕️ Batting Order** if you want to shift positions.`,
+    };
+}
+export async function reorderPlayingXiPlayer(teamId, playerId, move) {
+    const team = await prisma.franchiseTeam.findUnique({
+        where: { id: teamId },
+        include: { roster: { include: { player: true } } },
+    });
+    if (!team)
+        return { success: false, message: '❌ Team not found.' };
+    const resolved = resolveTeamXiAndSubs(team);
+    const ids = resolved.xi.map((p) => p.id);
+    const fromIdx = ids.indexOf(playerId);
+    if (fromIdx === -1) {
+        return { success: false, message: '❌ Selected player is not currently in your Starting XI.' };
+    }
+    let toIdx = fromIdx;
+    if (move === 'UP')
+        toIdx = Math.max(0, fromIdx - 1);
+    else if (move === 'DOWN')
+        toIdx = Math.min(ids.length - 1, fromIdx + 1);
+    else if (move === 'TOP')
+        toIdx = 0;
+    else if (move === 'BOTTOM')
+        toIdx = ids.length - 1;
+    else if (Number.isInteger(move))
+        toIdx = Math.max(0, Math.min(ids.length - 1, move));
+    if (fromIdx !== toIdx) {
+        const [moved] = ids.splice(fromIdx, 1);
+        ids.splice(toIdx, 0, moved);
+    }
+    const savedSubs = parseJsonIdList(team.impactSubsJson);
+    await prisma.franchiseTeam.update({
+        where: { id: team.id },
+        data: buildReconciledLineupUpdate({
+            team,
+            xiIds: ids,
+            preferredSubIds: savedSubs.length > 0 ? savedSubs : resolved.subs.map((p) => p.id),
+        }),
+    });
+    const playerName = team.roster.find((r) => r.playerId === playerId)?.player.name || 'Player';
+    return {
+        success: true,
+        message: `↕️ Moved **${playerName}** to **#${toIdx + 1}** in batting order.`,
+    };
+}
+export async function swapPlayingXiPlayers(teamId, playerAId, playerBId) {
+    const team = await prisma.franchiseTeam.findUnique({
+        where: { id: teamId },
+        include: { roster: { include: { player: true } } },
+    });
+    if (!team)
+        return { success: false, message: '❌ Team not found.' };
+    const resolved = resolveTeamXiAndSubs(team);
+    const ids = resolved.xi.map((p) => p.id);
+    const idxA = ids.indexOf(playerAId);
+    const idxB = ids.indexOf(playerBId);
+    if (idxA === -1 || idxB === -1) {
+        return { success: false, message: '❌ Both players must be in your Starting XI to swap slots.' };
+    }
+    if (idxA === idxB) {
+        return { success: true, message: 'ℹ️ That player is already in that slot.' };
+    }
+    [ids[idxA], ids[idxB]] = [ids[idxB], ids[idxA]];
+    const savedSubs = parseJsonIdList(team.impactSubsJson);
+    await prisma.franchiseTeam.update({
+        where: { id: team.id },
+        data: buildReconciledLineupUpdate({
+            team,
+            xiIds: ids,
+            preferredSubIds: savedSubs.length > 0 ? savedSubs : resolved.subs.map((p) => p.id),
+        }),
+    });
+    const nameA = team.roster.find((r) => r.playerId === playerAId)?.player.name || 'Player A';
+    const nameB = team.roster.find((r) => r.playerId === playerBId)?.player.name || 'Player B';
+    return {
+        success: true,
+        message: `🔁 Swapped **#${idxA + 1} ${nameA}** ↔ **#${idxB + 1} ${nameB}**.`,
+    };
+}
+export async function setImpactSubsFromIds(teamId, subIds) {
+    const team = await prisma.franchiseTeam.findUnique({
+        where: { id: teamId },
+        include: { roster: { include: { player: true } } },
+    });
+    if (!team)
+        return { success: false, message: '❌ Team not found.' };
+    const resolved = resolveTeamXiAndSubs(team);
+    const xiIds = resolved.xi.map((p) => p.id);
+    const xiSet = new Set(xiIds);
+    const rosterSet = new Set(team.roster.map((r) => r.playerId));
+    const cleanSubs = subIds.filter((id, idx, arr) => rosterSet.has(id) && !xiSet.has(id) && arr.indexOf(id) === idx).slice(0, 5);
+    await prisma.franchiseTeam.update({
+        where: { id: team.id },
+        data: {
+            ...(!resolved.isSavedCustom ? buildReconciledLineupUpdate({ team, xiIds, preferredSubIds: cleanSubs }) : {}),
+            impactSubsJson: JSON.stringify(cleanSubs),
+        },
+    });
+    return {
+        success: true,
+        message: `🔄 Saved **${cleanSubs.length}** Impact Bench options.`,
+    };
+}
+export async function assignTeamLeadershipRole(teamId, role, playerIdOrQuery) {
+    const team = await prisma.franchiseTeam.findUnique({
+        where: { id: teamId },
+        include: { roster: { include: { player: true } } },
+    });
+    if (!team)
+        return { success: false, message: '❌ Team not found.' };
+    const q = playerIdOrQuery.trim().toLowerCase();
+    const match = team.roster.find((r) => r.playerId === playerIdOrQuery) ||
+        team.roster.find((r) => r.player.name.toLowerCase() === q) ||
+        team.roster.find((r) => r.player.name.toLowerCase().includes(q));
     if (!match) {
         return {
             success: false,
-            message: `❌ Could not find \`${playerQuery}\` in ${team.emoji} **${team.name}**'s squad.`,
+            message: `❌ Could not find \`${playerIdOrQuery}\` in ${team.emoji} **${team.name}**'s squad.`,
         };
     }
     const data = role === 'CAPTAIN'
