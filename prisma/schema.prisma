@@ -128,6 +128,7 @@ model FranchiseTeam {
   logoUrl              String?
   homeVenue            String
   homePitchType        String             @default("BALANCED") // FLAT_HIGHWAY | PACE_BOUNCE | SPIN_TURNER | BALANCED
+  leagueGroup          String?            // G1 | G2 for 2-Group League Stage
   managerId            String?
   assistantId          String?
   coManagersJson       String             @default("[]")

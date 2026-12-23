@@ -78,7 +78,9 @@ import {
   cmdOdds,
   cmdPredictPlace,
   cmdPredictWallet,
+  cmdScheduleBracket,
   cmdScheduleGenerate,
+  cmdScheduleGroups,
   cmdScheduleList,
   cmdSchedulePlayoffs,
   cmdStandings,
@@ -600,9 +602,15 @@ export async function onMessageCreate(message: Message): Promise<void> {
 
       case 'schedule': {
         const sub = args[0]?.toLowerCase();
-        if (sub === 'generate' || sub === 'gen') {
-          const fmt = args[1]?.toUpperCase() === 'DOUBLE' ? 'DOUBLE' : 'SINGLE';
-          await cmdScheduleGenerate(message, fmt);
+        if (sub === 'generate' || sub === 'gen' || sub === 'reshuffle') {
+          const upper = args.map((a) => a.toUpperCase());
+          const fmt = upper.includes('SINGLE') ? 'SINGLE' : upper.includes('DOUBLE') ? 'DOUBLE' : 'GROUP_IPL';
+          const reshuffle = sub === 'reshuffle' || upper.includes('RESHUFFLE');
+          await cmdScheduleGenerate(message, fmt, reshuffle);
+        } else if (sub === 'groups' || sub === 'group') {
+          await cmdScheduleGroups(message);
+        } else if (sub === 'bracket') {
+          await cmdScheduleBracket(message);
         } else if (sub === 'playoffs') {
           await cmdSchedulePlayoffs(message);
         } else if (sub === 'results') {
@@ -612,6 +620,15 @@ export async function onMessageCreate(message: Message): Promise<void> {
         }
         return;
       }
+
+      case 'groups':
+        await cmdScheduleGroups(message);
+        return;
+
+      case 'bracket':
+      case 'playoffbracket':
+        await cmdScheduleBracket(message);
+        return;
 
       case 'fixtures':
         await cmdScheduleList(message, 'FIXTURES');

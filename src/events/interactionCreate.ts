@@ -155,7 +155,9 @@ import {
   cmdOdds,
   cmdPredictPlace,
   cmdPredictWallet,
+  cmdScheduleBracket,
   cmdScheduleGenerate,
+  cmdScheduleGroups,
   cmdScheduleList,
   cmdSchedulePlayoffs,
   cmdStandings,
@@ -511,8 +513,13 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         case 'schedule': {
           const sub = interaction.options.getSubcommand();
           if (sub === 'generate') {
-            const fmt = (interaction.options.getString('format') as 'SINGLE' | 'DOUBLE' | null) || 'SINGLE';
-            await cmdScheduleGenerate(interaction, fmt);
+            const fmt = (interaction.options.getString('format') as 'GROUP_IPL' | 'SINGLE' | 'DOUBLE' | null) || 'GROUP_IPL';
+            const reshuffle = interaction.options.getBoolean('reshuffle') ?? false;
+            await cmdScheduleGenerate(interaction, fmt, reshuffle);
+          } else if (sub === 'groups') {
+            await cmdScheduleGroups(interaction);
+          } else if (sub === 'bracket') {
+            await cmdScheduleBracket(interaction);
           } else if (sub === 'list') {
             await cmdScheduleList(interaction, 'FIXTURES');
           } else if (sub === 'results') {
