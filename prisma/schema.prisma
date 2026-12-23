@@ -30,6 +30,7 @@ model GuildConfig {
   antiPingEnabled       Boolean  @default(false)
   antiPingUserId        String?
   antiPingRuleId        String?
+  newspaperEnabled      Boolean  @default(true)
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 }

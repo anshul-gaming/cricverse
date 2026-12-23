@@ -111,6 +111,7 @@ import {
   cmdAdminLockRetentions,
   cmdAdminMegaAuction,
   cmdAdminNewSeason,
+  cmdAdminNewspaper,
   cmdAdminPostDocs,
   cmdAdminPostGuide,
   cmdAdminPostOwner,
@@ -1075,6 +1076,10 @@ export async function onMessageCreate(message: Message): Promise<void> {
           const arg0 = args[0]?.toLowerCase();
           const desired = arg0 ? ['on', 'true', 'enable', '1'].includes(arg0) ? true : ['off', 'false', 'disable', '0'].includes(arg0) ? false : undefined : undefined;
           await cmdAdminAntiPing(message, desired);
+        } else if (sub === 'newspaper' || sub === 'gazette' || sub === 'frontpage') {
+          const arg0 = args[0]?.toLowerCase();
+          const desired = arg0 ? ['on', 'true', 'enable', '1'].includes(arg0) ? true : ['off', 'false', 'disable', '0', 'previous', 'legacy'].includes(arg0) ? false : undefined : undefined;
+          await cmdAdminNewspaper(message, desired);
         } else {
           await cmdHelp(message);
         }
@@ -1086,6 +1091,14 @@ export async function onMessageCreate(message: Message): Promise<void> {
         const arg0 = args[0]?.toLowerCase();
         const desired = arg0 ? ['on', 'true', 'enable', '1'].includes(arg0) ? true : ['off', 'false', 'disable', '0'].includes(arg0) ? false : undefined : undefined;
         await cmdAdminAntiPing(message, desired);
+        return;
+      }
+
+      case 'newspaper':
+      case 'gazette': {
+        const arg0 = args[0]?.toLowerCase();
+        const desired = arg0 ? ['on', 'true', 'enable', '1'].includes(arg0) ? true : ['off', 'false', 'disable', '0', 'previous', 'legacy'].includes(arg0) ? false : undefined : undefined;
+        await cmdAdminNewspaper(message, desired);
         return;
       }
 

@@ -193,6 +193,7 @@ import {
   cmdAdminLockRetentions,
   cmdAdminMegaAuction,
   cmdAdminNewSeason,
+  cmdAdminNewspaper,
   cmdAdminPostDocs,
   cmdAdminPostGuide,
   cmdAdminPostOwner,
@@ -806,6 +807,8 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
             );
           } else if (sub === 'antiping') {
             await cmdAdminAntiPing(interaction, interaction.options.getBoolean('enabled') ?? undefined);
+          } else if (sub === 'newspaper') {
+            await cmdAdminNewspaper(interaction, interaction.options.getBoolean('enabled') ?? undefined);
           }
           return;
         }

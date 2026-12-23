@@ -562,6 +562,14 @@ export async function buildMatchdayDigestAndPotd(seasonId: string, matchday: num
     digestEmbed.addFields({ name: `🔥 Next Up — Matchday ${nextMd}`, value: nextLines.join('\n') });
   }
 
+  const gCfg = await prisma.guildConfig
+    .findUnique({ where: { guildId: season.guildId }, select: { newspaperEnabled: true } })
+    .catch(() => null);
+  const vLow = (variantRaw || '').trim().toLowerCase();
+  const forceOff = ['off', 'none', 'legacy', 'previous', 'disable', 'false'].includes(vLow);
+  const forceOn = Boolean(vLow && !forceOff);
+  const useNewspaper = forceOff ? false : forceOn ? true : gCfg?.newspaperEnabled !== false;
+
   const isPlayoffRound = mdFixtures.some((f) => ['QUALIFIER_1', 'ELIMINATOR_1', 'ELIMINATOR_2', 'ELIMINATOR_SF', 'ELIMINATOR', 'QUALIFIER_2', 'FINAL'].includes(f.stage));
   const resolvedVariant = resolveNewspaperVariant(
     variantRaw,
@@ -575,7 +583,8 @@ export async function buildMatchdayDigestAndPotd(seasonId: string, matchday: num
     wireStandingsLines.push(`NEXT MD ${nextMd}: ${nextFixtures[0].homeTeam.code} vs ${nextFixtures[0].awayTeam.code} (+${Math.max(0, nextFixtures.filter((x) => x.matchday === nextMd).length - 1)} more)`);
   }
 
-  const newspaperPng = await renderNewspaperFrontPage({
+  const newspaperPng = useNewspaper
+    ? await renderNewspaperFrontPage({
     variant: resolvedVariant,
     masthead: 'THE CRICVERSE GAZETTE',
     volumeText: `Vol. ${season.seasonNumber}, No. ${matchday}`,
@@ -608,7 +617,8 @@ export async function buildMatchdayDigestAndPotd(seasonId: string, matchday: num
     rightWireTitle: 'TITLE RACE & NEXT UP',
     rightWireLines: wireStandingsLines,
     footerImprint: `THE CRICVERSE GAZETTE • ${season.name.toUpperCase()} • PRINTED BY CRICVERSE PRESS`,
-  }).catch(() => null);
+  }).catch(() => null)
+    : null;
 
   if (newspaperPng) {
     digestEmbed.setImage('attachment://matchday_gazette.png');
