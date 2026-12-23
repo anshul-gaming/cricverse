@@ -71,6 +71,7 @@ export type MatchFixtureMinAggregateOutputType = {
   awayOvers: string | null
   scorecardJson: string | null
   messageId: string | null
+  scheduledAt: Date | null
   playedAt: Date | null
   createdAt: Date | null
 }
@@ -102,6 +103,7 @@ export type MatchFixtureMaxAggregateOutputType = {
   awayOvers: string | null
   scorecardJson: string | null
   messageId: string | null
+  scheduledAt: Date | null
   playedAt: Date | null
   createdAt: Date | null
 }
@@ -133,6 +135,7 @@ export type MatchFixtureCountAggregateOutputType = {
   awayOvers: number
   scorecardJson: number
   messageId: number
+  scheduledAt: number
   playedAt: number
   createdAt: number
   _all: number
@@ -184,6 +187,7 @@ export type MatchFixtureMinAggregateInputType = {
   awayOvers?: true
   scorecardJson?: true
   messageId?: true
+  scheduledAt?: true
   playedAt?: true
   createdAt?: true
 }
@@ -215,6 +219,7 @@ export type MatchFixtureMaxAggregateInputType = {
   awayOvers?: true
   scorecardJson?: true
   messageId?: true
+  scheduledAt?: true
   playedAt?: true
   createdAt?: true
 }
@@ -246,6 +251,7 @@ export type MatchFixtureCountAggregateInputType = {
   awayOvers?: true
   scorecardJson?: true
   messageId?: true
+  scheduledAt?: true
   playedAt?: true
   createdAt?: true
   _all?: true
@@ -364,6 +370,7 @@ export type MatchFixtureGroupByOutputType = {
   awayOvers: string | null
   scorecardJson: string | null
   messageId: string | null
+  scheduledAt: Date | null
   playedAt: Date | null
   createdAt: Date
   _count: MatchFixtureCountAggregateOutputType | null
@@ -418,6 +425,7 @@ export type MatchFixtureWhereInput = {
   awayOvers?: Prisma.StringNullableFilter<"MatchFixture"> | string | null
   scorecardJson?: Prisma.StringNullableFilter<"MatchFixture"> | string | null
   messageId?: Prisma.StringNullableFilter<"MatchFixture"> | string | null
+  scheduledAt?: Prisma.DateTimeNullableFilter<"MatchFixture"> | Date | string | null
   playedAt?: Prisma.DateTimeNullableFilter<"MatchFixture"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"MatchFixture"> | Date | string
   season?: Prisma.XOR<Prisma.LeagueSeasonScalarRelationFilter, Prisma.LeagueSeasonWhereInput>
@@ -452,6 +460,7 @@ export type MatchFixtureOrderByWithRelationInput = {
   awayOvers?: Prisma.SortOrderInput | Prisma.SortOrder
   scorecardJson?: Prisma.SortOrderInput | Prisma.SortOrder
   messageId?: Prisma.SortOrderInput | Prisma.SortOrder
+  scheduledAt?: Prisma.SortOrderInput | Prisma.SortOrder
   playedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   season?: Prisma.LeagueSeasonOrderByWithRelationInput
@@ -490,6 +499,7 @@ export type MatchFixtureWhereUniqueInput = Prisma.AtLeast<{
   awayOvers?: Prisma.StringNullableFilter<"MatchFixture"> | string | null
   scorecardJson?: Prisma.StringNullableFilter<"MatchFixture"> | string | null
   messageId?: Prisma.StringNullableFilter<"MatchFixture"> | string | null
+  scheduledAt?: Prisma.DateTimeNullableFilter<"MatchFixture"> | Date | string | null
   playedAt?: Prisma.DateTimeNullableFilter<"MatchFixture"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"MatchFixture"> | Date | string
   season?: Prisma.XOR<Prisma.LeagueSeasonScalarRelationFilter, Prisma.LeagueSeasonWhereInput>
@@ -524,6 +534,7 @@ export type MatchFixtureOrderByWithAggregationInput = {
   awayOvers?: Prisma.SortOrderInput | Prisma.SortOrder
   scorecardJson?: Prisma.SortOrderInput | Prisma.SortOrder
   messageId?: Prisma.SortOrderInput | Prisma.SortOrder
+  scheduledAt?: Prisma.SortOrderInput | Prisma.SortOrder
   playedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   _count?: Prisma.MatchFixtureCountOrderByAggregateInput
@@ -563,6 +574,7 @@ export type MatchFixtureScalarWhereWithAggregatesInput = {
   awayOvers?: Prisma.StringNullableWithAggregatesFilter<"MatchFixture"> | string | null
   scorecardJson?: Prisma.StringNullableWithAggregatesFilter<"MatchFixture"> | string | null
   messageId?: Prisma.StringNullableWithAggregatesFilter<"MatchFixture"> | string | null
+  scheduledAt?: Prisma.DateTimeNullableWithAggregatesFilter<"MatchFixture"> | Date | string | null
   playedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"MatchFixture"> | Date | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"MatchFixture"> | Date | string
 }
@@ -591,6 +603,7 @@ export type MatchFixtureCreateInput = {
   awayOvers?: string | null
   scorecardJson?: string | null
   messageId?: string | null
+  scheduledAt?: Date | string | null
   playedAt?: Date | string | null
   createdAt?: Date | string
   season: Prisma.LeagueSeasonCreateNestedOneWithoutFixturesInput
@@ -625,6 +638,7 @@ export type MatchFixtureUncheckedCreateInput = {
   awayOvers?: string | null
   scorecardJson?: string | null
   messageId?: string | null
+  scheduledAt?: Date | string | null
   playedAt?: Date | string | null
   createdAt?: Date | string
 }
@@ -653,6 +667,7 @@ export type MatchFixtureUpdateInput = {
   awayOvers?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   scorecardJson?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   messageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scheduledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   playedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   season?: Prisma.LeagueSeasonUpdateOneRequiredWithoutFixturesNestedInput
@@ -687,6 +702,7 @@ export type MatchFixtureUncheckedUpdateInput = {
   awayOvers?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   scorecardJson?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   messageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scheduledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   playedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -718,6 +734,7 @@ export type MatchFixtureCreateManyInput = {
   awayOvers?: string | null
   scorecardJson?: string | null
   messageId?: string | null
+  scheduledAt?: Date | string | null
   playedAt?: Date | string | null
   createdAt?: Date | string
 }
@@ -746,6 +763,7 @@ export type MatchFixtureUpdateManyMutationInput = {
   awayOvers?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   scorecardJson?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   messageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scheduledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   playedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -777,6 +795,7 @@ export type MatchFixtureUncheckedUpdateManyInput = {
   awayOvers?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   scorecardJson?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   messageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scheduledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   playedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -823,6 +842,7 @@ export type MatchFixtureCountOrderByAggregateInput = {
   awayOvers?: Prisma.SortOrder
   scorecardJson?: Prisma.SortOrder
   messageId?: Prisma.SortOrder
+  scheduledAt?: Prisma.SortOrder
   playedAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
@@ -863,6 +883,7 @@ export type MatchFixtureMaxOrderByAggregateInput = {
   awayOvers?: Prisma.SortOrder
   scorecardJson?: Prisma.SortOrder
   messageId?: Prisma.SortOrder
+  scheduledAt?: Prisma.SortOrder
   playedAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
@@ -894,6 +915,7 @@ export type MatchFixtureMinOrderByAggregateInput = {
   awayOvers?: Prisma.SortOrder
   scorecardJson?: Prisma.SortOrder
   messageId?: Prisma.SortOrder
+  scheduledAt?: Prisma.SortOrder
   playedAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
@@ -1057,6 +1079,7 @@ export type MatchFixtureCreateWithoutSeasonInput = {
   awayOvers?: string | null
   scorecardJson?: string | null
   messageId?: string | null
+  scheduledAt?: Date | string | null
   playedAt?: Date | string | null
   createdAt?: Date | string
   homeTeam: Prisma.FranchiseTeamCreateNestedOneWithoutHomeFixturesInput
@@ -1089,6 +1112,7 @@ export type MatchFixtureUncheckedCreateWithoutSeasonInput = {
   awayOvers?: string | null
   scorecardJson?: string | null
   messageId?: string | null
+  scheduledAt?: Date | string | null
   playedAt?: Date | string | null
   createdAt?: Date | string
 }
@@ -1149,6 +1173,7 @@ export type MatchFixtureScalarWhereInput = {
   awayOvers?: Prisma.StringNullableFilter<"MatchFixture"> | string | null
   scorecardJson?: Prisma.StringNullableFilter<"MatchFixture"> | string | null
   messageId?: Prisma.StringNullableFilter<"MatchFixture"> | string | null
+  scheduledAt?: Prisma.DateTimeNullableFilter<"MatchFixture"> | Date | string | null
   playedAt?: Prisma.DateTimeNullableFilter<"MatchFixture"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"MatchFixture"> | Date | string
 }
@@ -1177,6 +1202,7 @@ export type MatchFixtureCreateWithoutHomeTeamInput = {
   awayOvers?: string | null
   scorecardJson?: string | null
   messageId?: string | null
+  scheduledAt?: Date | string | null
   playedAt?: Date | string | null
   createdAt?: Date | string
   season: Prisma.LeagueSeasonCreateNestedOneWithoutFixturesInput
@@ -1209,6 +1235,7 @@ export type MatchFixtureUncheckedCreateWithoutHomeTeamInput = {
   awayOvers?: string | null
   scorecardJson?: string | null
   messageId?: string | null
+  scheduledAt?: Date | string | null
   playedAt?: Date | string | null
   createdAt?: Date | string
 }
@@ -1247,6 +1274,7 @@ export type MatchFixtureCreateWithoutAwayTeamInput = {
   awayOvers?: string | null
   scorecardJson?: string | null
   messageId?: string | null
+  scheduledAt?: Date | string | null
   playedAt?: Date | string | null
   createdAt?: Date | string
   season: Prisma.LeagueSeasonCreateNestedOneWithoutFixturesInput
@@ -1279,6 +1307,7 @@ export type MatchFixtureUncheckedCreateWithoutAwayTeamInput = {
   awayOvers?: string | null
   scorecardJson?: string | null
   messageId?: string | null
+  scheduledAt?: Date | string | null
   playedAt?: Date | string | null
   createdAt?: Date | string
 }
@@ -1351,6 +1380,7 @@ export type MatchFixtureCreateManySeasonInput = {
   awayOvers?: string | null
   scorecardJson?: string | null
   messageId?: string | null
+  scheduledAt?: Date | string | null
   playedAt?: Date | string | null
   createdAt?: Date | string
 }
@@ -1379,6 +1409,7 @@ export type MatchFixtureUpdateWithoutSeasonInput = {
   awayOvers?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   scorecardJson?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   messageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scheduledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   playedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   homeTeam?: Prisma.FranchiseTeamUpdateOneRequiredWithoutHomeFixturesNestedInput
@@ -1411,6 +1442,7 @@ export type MatchFixtureUncheckedUpdateWithoutSeasonInput = {
   awayOvers?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   scorecardJson?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   messageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scheduledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   playedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -1441,6 +1473,7 @@ export type MatchFixtureUncheckedUpdateManyWithoutSeasonInput = {
   awayOvers?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   scorecardJson?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   messageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scheduledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   playedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -1471,6 +1504,7 @@ export type MatchFixtureCreateManyHomeTeamInput = {
   awayOvers?: string | null
   scorecardJson?: string | null
   messageId?: string | null
+  scheduledAt?: Date | string | null
   playedAt?: Date | string | null
   createdAt?: Date | string
 }
@@ -1501,6 +1535,7 @@ export type MatchFixtureCreateManyAwayTeamInput = {
   awayOvers?: string | null
   scorecardJson?: string | null
   messageId?: string | null
+  scheduledAt?: Date | string | null
   playedAt?: Date | string | null
   createdAt?: Date | string
 }
@@ -1529,6 +1564,7 @@ export type MatchFixtureUpdateWithoutHomeTeamInput = {
   awayOvers?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   scorecardJson?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   messageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scheduledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   playedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   season?: Prisma.LeagueSeasonUpdateOneRequiredWithoutFixturesNestedInput
@@ -1561,6 +1597,7 @@ export type MatchFixtureUncheckedUpdateWithoutHomeTeamInput = {
   awayOvers?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   scorecardJson?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   messageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scheduledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   playedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -1591,6 +1628,7 @@ export type MatchFixtureUncheckedUpdateManyWithoutHomeTeamInput = {
   awayOvers?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   scorecardJson?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   messageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scheduledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   playedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -1619,6 +1657,7 @@ export type MatchFixtureUpdateWithoutAwayTeamInput = {
   awayOvers?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   scorecardJson?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   messageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scheduledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   playedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   season?: Prisma.LeagueSeasonUpdateOneRequiredWithoutFixturesNestedInput
@@ -1651,6 +1690,7 @@ export type MatchFixtureUncheckedUpdateWithoutAwayTeamInput = {
   awayOvers?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   scorecardJson?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   messageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scheduledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   playedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -1681,6 +1721,7 @@ export type MatchFixtureUncheckedUpdateManyWithoutAwayTeamInput = {
   awayOvers?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   scorecardJson?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   messageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scheduledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   playedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -1714,6 +1755,7 @@ export type MatchFixtureSelect<ExtArgs extends runtime.Types.Extensions.Internal
   awayOvers?: boolean
   scorecardJson?: boolean
   messageId?: boolean
+  scheduledAt?: boolean
   playedAt?: boolean
   createdAt?: boolean
   season?: boolean | Prisma.LeagueSeasonDefaultArgs<ExtArgs>
@@ -1748,6 +1790,7 @@ export type MatchFixtureSelectCreateManyAndReturn<ExtArgs extends runtime.Types.
   awayOvers?: boolean
   scorecardJson?: boolean
   messageId?: boolean
+  scheduledAt?: boolean
   playedAt?: boolean
   createdAt?: boolean
   season?: boolean | Prisma.LeagueSeasonDefaultArgs<ExtArgs>
@@ -1782,6 +1825,7 @@ export type MatchFixtureSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.
   awayOvers?: boolean
   scorecardJson?: boolean
   messageId?: boolean
+  scheduledAt?: boolean
   playedAt?: boolean
   createdAt?: boolean
   season?: boolean | Prisma.LeagueSeasonDefaultArgs<ExtArgs>
@@ -1816,11 +1860,12 @@ export type MatchFixtureSelectScalar = {
   awayOvers?: boolean
   scorecardJson?: boolean
   messageId?: boolean
+  scheduledAt?: boolean
   playedAt?: boolean
   createdAt?: boolean
 }
 
-export type MatchFixtureOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "seasonId" | "guildId" | "matchNumber" | "matchday" | "stage" | "homeTeamId" | "awayTeamId" | "venue" | "pitchType" | "weather" | "dewActive" | "status" | "tossWinnerId" | "tossDecision" | "winnerTeamId" | "winMargin" | "potmPlayerId" | "homeRuns" | "homeWickets" | "homeOvers" | "awayRuns" | "awayWickets" | "awayOvers" | "scorecardJson" | "messageId" | "playedAt" | "createdAt", ExtArgs["result"]["matchFixture"]>
+export type MatchFixtureOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "seasonId" | "guildId" | "matchNumber" | "matchday" | "stage" | "homeTeamId" | "awayTeamId" | "venue" | "pitchType" | "weather" | "dewActive" | "status" | "tossWinnerId" | "tossDecision" | "winnerTeamId" | "winMargin" | "potmPlayerId" | "homeRuns" | "homeWickets" | "homeOvers" | "awayRuns" | "awayWickets" | "awayOvers" | "scorecardJson" | "messageId" | "scheduledAt" | "playedAt" | "createdAt", ExtArgs["result"]["matchFixture"]>
 export type MatchFixtureInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   season?: boolean | Prisma.LeagueSeasonDefaultArgs<ExtArgs>
   homeTeam?: boolean | Prisma.FranchiseTeamDefaultArgs<ExtArgs>
@@ -1871,6 +1916,7 @@ export type $MatchFixturePayload<ExtArgs extends runtime.Types.Extensions.Intern
     awayOvers: string | null
     scorecardJson: string | null
     messageId: string | null
+    scheduledAt: Date | null
     playedAt: Date | null
     createdAt: Date
   }, ExtArgs["result"]["matchFixture"]>
@@ -2325,6 +2371,7 @@ export interface MatchFixtureFieldRefs {
   readonly awayOvers: Prisma.FieldRef<"MatchFixture", 'String'>
   readonly scorecardJson: Prisma.FieldRef<"MatchFixture", 'String'>
   readonly messageId: Prisma.FieldRef<"MatchFixture", 'String'>
+  readonly scheduledAt: Prisma.FieldRef<"MatchFixture", 'DateTime'>
   readonly playedAt: Prisma.FieldRef<"MatchFixture", 'DateTime'>
   readonly createdAt: Prisma.FieldRef<"MatchFixture", 'DateTime'>
 }

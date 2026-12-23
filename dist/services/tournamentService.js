@@ -4,6 +4,7 @@ import { FIELD_PRESET_MAP, BOWLING_LINE_MAP } from '../config/fieldPresets.js';
 import { PITCH_DESCRIPTIONS } from '../config/constants.js';
 import { resolveTeamCode } from '../config/teams.js';
 import { computeNetRunRate, formatNrr, formatOversFromBalls } from '../utils/formatters.js';
+import { autoConfigurePlayingXi, parseJsonIdList } from './squadService.js';
 import { renderIplFixturesOrResultsCard } from '../renderers/tableAndFixturesRenderer.js';
 import { renderIplPlayerStatsCard } from '../renderers/statsAndPlayerRenderer.js';
 import { mapPlayersToLineupCard, renderTeamLineupShowcaseCard } from '../renderers/lineupRenderer.js';
@@ -100,7 +101,98 @@ function buildCrossGroupRounds(g1Ids, g2Ids) {
     }
     return rounds;
 }
+let tournamentSchemaEnsured = false;
+export async function ensureTournamentSchemaColumns() {
+    if (tournamentSchemaEnsured)
+        return;
+    try {
+        await prisma.$executeRawUnsafe(`ALTER TABLE "cricverse"."MatchFixture" ADD COLUMN IF NOT EXISTS "scheduledAt" TIMESTAMP(3);`);
+    }
+    catch {
+        await prisma
+            .$executeRawUnsafe(`ALTER TABLE "MatchFixture" ADD COLUMN IF NOT EXISTS "scheduledAt" TIMESTAMP(3);`)
+            .catch(() => { });
+    }
+    tournamentSchemaEnsured = true;
+}
+export async function cascadePendingFixtureTimestamps(seasonId, firstKickoffAt, intervalMins = 30) {
+    await ensureTournamentSchemaColumns();
+    const safeInterval = Math.max(5, Math.min(1440, Math.round(intervalMins)));
+    const pending = await prisma.matchFixture.findMany({
+        where: { seasonId, status: 'SCHEDULED' },
+        select: { id: true },
+        orderBy: [{ matchday: 'asc' }, { matchNumber: 'asc' }],
+    });
+    if (pending.length === 0)
+        return 0;
+    const baseMs = firstKickoffAt.getTime();
+    const stepMs = safeInterval * 60_000;
+    for (let i = 0; i < pending.length; i += 32) {
+        const slice = pending.slice(i, i + 32);
+        await prisma.$transaction(slice.map((fx, offset) => prisma.matchFixture.update({
+            where: { id: fx.id },
+            data: { scheduledAt: new Date(baseMs + (i + offset) * stepMs) },
+        })));
+    }
+    return pending.length;
+}
+export async function postponeSeasonSchedule(seasonId, guildId, shiftMins) {
+    await ensureTournamentSchemaColumns();
+    if (!Number.isFinite(shiftMins) || shiftMins < 5 || shiftMins > 10080) {
+        return {
+            success: false,
+            shiftedCount: 0,
+            nextKickoffAt: null,
+            message: '❌ Postpone duration must be between `5 minutes` and `7 days` (`10080m`).',
+        };
+    }
+    const [season, pending] = await Promise.all([
+        prisma.leagueSeason.findUnique({ where: { id: seasonId } }),
+        prisma.matchFixture.findMany({
+            where: { seasonId, status: 'SCHEDULED' },
+            select: { id: true, scheduledAt: true },
+            orderBy: [{ matchday: 'asc' }, { matchNumber: 'asc' }],
+        }),
+    ]);
+    if (!season) {
+        return { success: false, shiftedCount: 0, nextKickoffAt: null, message: '❌ Active season not found.' };
+    }
+    if (pending.length === 0) {
+        return { success: false, shiftedCount: 0, nextKickoffAt: null, message: 'ℹ️ No scheduled upcoming fixtures left to postpone.' };
+    }
+    const intervalMins = Math.max(5, season.autoMatchIntervalMins || 30);
+    const deltaMs = Math.round(shiftMins) * 60_000;
+    const fallbackBaseMs = (season.autoNextMatchAt?.getTime() || Date.now() + intervalMins * 60_000) + deltaMs;
+    const updates = pending.map((fx, idx) => ({
+        id: fx.id,
+        nextAt: fx.scheduledAt
+            ? new Date(Math.max(Date.now() + 60_000, fx.scheduledAt.getTime() + deltaMs))
+            : new Date(fallbackBaseMs + idx * intervalMins * 60_000),
+    }));
+    for (let i = 0; i < updates.length; i += 32) {
+        const chunk = updates.slice(i, i + 32);
+        await prisma.$transaction(chunk.map((u) => prisma.matchFixture.update({ where: { id: u.id }, data: { scheduledAt: u.nextAt } })));
+    }
+    const nextKickoffAt = updates[0]?.nextAt || null;
+    await prisma.leagueSeason.update({
+        where: { id: seasonId },
+        data: {
+            ...(season.autoPilotEnabled && nextKickoffAt ? { autoNextMatchAt: nextKickoffAt } : {}),
+            autoPrePingedFixtureId: null,
+        },
+    });
+    const unix = nextKickoffAt ? Math.floor(nextKickoffAt.getTime() / 1000) : null;
+    const durLabel = shiftMins >= 60 && shiftMins % 60 === 0 ? `${shiftMins / 60}h` : `${Math.round(shiftMins)}m`;
+    return {
+        success: true,
+        shiftedCount: updates.length,
+        nextKickoffAt,
+        message: `⏳ Postponed **${updates.length}** upcoming match(es) by **+${durLabel}**!` +
+            (unix ? ` Next kickoff is now **<t:${unix}:f>** (<t:${unix}:R>).` : ''),
+    };
+}
 export async function generateSeasonSchedule(seasonId, guildId, mode = 'GROUP_IPL', opts = {}) {
+    await ensureTournamentSchemaColumns();
     const existingPlayed = await prisma.matchFixture.count({
         where: { seasonId, status: 'COMPLETED' },
     });
@@ -112,11 +204,16 @@ export async function generateSeasonSchedule(seasonId, guildId, mode = 'GROUP_IP
         };
     }
     await prisma.matchFixture.deleteMany({ where: { seasonId } });
-    const teams = await prisma.franchiseTeam.findMany({
-        where: { seasonId },
-        orderBy: { code: 'asc' },
-    });
+    const [season, teams] = await Promise.all([
+        prisma.leagueSeason.findUnique({ where: { id: seasonId }, select: { autoMatchIntervalMins: true } }),
+        prisma.franchiseTeam.findMany({
+            where: { seasonId },
+            orderBy: { code: 'asc' },
+        }),
+    ]);
     const byId = new Map(teams.map((t) => [t.id, t]));
+    const intervalMins = Math.max(5, Math.min(1440, Math.round(opts.intervalMins ?? season?.autoMatchIntervalMins ?? 30)));
+    const startAtMs = (opts.startAt || new Date(Date.now() + Math.max(15, intervalMins) * 60_000)).getTime();
     const useGroupedFormat = mode === 'GROUP_IPL' && teams.length >= 6;
     const scheduledEntries = [];
     if (useGroupedFormat) {
@@ -179,6 +276,7 @@ export async function generateSeasonSchedule(seasonId, guildId, mode = 'GROUP_IP
                     venue: home.homeVenue,
                     pitchType: home.homePitchType,
                     dewActive: Math.random() < 0.45,
+                    scheduledAt: new Date(startAtMs + idx * intervalMins * 60_000),
                     status: 'SCHEDULED',
                 };
             }),
@@ -227,6 +325,7 @@ export async function generateSeasonSchedule(seasonId, guildId, mode = 'GROUP_IP
                 venue: home.homeVenue,
                 pitchType: home.homePitchType,
                 dewActive: Math.random() < 0.45,
+                scheduledAt: new Date(startAtMs + idx * intervalMins * 60_000),
                 status: 'SCHEDULED',
             };
         }),
@@ -248,12 +347,20 @@ export async function generatePlayoffsForSeason(seasonId, guildId) {
     if (existingPlayoff) {
         return { success: false, message: '⚠️ Playoff fixtures are already generated for this season. Use `/schedule bracket` to view them!' };
     }
-    const maxMatch = await prisma.matchFixture.aggregate({
-        where: { seasonId },
-        _max: { matchNumber: true, matchday: true },
-    });
+    const [maxMatch, seasonMeta] = await Promise.all([
+        prisma.matchFixture.aggregate({
+            where: { seasonId },
+            _max: { matchNumber: true, matchday: true },
+        }),
+        prisma.leagueSeason.findUnique({
+            where: { id: seasonId },
+            select: { autoMatchIntervalMins: true, autoNextMatchAt: true },
+        }),
+    ]);
     const baseNo = maxMatch._max.matchNumber ?? 0;
     const playoffDay = (maxMatch._max.matchday ?? 0) + 1;
+    const poIntervalMs = Math.max(5, seasonMeta?.autoMatchIntervalMins ?? 30) * 60_000;
+    const poBaseMs = Math.max(Date.now() + poIntervalMs, seasonMeta?.autoNextMatchAt?.getTime() ?? Date.now() + poIntervalMs);
     const grouped = await getGroupedStandings(seasonId);
     if (grouped.hasGroups && grouped.group1.length >= 3 && grouped.group2.length >= 3) {
         const [a, b, c] = grouped.group1;
@@ -271,6 +378,7 @@ export async function generatePlayoffsForSeason(seasonId, guildId) {
                     venue: 'Narendra Modi Stadium, Ahmedabad',
                     pitchType: 'BALANCED',
                     dewActive: true,
+                    scheduledAt: new Date(poBaseMs),
                     status: 'SCHEDULED',
                 },
                 {
@@ -284,6 +392,7 @@ export async function generatePlayoffsForSeason(seasonId, guildId) {
                     venue: 'MA Chidambaram Stadium, Chepauk',
                     pitchType: 'SPIN_TURNER',
                     dewActive: false,
+                    scheduledAt: new Date(poBaseMs + poIntervalMs),
                     status: 'SCHEDULED',
                 },
                 {
@@ -297,6 +406,7 @@ export async function generatePlayoffsForSeason(seasonId, guildId) {
                     venue: 'Wankhede Stadium, Mumbai',
                     pitchType: 'FLAT_HIGHWAY',
                     dewActive: true,
+                    scheduledAt: new Date(poBaseMs + 2 * poIntervalMs),
                     status: 'SCHEDULED',
                 },
             ],
@@ -334,6 +444,7 @@ export async function generatePlayoffsForSeason(seasonId, guildId) {
                 venue: 'Narendra Modi Stadium, Ahmedabad',
                 pitchType: 'BALANCED',
                 dewActive: true,
+                scheduledAt: new Date(poBaseMs),
                 status: 'SCHEDULED',
             },
             {
@@ -347,6 +458,7 @@ export async function generatePlayoffsForSeason(seasonId, guildId) {
                 venue: 'MA Chidambaram Stadium, Chepauk',
                 pitchType: 'SPIN_TURNER',
                 dewActive: false,
+                scheduledAt: new Date(poBaseMs + poIntervalMs),
                 status: 'SCHEDULED',
             },
         ],
@@ -676,12 +788,20 @@ async function persistMatchOutcome(opts) {
     }
 }
 export async function advancePlayoffBracketIfReady(seasonId) {
-    const playoffs = await prisma.matchFixture.findMany({
-        where: { seasonId, stage: { in: Array.from(PLAYOFF_STAGE_SET) } },
-        orderBy: { matchNumber: 'asc' },
-    });
+    const [playoffs, seasonTiming] = await Promise.all([
+        prisma.matchFixture.findMany({
+            where: { seasonId, stage: { in: Array.from(PLAYOFF_STAGE_SET) } },
+            orderBy: { matchNumber: 'asc' },
+        }),
+        prisma.leagueSeason.findUnique({
+            where: { id: seasonId },
+            select: { autoMatchIntervalMins: true, autoNextMatchAt: true, autoPilotEnabled: true },
+        }),
+    ]);
     if (playoffs.length === 0)
         return;
+    const intervalMs = Math.max(5, seasonTiming?.autoMatchIntervalMins ?? 30) * 60_000;
+    const nextScheduledBase = new Date(Math.max(Date.now() + intervalMs, seasonTiming?.autoNextMatchAt?.getTime() ?? Date.now() + intervalMs));
     const q1 = playoffs.find((f) => f.stage === 'QUALIFIER_1');
     const elim1 = playoffs.find((f) => f.stage === 'ELIMINATOR_1');
     const elim2 = playoffs.find((f) => f.stage === 'ELIMINATOR_2');
@@ -711,6 +831,7 @@ export async function advancePlayoffBracketIfReady(seasonId) {
                 venue: 'Eden Gardens, Kolkata',
                 pitchType: 'FLAT_HIGHWAY',
                 dewActive: true,
+                scheduledAt: nextScheduledBase,
                 status: 'SCHEDULED',
             },
         });
@@ -737,6 +858,7 @@ export async function advancePlayoffBracketIfReady(seasonId) {
                 venue: 'MA Chidambaram Stadium, Chepauk',
                 pitchType: 'BALANCED',
                 dewActive: true,
+                scheduledAt: nextScheduledBase,
                 status: 'SCHEDULED',
             },
         });
@@ -757,6 +879,7 @@ export async function advancePlayoffBracketIfReady(seasonId) {
                 venue: 'Narendra Modi Stadium, Ahmedabad',
                 pitchType: 'BALANCED',
                 dewActive: true,
+                scheduledAt: nextScheduledBase,
                 status: 'SCHEDULED',
             },
         });
@@ -1461,6 +1584,8 @@ const LIGHTWEIGHT_FIXTURE_SELECT = {
     matchday: true,
     stage: true,
     status: true,
+    scheduledAt: true,
+    playedAt: true,
     homeTeamId: true,
     awayTeamId: true,
     winnerTeamId: true,
@@ -1478,13 +1603,143 @@ const LIGHTWEIGHT_FIXTURE_SELECT = {
         select: { id: true, code: true, name: true, emoji: true, logoUrl: true, stadiumChannelId: true },
     },
 };
+function compactStageTag(stage) {
+    switch (stage) {
+        case 'LEAGUE_G1':
+            return 'G1';
+        case 'LEAGUE_G2':
+            return 'G2';
+        case 'LEAGUE_CROSS':
+            return 'CROSS';
+        case 'QUALIFIER_1':
+            return 'Q1';
+        case 'ELIMINATOR_1':
+            return 'E1';
+        case 'ELIMINATOR_2':
+            return 'E2';
+        case 'ELIMINATOR_SF':
+            return 'ESF';
+        case 'QUALIFIER_2':
+            return 'Q2';
+        case 'FINAL':
+            return 'FINAL';
+        default:
+            return stage;
+    }
+}
+function splitMarkdownBlocks(blocks, maxLen = 3600) {
+    const out = [];
+    let buf = '';
+    for (const blk of blocks) {
+        if (!blk.trim())
+            continue;
+        const candidate = buf ? `${buf}\n\n${blk}` : blk;
+        if (candidate.length > maxLen) {
+            if (buf)
+                out.push(buf);
+            if (blk.length > maxLen) {
+                let sub = '';
+                for (const line of blk.split('\n')) {
+                    if ((sub ? `${sub}\n${line}` : line).length > maxLen) {
+                        if (sub)
+                            out.push(sub);
+                        sub = line;
+                    }
+                    else {
+                        sub = sub ? `${sub}\n${line}` : line;
+                    }
+                }
+                buf = sub;
+            }
+            else {
+                buf = blk;
+            }
+        }
+        else {
+            buf = candidate;
+        }
+    }
+    if (buf)
+        out.push(buf);
+    return out;
+}
+function serializeCalendarPayload(payload) {
+    return JSON.stringify({
+        embeds: payload.embeds.map((e) => {
+            const d = e.toJSON();
+            return {
+                title: d.title || '',
+                description: d.description || '',
+                fields: (d.fields || []).map((f) => ({ n: f.name, v: f.value, i: Boolean(f.inline) })),
+                color: d.color ?? 0,
+            };
+        }),
+        components: (payload.components || []).map((r) => (r.components || []).map((c) => c.data?.custom_id || c.data?.label || '')),
+    });
+}
+async function upsertCalendarMessageStack(calCh, botId, desiredPayloads) {
+    const fetched = botId && calCh.messages?.fetch ? await calCh.messages.fetch({ limit: 35 }).catch(() => null) : null;
+    const existingBotMsgs = fetched
+        ? Array.from(fetched.values())
+            .filter((m) => m.author?.id === botId)
+            .sort((a, b) => a.createdTimestamp - b.createdTimestamp)
+        : [];
+    if (existingBotMsgs.length === desiredPayloads.length && desiredPayloads.length > 0) {
+        for (let i = 0; i < desiredPayloads.length; i++) {
+            const curMsg = existingBotMsgs[i];
+            const nextPayload = desiredPayloads[i];
+            const curSig = serializeCalendarPayload({
+                embeds: (curMsg.embeds || []).map((e) => EmbedBuilder.from(e)),
+                components: curMsg.components || [],
+            });
+            const nextSig = serializeCalendarPayload(nextPayload);
+            if (curSig === nextSig)
+                continue;
+            if (curMsg.editable) {
+                await curMsg
+                    .edit({
+                    content: '',
+                    embeds: nextPayload.embeds,
+                    components: nextPayload.components || [],
+                })
+                    .catch(() => { });
+                await new Promise((r) => setTimeout(r, 220));
+            }
+        }
+        return;
+    }
+    for (const old of existingBotMsgs) {
+        await old.delete().catch(() => { });
+    }
+    for (const p of desiredPayloads) {
+        await calCh
+            .send({
+            embeds: p.embeds,
+            ...(p.components && p.components.length > 0 ? { components: p.components } : {}),
+        })
+            .catch(() => { });
+        await new Promise((r) => setTimeout(r, 280));
+    }
+}
 export async function publishSeasonCalendarToChannel(client, guildId, seasonId) {
+    await ensureTournamentSchemaColumns();
     const [cfg, season, teams, fixtures] = await Promise.all([
         prisma.guildConfig.findUnique({ where: { guildId }, select: { calendarChannelId: true } }),
         prisma.leagueSeason.findUnique({ where: { id: seasonId } }),
         prisma.franchiseTeam.findMany({
             where: { seasonId },
-            select: { code: true, emoji: true, leagueGroup: true, stadiumChannelId: true, homeVenue: true },
+            select: {
+                id: true,
+                code: true,
+                emoji: true,
+                leagueGroup: true,
+                stadiumChannelId: true,
+                homeVenue: true,
+                won: true,
+                lost: true,
+                points: true,
+                _count: { select: { roster: true } },
+            },
             orderBy: [{ leagueGroup: 'asc' }, { code: 'asc' }],
         }),
         prisma.matchFixture.findMany({
@@ -1506,66 +1761,230 @@ export async function publishSeasonCalendarToChannel(client, guildId, seasonId) 
     const calCh = (await client.channels.fetch(calChannelId).catch(() => null));
     if (!calCh || !('send' in calCh))
         return { ok: false };
-    const botId = client.user?.id;
-    if (botId && calCh.messages?.fetch) {
-        const oldMsgs = await calCh.messages.fetch({ limit: 25 }).catch(() => null);
-        if (oldMsgs) {
-            for (const m of oldMsgs.values()) {
-                if (m.author.id === botId)
-                    await m.delete().catch(() => { });
-            }
-        }
-    }
     const g1 = teams.filter((t) => t.leagueGroup === 'G1');
     const g2 = teams.filter((t) => t.leagueGroup === 'G2');
-    const groupedDesc = g1.length > 0 && g2.length > 0
-        ? `🔹 **Group 1:** ${g1.map((t) => `${t.emoji}${t.code}`).join(' • ')}\n` +
-            `🔸 **Group 2:** ${g2.map((t) => `${t.emoji}${t.code}`).join(' • ')}\n` +
-            `*Format: 2× Own Group + 1× Opposite Group = 16 matches/team • Top 3/group reach Page-Playoffs!*\n\n`
-        : '';
-    const stadiumLines = teams
-        .map((t) => `${t.emoji} **${t.code}:** ${t.stadiumChannelId ? `<#${t.stadiumChannelId}>` : t.homeVenue}`)
-        .join('\n');
-    const mdNumbers = Array.from(new Set(fixtures.map((f) => f.matchday))).sort((a, b) => a - b);
-    const activeMd = await resolveActiveMatchday(seasonId);
-    const mdFixtures = fixtures.filter((f) => f.matchday === activeMd);
-    const mdOverviewLines = mdNumbers.slice(0, 20).map((md) => {
-        const list = fixtures.filter((f) => f.matchday === md);
-        const doneCount = list.filter((f) => f.status === 'COMPLETED').length;
-        const stageTags = Array.from(new Set(list.map((f) => formatFixtureStageLabel(f.stage)))).join('/');
-        const icon = doneCount === list.length ? '✅' : md === activeMd ? '🟢' : '🗓️';
-        return `${icon} **MD ${String(md).padStart(2, '0')}** [${stageTags}]: ${doneCount}/${list.length} played — \`-fixtures ${md}\``;
-    });
+    const hasGroups = g1.length > 0 && g2.length > 0;
+    const colA = hasGroups ? g1 : teams.slice(0, Math.ceil(teams.length / 2));
+    const colB = hasGroups ? g2 : teams.slice(Math.ceil(teams.length / 2));
+    const fmtStadiumRow = (t) => `${t.emoji} **${t.code}:** ${t.stadiumChannelId ? `<#${t.stadiumChannelId}>` : t.homeVenue.split(',')[0]}`;
     const autopilotLine = season.autoPilotEnabled
-        ? `\n🤖 **Autopilot Mode:** 🟢 **ON** (${season.autoMatchMode} • ${Math.round(season.liveOverGapMs / 1000)}s/over, ${(season.liveBallGapMs / 1000).toFixed(1)}s/ball • Every **${season.autoMatchIntervalMins}m**` +
-            (season.autoNextMatchAt ? ` • Next: <t:${Math.floor(season.autoNextMatchAt.getTime() / 1000)}:R>` : '') +
+        ? `🟢 **ON** (\`${season.autoMatchMode}\` · ${(season.liveOverGapMs / 1000).toFixed(0)}s/ov · Every **${season.autoMatchIntervalMins}m**` +
+            (season.autoNextMatchAt ? ` · Next <t:${Math.floor(season.autoNextMatchAt.getTime() / 1000)}:R>` : '') +
             ')'
-        : `\n🤖 **Autopilot Mode:** ⚪ OFF *(/schedule autopilot)*`;
-    const calEmbed = new EmbedBuilder()
+        : `⚪ OFF *(/schedule autopilot or /schedule autoseason)*`;
+    // Pre-Season cleanly formatted board when 0 fixtures exist yet
+    if (fixtures.length === 0) {
+        const readyCount = teams.filter((t) => t._count.roster >= 11).length;
+        const preSeasonEmbed = new EmbedBuilder()
+            .setColor('#38BDF8')
+            .setTitle(`📅 ${season.name} — Official Season Calendar & Stadiums`)
+            .setDescription(`### 🧭 Season Setup & Auto-Schedule Status\n` +
+            `• **Franchises Ready (≥11 players):** **${readyCount}/${teams.length}** *(Auto-schedules 96 matches + Autopilot automatically once all franchises fill squads!)*\n` +
+            `• **Format:** 2 Groups of 6 (\`2× Own Group + 1× Cross-Group\` = **16 Matches/Team**, **96 League Matches** → **6-Team Page Playoffs**)\n` +
+            `• **Autopilot Engine:** ${autopilotLine}\n\n` +
+            `> 💡 *Admins can run \`/schedule autoseason\` (\`-autoschedule\`) or \`/schedule generate\` anytime to lock dates & kickoff immediately.*`)
+            .addFields({ name: '🏟️ Stadiums · Block A', value: colA.map(fmtStadiumRow).join('\n').slice(0, 1020) || 'Pending', inline: true }, { name: '🏟️ Stadiums · Block B', value: colB.map(fmtStadiumRow).join('\n').slice(0, 1020) || 'Pending', inline: true })
+            .setFooter({ text: 'Dates auto-adjust to your local Discord timezone once generated' })
+            .setTimestamp();
+        await upsertCalendarMessageStack(calCh, client.user?.id, [{ embeds: [preSeasonEmbed] }]);
+        return { ok: true, channelId: calChannelId };
+    }
+    const leagueFixtures = fixtures.filter((f) => isLeagueStage(f.stage));
+    const playoffFixtures = fixtures.filter((f) => isPlayoffStage(f.stage));
+    const completedCount = fixtures.filter((f) => f.status === 'COMPLETED').length;
+    const firstScheduled = fixtures.find((f) => f.scheduledAt)?.scheduledAt || fixtures[0]?.playedAt || null;
+    const lastLeagueScheduled = [...leagueFixtures].reverse().find((f) => f.scheduledAt)?.scheduledAt ||
+        [...leagueFixtures].reverse()[0]?.playedAt ||
+        null;
+    const activeMd = await resolveActiveMatchday(seasonId);
+    const tradeMdFixtures = season.tradeDeadlineMd > 0 ? leagueFixtures.filter((f) => f.matchday === season.tradeDeadlineMd) : [];
+    const tradeDeadlineAt = tradeMdFixtures.find((f) => f.scheduledAt)?.scheduledAt || null;
+    const tradeStatusTag = !season.tradesEnabled
+        ? '🔒 **LOCKED**'
+        : season.tradeDeadlineMd > 0 && activeMd >= season.tradeDeadlineMd && completedCount > 0
+            ? '🔒 **DEADLINE PASSED**'
+            : season.tradeDeadlineMd > 0
+                ? `🪟 **OPEN** *(Closes at MD ${season.tradeDeadlineMd}${tradeDeadlineAt ? ` · <t:${Math.floor(tradeDeadlineAt.getTime() / 1000)}:d> <t:${Math.floor(tradeDeadlineAt.getTime() / 1000)}:t>` : ''})*`
+                : '🪟 **OPEN**';
+    const groupDesc = hasGroups
+        ? `🔹 **Group 1:** ${g1.map((t) => `${t.emoji}**${t.code}**`).join(' · ')}\n` +
+            `🔸 **Group 2:** ${g2.map((t) => `${t.emoji}**${t.code}**`).join(' · ')}\n`
+        : '';
+    const masterEmbed = new EmbedBuilder()
         .setColor('#38BDF8')
-        .setTitle(`📅 ${season.name} — Official Season Calendar & Stadiums`)
-        .setDescription(groupedDesc +
-        `**Quick Commands:** \`-fixtures <md>\` • \`-fixtures mine\` • \`/schedule bracket\` • \`/standings\`` +
-        autopilotLine)
+        .setTitle(`📅 ${season.name} — Official Season Hub & Stadiums`)
+        .setDescription(groupDesc +
+        `\n**Progress:** **${completedCount}/${fixtures.length}** Played` +
+        (firstScheduled ? ` · **Kickoff:** <t:${Math.floor(firstScheduled.getTime() / 1000)}:f>` : '') +
+        (lastLeagueScheduled ? ` · **League Ends:** <t:${Math.floor(lastLeagueScheduled.getTime() / 1000)}:d>` : '') +
+        `\n**Trade Window:** ${tradeStatusTag}` +
+        `\n**Autopilot:** ${autopilotLine}` +
+        `\n**Quick Tools:** \`-fixtures <md>\` · \`-fixtures mine\` · \`/schedule bracket\` · \`/standings\``)
         .addFields({
-        name: `🗓️ Season Matchdays (${fixtures.length} Matches)`,
-        value: mdOverviewLines.join('\n').slice(0, 1020) || '*No fixtures generated yet (`/schedule generate`).*',
+        name: hasGroups ? '🏟️ Group 1 Home Stadiums' : '🏟️ Home Stadiums (Part 1)',
+        value: colA.map(fmtStadiumRow).join('\n').slice(0, 1020) || '—',
+        inline: true,
     }, {
-        name: '🏟️ Official Home Stadium Channels (Where Matches Broadcast Live)',
-        value: stadiumLines.slice(0, 1020) || '*Run `/setup` to generate stadium channels.*',
+        name: hasGroups ? '🏟️ Group 2 Home Stadiums' : '🏟️ Home Stadiums (Part 2)',
+        value: colB.map(fmtStadiumRow).join('\n').slice(0, 1020) || '—',
+        inline: true,
     })
+        .setFooter({ text: 'All kickoff dates adjust automatically to your local Discord timezone' })
         .setTimestamp();
+    // Build BTFW-style Multi-Phase Season Roadmap (Card 2)
+    const leagueMds = Array.from(new Set(leagueFixtures.map((f) => f.matchday))).sort((a, b) => a - b);
+    const crossMds = new Set(leagueFixtures.filter((f) => f.stage === 'LEAGUE_CROSS').map((f) => f.matchday));
+    const minCross = crossMds.size > 0 ? Math.min(...crossMds) : -1;
+    const maxCross = crossMds.size > 0 ? Math.max(...crossMds) : -1;
+    const formatMdOverviewRow = (md) => {
+        const list = leagueFixtures.filter((f) => f.matchday === md);
+        const done = list.filter((f) => f.status === 'COMPLETED').length;
+        const firstNo = list[0]?.matchNumber ?? 0;
+        const lastNo = list[list.length - 1]?.matchNumber ?? 0;
+        const firstTs = list.find((f) => f.scheduledAt)?.scheduledAt;
+        const icon = done === list.length && list.length > 0 ? '✅' : md === activeMd ? '🟢' : '🗓️';
+        const stageTxt = list.some((f) => f.stage === 'LEAGUE_CROSS')
+            ? 'Cross-Grp'
+            : hasGroups
+                ? 'G1 & G2'
+                : 'League';
+        let timeTxt = '`TBA`';
+        if (done === list.length && list.length > 0) {
+            const doneAt = list[list.length - 1]?.playedAt;
+            timeTxt = doneAt ? `Completed · <t:${Math.floor(doneAt.getTime() / 1000)}:d>` : 'Completed';
+        }
+        else if (firstTs) {
+            const ux = Math.floor(firstTs.getTime() / 1000);
+            timeTxt = `<t:${ux}:d> <t:${ux}:t> · <t:${ux}:R>`;
+        }
+        return `${icon} **MD ${String(md).padStart(2, '0')}** (${stageTxt} · #${firstNo}–#${lastNo}${done > 0 && done < list.length ? ` · ${done}/${list.length}` : ''}) — ${timeTxt}`;
+    };
+    const roadmapSections = [];
+    if (hasGroups && minCross > 0) {
+        const p1Mds = leagueMds.filter((md) => md < minCross);
+        const p2Mds = leagueMds.filter((md) => md >= minCross && md <= maxCross);
+        const p3Mds = leagueMds.filter((md) => md > maxCross);
+        if (p1Mds.length > 0) {
+            roadmapSections.push('### 🌅 Phase 1 · Intra-Group Rivalry Leg 1', ...p1Mds.map(formatMdOverviewRow));
+        }
+        if (p2Mds.length > 0) {
+            roadmapSections.push('', '### ⚔️ Phase 2 · Cross-Group Clash & Trade Window');
+            for (const md of p2Mds) {
+                roadmapSections.push(formatMdOverviewRow(md));
+                if (season.tradeDeadlineMd > 0 && md === season.tradeDeadlineMd) {
+                    const tdAt = leagueFixtures.find((f) => f.matchday === md && f.scheduledAt)?.scheduledAt;
+                    roadmapSections.push(`> 🔒 **Trade Window Auto-Locks** before **MD ${md}**${tdAt ? ` (<t:${Math.floor(tdAt.getTime() / 1000)}:d> <t:${Math.floor(tdAt.getTime() / 1000)}:t>)` : ''}`);
+                }
+            }
+        }
+        if (p3Mds.length > 0) {
+            roadmapSections.push('', '### 🔥 Phase 3 · Intra-Group Return Leg 2', ...p3Mds.map(formatMdOverviewRow));
+        }
+    }
+    else if (leagueMds.length > 0) {
+        const split = Math.ceil(leagueMds.length / 2);
+        roadmapSections.push('### 🌅 First Half', ...leagueMds.slice(0, split).map(formatMdOverviewRow));
+        if (leagueMds.length > split) {
+            roadmapSections.push('', '### 🔥 Second Half', ...leagueMds.slice(split).map(formatMdOverviewRow));
+        }
+    }
+    roadmapSections.push('', '### 🏆 Phase 4 · 6-Team Page-Playoffs');
+    if (playoffFixtures.length > 0) {
+        for (const pf of playoffFixtures) {
+            const done = pf.status === 'COMPLETED';
+            const ts = pf.scheduledAt ? Math.floor(pf.scheduledAt.getTime() / 1000) : null;
+            const line = done
+                ? `✅ **${formatFixtureStageLabel(pf.stage)} (#${pf.matchNumber}):** ${pf.homeTeam.emoji}${pf.homeTeam.code} ${pf.homeRuns}/${pf.homeWickets} vs ${pf.awayTeam.emoji}${pf.awayTeam.code} ${pf.awayRuns}/${pf.awayWickets} (*${pf.winMargin}*)`
+                : `🏆 **${formatFixtureStageLabel(pf.stage)} (#${pf.matchNumber}):** ${pf.homeTeam.emoji}**${pf.homeTeam.code}** vs ${pf.awayTeam.emoji}**${pf.awayTeam.code}**${ts ? ` — <t:${ts}:d> <t:${ts}:t> · <t:${ts}:R>` : ' · `TBA`'}`;
+            roadmapSections.push(line);
+        }
+    }
+    else {
+        const estPoStart = lastLeagueScheduled
+            ? Math.floor((lastLeagueScheduled.getTime() + Math.max(5, season.autoMatchIntervalMins || 30) * 60_000) / 1000)
+            : null;
+        const estNote = estPoStart ? ` *(Starts ~<t:${estPoStart}:f>)*` : '';
+        roadmapSections.push(`👑 **Qualifier 1** (G1 #1 vs G2 #1) → Winner to Final${estNote}`, `🥊 **Eliminator 1** (G1 #2 vs G2 #3) & **Eliminator 2** (G2 #2 vs G1 #3)`, `🔥 **Eliminator SF** → **Qualifier 2** → **Grand Final**`);
+    }
+    const roadmapEmbed = new EmbedBuilder()
+        .setColor('#0EA5E9')
+        .setTitle(`🗓️ ${season.name} — Multi-Phase Tournament Calendar`)
+        .setDescription(roadmapSections.join('\n').slice(0, 3950))
+        .setFooter({ text: 'Phase-by-phase breakdown below • Completed matches auto-archive into Stadium threads' });
+    const desiredPayloads = [
+        { embeds: [masterEmbed] },
+        { embeds: [roadmapEmbed] },
+    ];
+    // Build detailed Phase Fixture Cards (Cards 3..N)
+    const formatDetailedMatchLine = (f) => {
+        const stLink = f.homeTeam.stadiumChannelId ? `<#${f.homeTeam.stadiumChannelId}>` : f.venue.split(',')[0];
+        if (f.status === 'COMPLETED') {
+            return `• ✅ **#${f.matchNumber}** [${compactStageTag(f.stage)}] **${f.homeTeam.code}** ${f.homeRuns}/${f.homeWickets} v **${f.awayTeam.code}** ${f.awayRuns}/${f.awayWickets} — *${f.winMargin}*`;
+        }
+        const tsPart = f.scheduledAt ? ` · <t:${Math.floor(f.scheduledAt.getTime() / 1000)}:t>` : '';
+        return `• **#${f.matchNumber}** [${compactStageTag(f.stage)}] ${f.homeTeam.emoji}**${f.homeTeam.code}** v ${f.awayTeam.emoji}**${f.awayTeam.code}** · ${stLink}${tsPart}`;
+    };
+    const appendPhaseFixtureCards = (phaseTitle, color, mds, sourceList) => {
+        if (mds.length === 0)
+            return;
+        const mdBlocks = mds
+            .map((md) => {
+            const list = sourceList.filter((f) => f.matchday === md);
+            if (list.length === 0)
+                return '';
+            const mdTs = list.find((f) => f.scheduledAt)?.scheduledAt;
+            const done = list.filter((f) => f.status === 'COMPLETED').length;
+            const hdrTs = mdTs ? ` · <t:${Math.floor(mdTs.getTime() / 1000)}:d> <t:${Math.floor(mdTs.getTime() / 1000)}:t>` : '';
+            const hdrIcon = done === list.length ? '✅' : md === activeMd ? '🟢' : '📅';
+            return [`${hdrIcon} **Matchday ${String(md).padStart(2, '0')}**${hdrTs}`, ...list.map(formatDetailedMatchLine)].join('\n');
+        })
+            .filter(Boolean);
+        const chunks = splitMarkdownBlocks(mdBlocks, 3600);
+        chunks.forEach((chunk, idx) => {
+            const partLabel = chunks.length > 1 ? ` (${idx + 1}/${chunks.length})` : '';
+            desiredPayloads.push({
+                embeds: [
+                    new EmbedBuilder()
+                        .setColor(color)
+                        .setTitle(`${phaseTitle}${partLabel}`)
+                        .setDescription(chunk),
+                ],
+            });
+        });
+    };
+    if (hasGroups && minCross > 0) {
+        appendPhaseFixtureCards('🌅 Phase 1 Fixtures — Intra-Group Leg 1', '#2563EB', leagueMds.filter((md) => md < minCross), leagueFixtures);
+        appendPhaseFixtureCards('⚔️ Phase 2 Fixtures — Cross-Group Rivalry', '#7C3AED', leagueMds.filter((md) => md >= minCross && md <= maxCross), leagueFixtures);
+        appendPhaseFixtureCards('🔥 Phase 3 Fixtures — Return Leg 2', '#EA580C', leagueMds.filter((md) => md > maxCross), leagueFixtures);
+    }
+    else {
+        const half = Math.ceil(leagueMds.length / 2);
+        appendPhaseFixtureCards('🌅 First Half Fixtures', '#2563EB', leagueMds.slice(0, half), leagueFixtures);
+        if (leagueMds.length > half) {
+            appendPhaseFixtureCards('🔥 Second Half Fixtures', '#EA580C', leagueMds.slice(half), leagueFixtures);
+        }
+    }
+    if (playoffFixtures.length > 0) {
+        const poMds = Array.from(new Set(playoffFixtures.map((f) => f.matchday))).sort((a, b) => a - b);
+        appendPhaseFixtureCards('🏆 Phase 4 — 6-Team Page-Playoff Fixtures', '#A855F7', poMds, playoffFixtures);
+    }
+    // Bottom Interactive Control Spotlight Card
+    const mdNumbers = Array.from(new Set(fixtures.map((f) => f.matchday))).sort((a, b) => a - b);
+    const mdFixtures = fixtures.filter((f) => f.matchday === activeMd);
     const mdLines = mdFixtures.map((f) => {
-        const stTag = f.homeTeam.stadiumChannelId ? `<#${f.homeTeam.stadiumChannelId}>` : f.venue;
-        const score = f.status === 'COMPLETED'
-            ? `✅ ${f.homeTeam.code} ${f.homeRuns}/${f.homeWickets} vs ${f.awayTeam.code} ${f.awayRuns}/${f.awayWickets} (*${f.winMargin}*)`
-            : `${f.homeTeam.emoji} **${f.homeTeam.code}** vs ${f.awayTeam.emoji} **${f.awayTeam.code}**`;
-        return `**#${f.matchNumber}** [${formatFixtureStageLabel(f.stage)}] ${score} • 🏟️ ${stTag}`;
+        const stTag = f.homeTeam.stadiumChannelId ? `<#${f.homeTeam.stadiumChannelId}>` : f.venue.split(',')[0];
+        if (f.status === 'COMPLETED') {
+            return `✅ **#${f.matchNumber}** [${formatFixtureStageLabel(f.stage)}] ${f.homeTeam.code} ${f.homeRuns}/${f.homeWickets} vs ${f.awayTeam.code} ${f.awayRuns}/${f.awayWickets} (*${f.winMargin}*) • 🏟️ ${stTag}`;
+        }
+        const ts = f.scheduledAt ? Math.floor(f.scheduledAt.getTime() / 1000) : null;
+        const timeNote = ts ? ` · <t:${ts}:t> (<t:${ts}:R>)` : '';
+        return `**#${f.matchNumber}** [${formatFixtureStageLabel(f.stage)}] ${f.homeTeam.emoji}**${f.homeTeam.code}** vs ${f.awayTeam.emoji}**${f.awayTeam.code}** • 🏟️ ${stTag}${timeNote}`;
     });
     const activeEmbed = new EmbedBuilder()
         .setColor('#F59E0B')
         .setTitle(`🟢 Matchday ${activeMd} Spotlight — ${season.name}`)
-        .setDescription(mdLines.join('\n').slice(0, 4000) || '*No fixtures on this Matchday yet.*');
+        .setDescription(mdLines.join('\n').slice(0, 4000) || '*All fixtures completed!*')
+        .setFooter({ text: 'Use buttons below to browse any Matchday, your team schedule, or the Playoff Bracket!' });
     const navRow = new ActionRowBuilder().addComponents(new ButtonBuilder()
         .setCustomId(`schedbtn:md:${seasonId}:${Math.max(1, activeMd - 1)}`)
         .setLabel('◀ Prev MD')
@@ -1583,8 +2002,195 @@ export async function publishSeasonCalendarToChannel(client, guildId, seasonId) 
         .setLabel('Playoff Bracket')
         .setEmoji('🏆')
         .setStyle(ButtonStyle.Success));
-    await calCh.send({ embeds: [calEmbed, activeEmbed], components: [navRow] }).catch(() => { });
+    desiredPayloads.push({ embeds: [activeEmbed], components: [navRow] });
+    await upsertCalendarMessageStack(calCh, client.user?.id, desiredPayloads);
     return { ok: true, channelId: calChannelId };
+}
+export async function autoScheduleEverythingForSeason(opts) {
+    await ensureTournamentSchemaColumns();
+    const season = opts.seasonId
+        ? await prisma.leagueSeason.findUnique({ where: { id: opts.seasonId } })
+        : await prisma.leagueSeason.findFirst({
+            where: { guildId: opts.guildId, status: { not: 'COMPLETED' } },
+            orderBy: { seasonNumber: 'desc' },
+        });
+    if (!season) {
+        return {
+            success: false,
+            action: 'SKIPPED',
+            matchCount: 0,
+            autoLineupsConfigured: 0,
+            firstKickoffAt: null,
+            message: '❌ No active season found.',
+        };
+    }
+    const intervalMins = Math.max(5, Math.min(1440, Math.round(opts.intervalMins ?? season.autoMatchIntervalMins ?? 30)));
+    const startInMins = opts.startInMins !== undefined ? Math.max(0, Math.min(1440, opts.startInMins)) : 15;
+    const firstStartAt = new Date(Date.now() + (startInMins === 0 ? 15_000 : startInMins * 60_000));
+    const targetMode = opts.mode ?? (season.autoMatchMode === 'FAST' ? 'FAST' : 'LIVE');
+    const targetAutopilot = opts.enableAutopilot ?? true;
+    const [existingCount, completedCount, teams] = await Promise.all([
+        prisma.matchFixture.count({ where: { seasonId: season.id } }),
+        prisma.matchFixture.count({ where: { seasonId: season.id, status: 'COMPLETED' } }),
+        prisma.franchiseTeam.findMany({
+            where: { seasonId: season.id },
+            include: { _count: { select: { roster: true } } },
+            orderBy: { code: 'asc' },
+        }),
+    ]);
+    let action = 'RESCHEDULED';
+    let totalMatches = existingCount;
+    let genBanner = '';
+    if (existingCount === 0 || ((opts.forceRegenerateUnplayed || opts.reshuffleGroups) && completedCount === 0)) {
+        const gen = await generateSeasonSchedule(season.id, opts.guildId, opts.format || 'GROUP_IPL', {
+            reshuffleGroups: Boolean(opts.reshuffleGroups),
+            intervalMins,
+            startAt: firstStartAt,
+        });
+        if (!gen.success) {
+            return {
+                success: false,
+                action: 'SKIPPED',
+                matchCount: existingCount,
+                autoLineupsConfigured: 0,
+                firstKickoffAt: null,
+                message: gen.message,
+            };
+        }
+        action = 'GENERATED';
+        totalMatches = gen.matchCount;
+        genBanner = gen.message;
+    }
+    else {
+        const updatedPending = await cascadePendingFixtureTimestamps(season.id, firstStartAt, intervalMins);
+        totalMatches = updatedPending || existingCount;
+    }
+    // Ensure every franchise with enough players has a default 11-player XI ready (without touching saved XIs)
+    let autoLineupsConfigured = 0;
+    for (const t of teams) {
+        if (t._count.roster >= 11 && parseJsonIdList(t.playingXiJson).length < 11) {
+            const configured = await autoConfigurePlayingXi(t.id, { bypassLock: true }).catch(() => null);
+            if (configured)
+                autoLineupsConfigured++;
+        }
+    }
+    const firstPending = await prisma.matchFixture.findFirst({
+        where: { seasonId: season.id, status: 'SCHEDULED' },
+        select: { matchNumber: true, scheduledAt: true },
+        orderBy: [{ matchday: 'asc' }, { matchNumber: 'asc' }],
+    });
+    const nextKickoffAt = firstPending?.scheduledAt || firstStartAt;
+    await prisma.leagueSeason.update({
+        where: { id: season.id },
+        data: {
+            retentionLocked: true,
+            status: season.status === 'PLAYOFFS' || season.status === 'COMPLETED' ? season.status : 'SEASON',
+            autoPilotEnabled: targetAutopilot,
+            autoMatchIntervalMins: intervalMins,
+            autoMatchMode: targetMode,
+            autoNextMatchAt: targetAutopilot ? nextKickoffAt : null,
+            autoPrePingedFixtureId: null,
+        },
+    });
+    const cal = await publishSeasonCalendarToChannel(opts.client, opts.guildId, season.id).catch(() => ({
+        ok: false,
+        channelId: undefined,
+    }));
+    if (opts.announceInChannel) {
+        const [cfg, updatedTeams] = await Promise.all([
+            prisma.guildConfig.findUnique({ where: { guildId: opts.guildId }, select: { announcementChannelId: true } }),
+            prisma.franchiseTeam.findMany({
+                where: { seasonId: season.id },
+                select: { code: true, emoji: true, leagueGroup: true },
+                orderBy: [{ leagueGroup: 'asc' }, { code: 'asc' }],
+            }),
+        ]);
+        const annCh = cfg?.announcementChannelId
+            ? await opts.client.channels.fetch(cfg.announcementChannelId).catch(() => null)
+            : null;
+        if (annCh && 'send' in annCh) {
+            const g1 = updatedTeams.filter((t) => t.leagueGroup === 'G1').map((t) => `${t.emoji}**${t.code}**`).join(' · ');
+            const g2 = updatedTeams.filter((t) => t.leagueGroup === 'G2').map((t) => `${t.emoji}**${t.code}**`).join(' · ');
+            const unix = Math.floor(nextKickoffAt.getTime() / 1000);
+            await annCh
+                .send({
+                embeds: [
+                    new EmbedBuilder()
+                        .setColor('#22C55E')
+                        .setTitle(`📅 ${season.name} — FULL SCHEDULE LOCKED & ARMED!`)
+                        .setDescription(`${opts.reasonLabel ? `*${opts.reasonLabel}*\n\n` : ''}` +
+                        (g1 && g2 ? `🔹 **Group 1:** ${g1}\n🔸 **Group 2:** ${g2}\n\n` : '') +
+                        `• **Matches Scheduled:** **${totalMatches}** (${targetMode} mode · Every **${intervalMins}m**)\n` +
+                        `• **Next Kickoff (Match #${firstPending?.matchNumber ?? 1}):** <t:${unix}:f> (<t:${unix}:R>)\n` +
+                        (cal.channelId ? `• **Official Calendar:** <#${cal.channelId}> *(Browse all phases, dates & stadium links!)*\n` : '') +
+                        `\n💡 Managers: set your XIs (\`/lineup builder\`) & Bat/Bowl-First Impact Sub plans (\`/tactics\`) before kickoff!`)
+                        .setTimestamp(),
+                ],
+            })
+                .catch(() => { });
+        }
+    }
+    const nextUnix = Math.floor(nextKickoffAt.getTime() / 1000);
+    return {
+        success: true,
+        action,
+        matchCount: totalMatches,
+        autoLineupsConfigured,
+        firstKickoffAt: nextKickoffAt,
+        calendarChannelId: cal.channelId || null,
+        message: (genBanner ? `${genBanner}\n\n` : `✅ Updated schedule timings for **${totalMatches}** upcoming match(es)!\n`) +
+            `• **Autopilot:** ${targetAutopilot ? `🟢 ON (**${targetMode}** · every **${intervalMins}m**)` : '⚪ OFF'}\n` +
+            `• **First / Next Kickoff:** <t:${nextUnix}:f> (<t:${nextUnix}:R>)\n` +
+            (autoLineupsConfigured > 0
+                ? `• **Auto-Prepared XIs:** Auto-configured balanced Starting XI for **${autoLineupsConfigured}** team(s) missing one.\n`
+                : '') +
+            (cal.channelId ? `• **Official Calendar:** Synced full Multi-Phase Schedule to <#${cal.channelId}>!` : ''),
+    };
+}
+export async function maybeAutoScheduleReadySeasonOnBoot(client, guildId, seasonId) {
+    await ensureTournamentSchemaColumns();
+    const [season, fixturesCount, auctionState, teams] = await Promise.all([
+        prisma.leagueSeason.findUnique({ where: { id: seasonId } }),
+        prisma.matchFixture.count({ where: { seasonId } }),
+        prisma.auctionState.findUnique({ where: { seasonId }, select: { status: true } }),
+        prisma.franchiseTeam.findMany({
+            where: { seasonId },
+            select: { id: true, _count: { select: { roster: true } } },
+        }),
+    ]);
+    if (!season || season.status === 'COMPLETED')
+        return false;
+    // Case 1: Existing schedule missing timestamps -> backfill cleanly so #calendar always shows times
+    if (fixturesCount > 0) {
+        const missingTsCount = await prisma.matchFixture.count({
+            where: { seasonId, status: 'SCHEDULED', scheduledAt: null },
+        });
+        if (missingTsCount > 0) {
+            const interval = Math.max(5, season.autoMatchIntervalMins || 30);
+            const baseAt = season.autoNextMatchAt || new Date(Date.now() + interval * 60_000);
+            await cascadePendingFixtureTimestamps(seasonId, baseAt, interval);
+            return true;
+        }
+        return false;
+    }
+    // Case 2: No fixtures yet, auction isn't currently live/paused/RTM, and every franchise already has >= 11 players
+    const liveAuctionActive = ['ACTIVE', 'PAUSED', 'RTM_WINDOW'].includes(auctionState?.status || '');
+    const allSquadsReady = teams.length >= 4 && teams.every((t) => t._count.roster >= 11);
+    if (liveAuctionActive || !allSquadsReady)
+        return false;
+    const res = await autoScheduleEverythingForSeason({
+        client,
+        guildId,
+        seasonId,
+        format: 'GROUP_IPL',
+        intervalMins: season.autoMatchIntervalMins || 30,
+        startInMins: 30,
+        mode: season.autoMatchMode === 'FAST' ? 'FAST' : 'LIVE',
+        enableAutopilot: true,
+        announceInChannel: true,
+        reasonLabel: 'Automatic Post-Squad Season Scheduler',
+    });
+    return res.success;
 }
 async function postOfficialResultSummaryFeed(opts) {
     const guild = await opts.client.guilds.fetch(opts.guildId).catch(() => null);

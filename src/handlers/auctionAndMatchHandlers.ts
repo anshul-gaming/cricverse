@@ -70,6 +70,8 @@ import {
   setSeasonPickedOnlyMode,
 } from '../services/poolPickService.js';
 import {
+  autoScheduleEverythingForSeason,
+  cascadePendingFixtureTimestamps,
   formatFixtureStageLabel,
   generatePlayoffsForSeason,
   generateSeasonSchedule,
@@ -77,6 +79,7 @@ import {
   getSeasonLeaderboards,
   getSeasonPlayoffBracketSnapshot,
   getSeasonStandings,
+  postponeSeasonSchedule,
   publishSeasonCalendarToChannel,
   resolveActiveMatchday,
   runScheduledOrFriendlyMatch,
@@ -819,6 +822,7 @@ const FIXTURE_LIST_SELECT = {
   matchday: true,
   stage: true,
   status: true,
+  scheduledAt: true,
   homeTeamId: true,
   awayTeamId: true,
   winnerTeamId: true,
@@ -874,10 +878,14 @@ export async function buildMatchdaySchedulePayload(seasonId: string, requestedMd
   const list = allFixtures.filter((f) => f.matchday === targetMd);
   const lines = list.map((f) => {
     const stTag = f.homeTeam.stadiumChannelId ? `<#${f.homeTeam.stadiumChannelId}>` : `*${f.venue}*`;
+    const tsPart =
+      f.status !== 'COMPLETED' && f.scheduledAt
+        ? ` · <t:${Math.floor(f.scheduledAt.getTime() / 1000)}:t> (<t:${Math.floor(f.scheduledAt.getTime() / 1000)}:R>)`
+        : '';
     const statusText =
       f.status === 'COMPLETED'
         ? `✅ ${f.homeTeam.code} ${f.homeRuns}/${f.homeWickets} vs ${f.awayTeam.code} ${f.awayRuns}/${f.awayWickets} — *${f.winMargin}*`
-        : `${f.homeTeam.emoji} **${f.homeTeam.code}** vs ${f.awayTeam.emoji} **${f.awayTeam.code}**`;
+        : `${f.homeTeam.emoji} **${f.homeTeam.code}** vs ${f.awayTeam.emoji} **${f.awayTeam.code}**${tsPart}`;
     return `**#${f.matchNumber}** [${formatFixtureStageLabel(f.stage)}] ${statusText} • 🏟️ ${stTag}`;
   });
 
@@ -972,7 +980,8 @@ export async function buildTeamFixturesPayload(seasonId: string, teamId: string)
       const won = f.winnerTeamId === team.id;
       return `${won ? '🟢' : '🔴'} **MD ${String(f.matchday).padStart(2, '0')}** (#${f.matchNumber}) ${haTag} vs ${opp.emoji}**${opp.code}** — ${f.homeTeam.code} ${f.homeRuns}/${f.homeWickets} vs ${f.awayTeam.code} ${f.awayRuns}/${f.awayWickets} (*${f.winMargin}*)`;
     }
-    return `🗓️ **MD ${String(f.matchday).padStart(2, '0')}** (#${f.matchNumber} • ${formatFixtureStageLabel(f.stage)}) ${haTag} vs ${opp.emoji}**${opp.code}** • 🏟️ ${stTag}`;
+    const tsPart = f.scheduledAt ? ` · <t:${Math.floor(f.scheduledAt.getTime() / 1000)}:d> <t:${Math.floor(f.scheduledAt.getTime() / 1000)}:t>` : '';
+    return `🗓️ **MD ${String(f.matchday).padStart(2, '0')}** (#${f.matchNumber} • ${formatFixtureStageLabel(f.stage)}) ${haTag} vs ${opp.emoji}**${opp.code}** • 🏟️ ${stTag}${tsPart}`;
   });
 
   const played = fixtures.filter((f) => f.status === 'COMPLETED').length;
@@ -2274,6 +2283,9 @@ export async function cmdScheduleAutopilot(
     : season;
 
   if (hasChanges) {
+    if (updated.autoPilotEnabled && updated.autoNextMatchAt) {
+      await cascadePendingFixtureTimestamps(season.id, updated.autoNextMatchAt, updated.autoMatchIntervalMins).catch(() => {});
+    }
     await publishSeasonCalendarToChannel(src.client, guildId, season.id).catch(() => {});
   }
 
@@ -2291,4 +2303,65 @@ export async function cmdScheduleAutopilot(
     .setFooter({ text: 'Use /schedule autopilot enabled:True interval_mins:30 mode:LIVE or -autopilot on 30m' });
 
   await replySource(src, { embeds: [statusEmbed] });
+}
+
+export async function cmdScheduleAutoSeason(
+  src: CommandSource,
+  opts: {
+    intervalMins?: number;
+    startInMins?: number;
+    mode?: 'LIVE' | 'FAST';
+    enableAutopilot?: boolean;
+    reshuffleGroups?: boolean;
+  } = {}
+): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  if (!isHeadAdminOrOwner(src)) {
+    await replySource(src, { content: MATCH_LOCKED_MSG, ephemeral: true });
+    return;
+  }
+  await deferIfSlash(src, false);
+  const { season } = await getOrCreateActiveSeason(guildId);
+  const res = await autoScheduleEverythingForSeason({
+    client: src.client,
+    guildId,
+    seasonId: season.id,
+    format: 'GROUP_IPL',
+    intervalMins: opts.intervalMins,
+    startInMins: opts.startInMins,
+    mode: opts.mode,
+    enableAutopilot: opts.enableAutopilot ?? true,
+    reshuffleGroups: opts.reshuffleGroups ?? false,
+    announceInChannel: true,
+    reasonLabel: 'Commissioner Auto-Season Schedule Launch',
+  });
+
+  if (!res.success) {
+    await replySource(src, res.message);
+    return;
+  }
+
+  const embed = new EmbedBuilder()
+    .setColor('#22C55E')
+    .setTitle(`🗓️ Auto-Schedule Complete — ${season.name}`)
+    .setDescription(res.message)
+    .setFooter({ text: 'Full multi-phase calendar & stadium links updated inside #calendar!' })
+    .setTimestamp();
+  await replySource(src, { embeds: [embed] });
+}
+
+export async function cmdSchedulePostpone(src: CommandSource, shiftMins: number): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  if (!isHeadAdminOrOwner(src)) {
+    await replySource(src, { content: MATCH_LOCKED_MSG, ephemeral: true });
+    return;
+  }
+  const { season } = await getOrCreateActiveSeason(guildId);
+  const res = await postponeSeasonSchedule(season.id, guildId, shiftMins);
+  if (res.success) {
+    await publishSeasonCalendarToChannel(src.client, guildId, season.id).catch(() => {});
+  }
+  await replySource(src, res.message);
 }

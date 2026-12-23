@@ -169,12 +169,14 @@ import {
   cmdPredictWallet,
   cmdRecords,
   cmdScheduleAutopilot,
+  cmdScheduleAutoSeason,
   cmdScheduleBracket,
   cmdScheduleCalendar,
   cmdScheduleGenerate,
   cmdScheduleGroups,
   cmdScheduleList,
   cmdSchedulePlayoffs,
+  cmdSchedulePostpone,
   cmdScheduleSetGroup,
   cmdStandings,
 } from '../handlers/auctionAndMatchHandlers.js';
@@ -560,6 +562,16 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
             await cmdScheduleList(interaction, 'FIXTURES', { filter: 'MINE' });
           } else if (sub === 'calendar') {
             await cmdScheduleCalendar(interaction);
+          } else if (sub === 'autoseason') {
+            await cmdScheduleAutoSeason(interaction, {
+              intervalMins: interaction.options.getInteger('interval_mins') ?? undefined,
+              startInMins: interaction.options.getInteger('start_in_mins') ?? undefined,
+              mode: (interaction.options.getString('mode') as 'LIVE' | 'FAST' | null) ?? undefined,
+              enableAutopilot: interaction.options.getBoolean('autopilot') ?? undefined,
+              reshuffleGroups: interaction.options.getBoolean('reshuffle') ?? undefined,
+            });
+          } else if (sub === 'postpone') {
+            await cmdSchedulePostpone(interaction, interaction.options.getInteger('minutes', true));
           } else if (sub === 'autopilot') {
             await cmdScheduleAutopilot(interaction, {
               enabled: interaction.options.getBoolean('enabled') ?? undefined,
@@ -1374,7 +1386,6 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         const sub = parts[1];
         const seasonId = parts[2];
         const onCalendarBoard = Boolean(
-          interaction.message.embeds.length > 1 &&
           interaction.channel &&
           'name' in interaction.channel &&
           typeof interaction.channel.name === 'string' &&

@@ -62,6 +62,7 @@ async function bootstrap() {
     { findServerOnboardingRoles },
     { ensureMissingSeasonChannelsOnBoot },
     { startTournamentAutopilotWorker },
+    { ensureTournamentSchemaColumns },
   ] = await Promise.all([
     import('./utils/logger.js'),
     import('./database/prisma.js'),
@@ -75,6 +76,7 @@ async function bootstrap() {
     import('./services/registrationService.js'),
     import('./services/serverSetupService.js'),
     import('./services/autopilotService.js'),
+    import('./services/tournamentService.js'),
   ]);
 
   logger.info({ port }, 'Initializing CricVerse — IPL Team Manager & Simulator Engine...');
@@ -132,6 +134,9 @@ async function bootstrap() {
       healthState.lastReadyAt = new Date().toISOString();
       healthState.lastLoginError = null;
       logger.info(`🏏 Bot is LIVE as ${c.user?.tag}!`);
+      await ensureTournamentSchemaColumns().catch((err) =>
+        logger.warn({ err }, 'Failed ensuring tournament schema columns on boot')
+      );
       const playerCount = await ensurePlayerCatalogSeeded().catch((err) => {
         logger.warn({ err }, 'Failed seeding player catalog on boot');
         return 0;

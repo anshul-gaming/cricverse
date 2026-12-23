@@ -315,6 +315,7 @@ export const MatchFixtureScalarFieldEnum = {
     awayOvers: 'awayOvers',
     scorecardJson: 'scorecardJson',
     messageId: 'messageId',
+    scheduledAt: 'scheduledAt',
     playedAt: 'playedAt',
     createdAt: 'createdAt'
 };
