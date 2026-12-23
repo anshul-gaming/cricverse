@@ -96,6 +96,7 @@ import {
   cmdSchedulePlayoffs,
   cmdSchedulePostpone,
   cmdScheduleSetGroup,
+  cmdScheduleSetTime,
   cmdStandings,
 } from '../handlers/auctionAndMatchHandlers.js';
 import {
@@ -703,6 +704,13 @@ export async function onMessageCreate(message: Message): Promise<void> {
           await cmdSchedulePostpone(message, parsePostponePrefixMins(args[1]));
         } else if (sub === 'autopilot') {
           await cmdScheduleAutopilot(message, parseAutopilotPrefixArgs(args.slice(1)));
+        } else if (sub === 'settime' || sub === 'kickoff' || sub === 'time') {
+          const rest = args.slice(1);
+          const lower = rest.map((a) => a.toLowerCase());
+          const timeIst = lower.find((a) => /^\d{1,2}(?::\d{2})?(?:am|pm)?$/i.test(a)) || '19:30';
+          const onlyToday = lower.includes('todayonly') || lower.includes('onlytoday');
+          const startDate = lower.find((a) => ['today', 'tomorrow', 'tmrw'].includes(a) || /^\+?\d{1,2}d$/.test(a) || /^\d{4}-\d{2}-\d{2}$/.test(a));
+          await cmdScheduleSetTime(message, { timeIst, startDate, onlyToday });
         } else if (sub === 'playoffs') {
           await cmdSchedulePlayoffs(message);
         } else if (sub === 'results') {
@@ -749,6 +757,16 @@ export async function onMessageCreate(message: Message): Promise<void> {
       case 'runmatchday':
         await cmdScheduleAutopilot(message, { enabled: true, runNow: true });
         return;
+
+      case 'settime':
+      case 'kickoff': {
+        const lower = args.map((a) => a.toLowerCase());
+        const timeIst = lower.find((a) => /^\d{1,2}(?::\d{2})?(?:am|pm)?$/i.test(a)) || '19:30';
+        const onlyToday = lower.includes('todayonly') || lower.includes('onlytoday');
+        const startDate = lower.find((a) => ['today', 'tomorrow', 'tmrw'].includes(a) || /^\+?\d{1,2}d$/.test(a) || /^\d{4}-\d{2}-\d{2}$/.test(a));
+        await cmdScheduleSetTime(message, { timeIst, startDate, onlyToday });
+        return;
+      }
 
       case 'fixtures': {
         const arg0 = args[0]?.toLowerCase();

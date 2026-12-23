@@ -179,6 +179,7 @@ import {
   cmdSchedulePlayoffs,
   cmdSchedulePostpone,
   cmdScheduleSetGroup,
+  cmdScheduleSetTime,
   cmdStandings,
 } from '../handlers/auctionAndMatchHandlers.js';
 import {
@@ -586,6 +587,12 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
               ballGapSec: interaction.options.getInteger('ball_gap_sec') ?? undefined,
               breakSec: interaction.options.getInteger('innings_break_sec') ?? undefined,
               runNow: interaction.options.getBoolean('run_now') ?? undefined,
+            });
+          } else if (sub === 'settime') {
+            await cmdScheduleSetTime(interaction, {
+              timeIst: interaction.options.getString('time_ist', true),
+              startDate: interaction.options.getString('start_date') ?? undefined,
+              onlyToday: interaction.options.getBoolean('only_today') ?? false,
             });
           } else if (sub === 'setgroup') {
             await cmdScheduleSetGroup(

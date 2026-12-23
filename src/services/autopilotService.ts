@@ -13,7 +13,7 @@ import {
 
 const AUTOPILOT_POLL_MS = 30_000;
 const PRE_MATCH_WARN_MS = 15 * 60_000;
-const SEQUENTIAL_MATCH_BREATHER_MS = 8_000;
+const SEQUENTIAL_MATCH_BREATHER_MS = 10_000;
 
 let autopilotTimer: NodeJS.Timeout | null = null;
 let tickRunning = false;
@@ -276,6 +276,7 @@ export async function runAutopilotTickForClient(client: Client): Promise<void> {
           where: { id: season.id },
           select: {
             autoPilotEnabled: true,
+            autoMatchMode: true,
             dailyKickoffHourIst: true,
             dailyKickoffMinIst: true,
             autoMatchIntervalMins: true,
@@ -343,7 +344,7 @@ export async function runAutopilotTickForClient(client: Client): Promise<void> {
             where: { id: season.id },
             data: { autoNextMatchAt: nextSlot, autoPrePingedFixtureId: null },
           });
-          await cascadePendingFixtureTimestamps(season.id, nextSlot, 24).catch(() => {});
+          await cascadePendingFixtureTimestamps(season.id, nextSlot, postCfg.autoMatchMode === 'FAST' ? 1 : 10).catch(() => {});
           await publishSeasonCalendarToChannel(client, season.guildId, season.id).catch(() => {});
 
           const nextUx = Math.floor(nextSlot.getTime() / 1000);

@@ -85,6 +85,7 @@ import {
   publishSeasonCalendarToChannel,
   resolveActiveMatchday,
   runScheduledOrFriendlyMatch,
+  setSeasonFirstMatchTime,
   type ScheduleFormatMode,
 } from '../services/tournamentService.js';
 import {
@@ -2424,5 +2425,37 @@ export async function cmdSchedulePostpone(src: CommandSource, shiftMins: number)
   if (res.success) {
     await publishSeasonCalendarToChannel(src.client, guildId, season.id).catch(() => {});
   }
+  await replySource(src, res.message);
+}
+
+export async function cmdScheduleSetTime(
+  src: CommandSource,
+  opts: { timeIst: string; startDate?: string; onlyToday?: boolean }
+): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  if (!isHeadAdminOrOwner(src)) {
+    await replySource(src, { content: MATCH_LOCKED_MSG, ephemeral: true });
+    return;
+  }
+  const clock = parseIstClock(opts.timeIst);
+  if (!clock) {
+    await replySource(
+      src,
+      `❌ Invalid IST time \`${opts.timeIst}\`! Use e.g. \`19:30\`, \`20:00\`, or \`7:30pm\`.`
+    );
+    return;
+  }
+  await deferIfSlash(src, false);
+  const { season } = await getOrCreateActiveSeason(guildId);
+  const res = await setSeasonFirstMatchTime({
+    client: src.client,
+    guildId,
+    seasonId: season.id,
+    hourIst: clock.hour,
+    minIst: clock.min,
+    startDate: opts.startDate,
+    onlyToday: opts.onlyToday,
+  });
   await replySource(src, res.message);
 }
