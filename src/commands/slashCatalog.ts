@@ -628,12 +628,12 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
       .addSubcommand((sc) =>
         sc
           .setName('autoseason')
-          .setDescription('[Head Admin/Owner] Auto-schedule full 96-match season, auto XIs, timestamps, Autopilot & #calendar')
+          .setDescription('[Head Admin/Owner] Auto-schedule 96 matches, XIs & #calendar (default: 4h gap, 19:30 IST)')
           .addIntegerOption((o) =>
-            o.setName('interval_mins').setDescription('Minutes between auto matches (5-1440, default 30)').setRequired(false).setMinValue(5).setMaxValue(1440)
+            o.setName('interval_mins').setDescription('Minutes between auto matches (5-1440, default 240 = 4h)').setRequired(false).setMinValue(5).setMaxValue(1440)
           )
           .addIntegerOption((o) =>
-            o.setName('start_in_mins').setDescription('Delay in minutes before Match #1 kicks off (0-1440, default 15)').setRequired(false).setMinValue(0).setMaxValue(1440)
+            o.setName('start_in_mins').setDescription('Optional delay in minutes (default: next 19:30 IST evening)').setRequired(false).setMinValue(0).setMaxValue(1440)
           )
           .addStringOption((o) =>
             o
@@ -643,7 +643,7 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
               .addChoices({ name: 'Live (BTFW Slow-Paced Time Gaps)', value: 'LIVE' }, { name: 'Fast Sim', value: 'FAST' })
           )
           .addBooleanOption((o) =>
-            o.setName('autopilot').setDescription('Enable Autopilot immediately (default True)').setRequired(false)
+            o.setName('autopilot').setDescription('Turn Autopilot ON immediately (default False until you enable)').setRequired(false)
           )
           .addBooleanOption((o) =>
             o.setName('reshuffle').setDescription('Reshuffle Group 1 & Group 2 if 0 matches played').setRequired(false)
@@ -772,6 +772,11 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
           .setName('scorecard')
           .setDescription('View full batting & bowling scorecard of a completed match')
           .addIntegerOption((o) => o.setName('number').setDescription('Match #').setRequired(true))
+      )
+      .addSubcommand((sc) =>
+        sc
+          .setName('stop')
+          .setDescription('[Head Admin/Owner] Immediately stop active live match broadcast & turn Autopilot OFF')
       ),
 
     new SlashCommandBuilder()

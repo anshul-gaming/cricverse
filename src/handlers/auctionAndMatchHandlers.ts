@@ -110,6 +110,7 @@ import {
   computeSeasonRecords,
   computeTeamH2H,
 } from '../services/tournamentReportService.js';
+import { requestStopAllActiveMatches } from '../services/liveMatchConsole.js';
 import type { InningsResult, TeamInput } from '../services/matchEngine.js';
 
 export async function cmdAuctionStart(src: CommandSource, setFilter?: string, modeArg?: string): Promise<void> {
@@ -2282,6 +2283,11 @@ export async function cmdScheduleAutopilot(
       })
     : season;
 
+  let stoppedLiveCount = 0;
+  if (opts.enabled === false) {
+    stoppedLiveCount = requestStopAllActiveMatches();
+  }
+
   if (hasChanges) {
     if (updated.autoPilotEnabled && updated.autoNextMatchAt) {
       await cascadePendingFixtureTimestamps(season.id, updated.autoNextMatchAt, updated.autoMatchIntervalMins).catch(() => {});
@@ -2294,15 +2300,38 @@ export async function cmdScheduleAutopilot(
     .setColor(updated.autoPilotEnabled ? '#22C55E' : '#64748B')
     .setTitle(`🤖 Autonomous Tournament Autopilot — ${updated.autoPilotEnabled ? '🟢 ON' : '⚪ OFF'}`)
     .setDescription(
-      `• **Broadcast Mode:** \`${updated.autoMatchMode}\` *(1 match at a time to protect WispByte CPU)*\n` +
+      (stoppedLiveCount > 0 ? `🛑 Stopped **${stoppedLiveCount}** active live match broadcast(s).\n\n` : '') +
+        `• **Broadcast Mode:** \`${updated.autoMatchMode}\` *(1 match at a time to protect WispByte CPU)*\n` +
         `• **Match Interval:** Every **${updated.autoMatchIntervalMins} minutes**` +
         (nextUnix ? ` • **Next Kickoff:** <t:${nextUnix}:R>` : '') +
         `\n• **Live BTFW-Style Pacing:** **${(updated.liveOverGapMs / 1000).toFixed(1)}s**/over • **${(updated.liveBallGapMs / 1000).toFixed(1)}s**/death ball • **${Math.round(updated.inningsBreakMs / 1000)}s** innings break\n` +
         `• **Auto-Progression:** Auto-generates **6-Team Playoffs** after MD 16, posts **Scorecard Threads**, refreshes **#calendar**, and publishes **Matchday Digest + POTD** hands-free!`
     )
-    .setFooter({ text: 'Use /schedule autopilot enabled:True interval_mins:30 mode:LIVE or -autopilot on 30m' });
+    .setFooter({ text: 'Use /schedule autopilot enabled:True interval_mins:240 mode:LIVE or -autopilot on 240m' });
 
   await replySource(src, { embeds: [statusEmbed] });
+}
+
+export async function cmdMatchStop(src: CommandSource): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  if (!isHeadAdminOrOwner(src)) {
+    await replySource(src, { content: MATCH_LOCKED_MSG, ephemeral: true });
+    return;
+  }
+  const { season } = await getOrCreateActiveSeason(guildId);
+  const stoppedLive = requestStopAllActiveMatches();
+  await prisma.leagueSeason.update({
+    where: { id: season.id },
+    data: { autoPilotEnabled: false, autoNextMatchAt: null, autoPrePingedFixtureId: null },
+  });
+  await publishSeasonCalendarToChannel(src.client, guildId, season.id).catch(() => {});
+  await replySource(
+    src,
+    `🛑 **All Auto-Matches & Live Broadcasts Stopped!**\n` +
+      `• **Autopilot:** Turned **OFF** (` + '`-autopilot off`' + `).\n` +
+      `• **Active Live Match Halted:** **${stoppedLive}** *(if any match was live mid-over, it stops cleanly without saving incomplete scores)*.`
+  );
 }
 
 export async function cmdScheduleAutoSeason(
@@ -2331,7 +2360,7 @@ export async function cmdScheduleAutoSeason(
     intervalMins: opts.intervalMins,
     startInMins: opts.startInMins,
     mode: opts.mode,
-    enableAutopilot: opts.enableAutopilot ?? true,
+    enableAutopilot: opts.enableAutopilot ?? false,
     reshuffleGroups: opts.reshuffleGroups ?? false,
     announceInChannel: true,
     reasonLabel: 'Commissioner Auto-Season Schedule Launch',

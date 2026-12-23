@@ -48,15 +48,38 @@ export interface ActiveLiveMatchEntry {
 }
 
 const activeLiveMatches = new Map<string, ActiveLiveMatchEntry>();
+const abortedLiveMatchIds = new Set<string>();
+const MAX_ABORT_TRACKED = 64;
 
 export function registerActiveLiveMatch(session: MatchSessionRuntime, channelId: string): ActiveLiveMatchEntry {
   const entry: ActiveLiveMatchEntry = { session, channelId };
+  abortedLiveMatchIds.delete(session.controlState.matchRunId);
   activeLiveMatches.set(session.controlState.matchRunId, entry);
   return entry;
 }
 
 export function unregisterActiveLiveMatch(matchRunId: string): void {
   activeLiveMatches.delete(matchRunId);
+  abortedLiveMatchIds.delete(matchRunId);
+}
+
+export function isLiveMatchAborted(matchRunId: string): boolean {
+  return abortedLiveMatchIds.has(matchRunId);
+}
+
+export function requestStopAllActiveMatches(): number {
+  let count = 0;
+  for (const [matchRunId, entry] of activeLiveMatches.entries()) {
+    if (abortedLiveMatchIds.size >= MAX_ABORT_TRACKED) {
+      const oldest = abortedLiveMatchIds.values().next().value;
+      if (oldest) abortedLiveMatchIds.delete(oldest);
+    }
+    abortedLiveMatchIds.add(matchRunId);
+    entry.timeoutState?.resolve();
+    entry.drsState?.resolve(false);
+    count++;
+  }
+  return count;
 }
 
 export function getActiveLiveConditionSnapshotForTeam(teamId: string) {

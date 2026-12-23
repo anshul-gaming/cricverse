@@ -80,6 +80,7 @@ import {
   cmdMatchScorecard,
   cmdMatchSim,
   cmdMatchSimMatchday,
+  cmdMatchStop,
   cmdMatchdayDigest,
   cmdOdds,
   cmdPredictPlace,
@@ -667,7 +668,7 @@ export async function onMessageCreate(message: Message): Promise<void> {
               : Number(minsTok.replace(/m$/, ''))
             : undefined;
           const mode = rest.includes('fast') ? 'FAST' : rest.includes('live') ? 'LIVE' : undefined;
-          const enableAutopilot = rest.includes('off') ? false : true;
+          const enableAutopilot = rest.includes('on') ? true : false;
           const reshuffleGroups = rest.includes('reshuffle');
           const startInMins = rest.includes('now') ? 0 : undefined;
           await cmdScheduleAutoSeason(message, { intervalMins, startInMins, mode, enableAutopilot, reshuffleGroups });
@@ -725,7 +726,7 @@ export async function onMessageCreate(message: Message): Promise<void> {
             : Number(minsTok.replace(/m$/, ''))
           : undefined;
         const mode = lower.includes('fast') ? 'FAST' : lower.includes('live') ? 'LIVE' : undefined;
-        const enableAutopilot = lower.includes('off') ? false : true;
+        const enableAutopilot = lower.includes('on') ? true : false;
         const reshuffleGroups = lower.includes('reshuffle');
         const startInMins = lower.includes('now') ? 0 : undefined;
         await cmdScheduleAutoSeason(message, { intervalMins, startInMins, mode, enableAutopilot, reshuffleGroups });
@@ -821,8 +822,17 @@ export async function onMessageCreate(message: Message): Promise<void> {
         return;
       }
 
+      case 'stopmatch':
+      case 'matchstop':
+        await cmdMatchStop(message);
+        return;
+
       case 'sim':
       case 'match': {
+        if (args[0]?.toLowerCase() === 'stop') {
+          await cmdMatchStop(message);
+          return;
+        }
         if (args[0]?.toLowerCase() === 'friendly') {
           const rest = args.slice(1);
           if (rest.length < 2) {

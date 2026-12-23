@@ -90,7 +90,7 @@ Unified reference mapping **every Slash Command (`/`)**, exact **Prefix Command 
 | Digest & POTD | `/schedule digest [md]` | `-digest [md]`, `-potd [md]` | Newspaper Matchday Digest + Player of the Day canvas graphic. |
 | Autopilot Season | `/schedule autopilot [enabled] [interval] ...` | `-autopilot [on\|off] [30m] [live\|fast] [now]` | `[Head Admin/Owner]` Run whole season automatically on scheduled intervals with BTFW live time gaps. |
 | Playoffs & Groups | `/schedule playoffs` / `/schedule setgroup` | `-playoffs`, `-setgroup <team> <1\|2>` | `[Head Admin/Owner]` Assign group or seed/advance 6-team playoffs. |
-| Simulate Match | `/match sim [mode] [number]` / `sim_matchday` | `-sim [fast] [#]`, `-simmd [live]` | `[Head Admin/Owner]` Broadcast Live Over/Ball match in Stadium channel + archive scorecard thread. |
+| Simulate / Stop Match | `/match sim\|stop` / `sim_matchday` | `-sim [fast] [#]`, `-stopmatch`, `-simmd [live]` | `[Head Admin/Owner]` Broadcast Live Over/Ball match, batch Matchday, or immediately halt active match + Autopilot. |
 | Friendly Sim | `/match friendly <home> <away> [pitch] [mode]` | `-friendly MI CSK [pitch] [fast]` | `[Head Admin/Owner]` Unrated exhibition match between two franchises. |
 | Match Scorecard | `/match scorecard <number>` | `-scorecard <#>` | Full batting, bowling, POTM & Impact Sub breakdown for a completed match. |
 | Standings & Caps | `/standings` / `/caps [category]` | `-standings`, `-pt`, `-caps [orange\|purple\|mvp\|sixes\|awards]` | Points table, NRR, and season awards/leaderboards. |
