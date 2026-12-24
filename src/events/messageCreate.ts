@@ -54,6 +54,7 @@ import {
 } from '../handlers/leagueHandlers.js';
 import {
   cmdAuctionBidder,
+  cmdAuctionCallPlayer,
   cmdAuctionContinue,
   cmdAuctionHelper,
   cmdAuctionNext,
@@ -523,6 +524,8 @@ export async function onMessageCreate(message: Message): Promise<void> {
           } else {
             await cmdAuctionNext(message, rawNext || undefined);
           }
+        } else if (sub === 'player' || sub === 'call' || sub === 'lot') {
+          await cmdAuctionCallPlayer(message, args.join(' ') || undefined);
         } else if (sub === 'bidder' || sub === 'delegate') {
           await cmdAuctionBidder(message, args[0], args[1]);
         } else if (sub === 'roomlock' || sub === 'lockroom') {
@@ -565,6 +568,11 @@ export async function onMessageCreate(message: Message): Promise<void> {
         }
         return;
       }
+
+      case 'call':
+      case 'auctionplayer':
+        await cmdAuctionCallPlayer(message, args.join(' ') || undefined);
+        return;
 
       case 'pools':
       case 'pool':

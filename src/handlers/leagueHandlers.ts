@@ -164,7 +164,7 @@ export async function cmdHelp(src: CommandSource): Promise<void> {
           '• `/pools [pool]` (`-pools [m1|ba1|fa1]`) — Browse all 18 IPL Auction Pools & live player counts\n' +
           '• `/auction helper [player]` (`-aihelper [player]`) — **Smart AI Strategist:** squad gaps, ₹20L/slot reserve cap & bid verdicts!\n' +
           '• `/auction nominate [player]` (`-nominate`) — Nominate up to **5 Unsold players** per team for post-pool Re-Auction\n' +
-          '• `/auction start [pool]` / `/auction stop` / `/auction next [player|pool]`\n' +
+          '• `/auction start [pool]` / `/auction stop` / `/auction next [player|pool]` / `/auction player [name]` (`-call [name]`)\n' +
           '• **Only `@🔨 Auction Bidder` bids:** Simply type a number (`2`, `4.5`, `50l`, `20l`, `150`) in `#auction-hall` (delegate via `/auction bidder assistant|manager`)\n' +
           '• `/auction roomlock` • `/auction status` • `/auction sneakpeek` • `/auction pause` • `/auction sold` • `/auction unsold`',
       },

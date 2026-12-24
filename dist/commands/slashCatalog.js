@@ -131,8 +131,16 @@ export function buildSlashCommands() {
             .addSubcommand((sc) => sc
             .setName('next')
             .setDescription('Bring a single player (or specific set/player) onto the auction block')
-            .addStringOption((o) => o.setName('player').setDescription('Specific player name').setRequired(false))
+            .addStringOption((o) => o.setName('player').setDescription('Specific player name').setRequired(false).setAutocomplete(true))
             .addStringOption((o) => o.setName('set').setDescription('Specific auction set').setRequired(false).addChoices(...SET_CHOICES)))
+            .addSubcommand((sc) => sc
+            .setName('player')
+            .setDescription('[Admin] Auction any specific unowned/unsold player right now (type name or open picker)')
+            .addStringOption((o) => o
+            .setName('player')
+            .setDescription('Specific player name (leave blank for interactive Unsold/Queued picker)')
+            .setRequired(false)
+            .setAutocomplete(true)))
             .addSubcommand((sc) => sc
             .setName('bidder')
             .setDescription('View or delegate your franchise @Auction Bidder authority (Manager vs Co-Manager)')

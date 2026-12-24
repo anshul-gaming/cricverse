@@ -10,7 +10,7 @@ import { findPlayerByQuery } from '../services/playerService.js';
 import { computeTeamRtmAvailabilityFromRoster } from '../services/retentionService.js';
 import { getTeamWithSquad, resolveAuthorizedTeam } from '../services/squadService.js';
 import { buildAuctionHelperMessagePayload, } from '../services/auctionAiHelperService.js';
-import { autoNominateAiUnsoldForTeam, buildAuctionPoolForSeason, buildUnsoldNominationPanelPayload, buildUnsoldNominationsBoardEmbed, continueAuction, getAuctionPoolDetail, getAuctionPoolsOverview, getAuctionSetSneakPeek, launchNominatedUnsoldReauction, nominateUnsoldPlayerForTeam, placeAuctionBid, removeUnsoldNominationForTeam, settleActiveLot, startNextQueuedLot, stopAuctionMidRun, togglePauseAuction, } from '../services/auctionService.js';
+import { autoNominateAiUnsoldForTeam, buildAdminPlayerCallPanelPayload, buildAuctionPoolForSeason, buildUnsoldNominationPanelPayload, buildUnsoldNominationsBoardEmbed, continueAuction, getAuctionPoolDetail, getAuctionPoolsOverview, getAuctionSetSneakPeek, launchNominatedUnsoldReauction, nominateUnsoldPlayerForTeam, placeAuctionBid, removeUnsoldNominationForTeam, settleActiveLot, startNextQueuedLot, stopAuctionMidRun, togglePauseAuction, } from '../services/auctionService.js';
 import { buildPoolPickerPanelPayload, buildPoolShortlistBoardEmbed, clearMyPoolPicks, isSeasonPickedOnlyMode, pickOrTogglePlayerInPool, setSeasonPickedOnlyMode, } from '../services/poolPickService.js';
 import { autoScheduleEverythingForSeason, cascadePendingFixtureTimestamps, computeNextEveningKickoff, formatFixtureStageLabel, generatePlayoffsForSeason, generateSeasonSchedule, getGroupedStandings, getSeasonLeaderboards, getSeasonPlayoffBracketSnapshot, parseIstClock, postponeSeasonSchedule, publishSeasonCalendarToChannel, resolveActiveMatchday, runScheduledOrFriendlyMatch, setSeasonFirstMatchTime, } from '../services/tournamentService.js';
 import { renderIplFixturesOrResultsCard, renderIplPlayoffBracketCard, renderIplTableCard, } from '../renderers/tableAndFixturesRenderer.js';
@@ -148,16 +148,65 @@ export async function cmdAuctionNext(src, playerQuery, setFilter) {
     if (src.guild) {
         await syncAllSeasonBidders(src.guild, season.id, guildId).catch(() => 0);
     }
+    const aucState = playerQuery
+        ? await prisma.auctionState.findUnique({ where: { seasonId: season.id }, select: { channelId: true } })
+        : null;
+    const targetChannelId = (playerQuery ? aucState?.channelId || config.auctionChannelId : null) || src.channelId;
     const res = await startNextQueuedLot({
         client: src.client,
         seasonId: season.id,
         guildId,
-        channelId: src.channelId,
+        channelId: targetChannelId,
         specificPlayerQuery: playerQuery,
         setFilter,
         continuous: false,
     });
-    await replySource(src, { content: res.message, ephemeral: true });
+    await replySource(src, {
+        content: res.success && targetChannelId !== src.channelId
+            ? `${res.message}\n📺 Live lot posted in <#${targetChannelId}>!`
+            : res.message,
+        ephemeral: true,
+    });
+}
+export async function cmdAuctionCallPlayer(src, playerQuery) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId || !src.channelId)
+        return;
+    const { config, season } = await getOrCreateActiveSeason(guildId);
+    if (!isStaffOrAdmin(src, config.staffRoleId)) {
+        await replySource(src, { content: '❌ Only Admins / Auctioneers can auction a specific player.', ephemeral: true });
+        return;
+    }
+    const clean = playerQuery?.trim();
+    if (!clean) {
+        await deferIfSlash(src, true);
+        const panel = await buildAdminPlayerCallPanelPayload(season.id, { statusFilter: 'ALL', page: 0 });
+        await replySource(src, { ...panel, ephemeral: true });
+        return;
+    }
+    await deferIfSlash(src, true);
+    if (src.guild) {
+        await syncAllSeasonBidders(src.guild, season.id, guildId).catch(() => 0);
+    }
+    const aucState = await prisma.auctionState.findUnique({
+        where: { seasonId: season.id },
+        select: { channelId: true },
+    });
+    const targetChannelId = aucState?.channelId || config.auctionChannelId || src.channelId;
+    const res = await startNextQueuedLot({
+        client: src.client,
+        seasonId: season.id,
+        guildId,
+        channelId: targetChannelId,
+        specificPlayerQuery: clean,
+        continuous: false,
+    });
+    await replySource(src, {
+        content: res.success && targetChannelId !== src.channelId
+            ? `${res.message}\n📺 Live lot posted in <#${targetChannelId}>!`
+            : res.message,
+        ephemeral: true,
+    });
 }
 export async function cmdAuctionStatus(src) {
     const guildId = getSourceGuildId(src);
