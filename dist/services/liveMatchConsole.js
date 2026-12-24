@@ -580,9 +580,11 @@ export async function handleLiveMatchInteraction(interaction) {
             return true;
         }
         const setup = resolveLineup(team);
+        const activeRt = entry.session.activeInningsRuntime;
+        const activeBowlingXi = activeRt && activeRt.bowlingTeam.id === team.id ? activeRt.bowlingSquad : setup.xi;
         const nextOver = Math.min(ctrl.maxOversPerSide, Math.max(1, (ctrl.currentOver || 0) + 1));
         const plannedBowlerId = setup.tactics.overBowlerPlan?.[String(nextOver)] || null;
-        const plannedBowler = plannedBowlerId ? setup.xi.find((x) => x.id === plannedBowlerId) || null : null;
+        const plannedBowler = plannedBowlerId ? activeBowlingXi.find((x) => x.id === plannedBowlerId) || null : null;
         const resolved = resolvePlannedOverTactics({
             tactics: setup.tactics,
             overNumber: nextOver,
@@ -657,9 +659,11 @@ export async function handleLiveMatchInteraction(interaction) {
         }
         const ov = ctrl.overridesByTeamId.get(team.id);
         const setup = resolveLineup(team);
+        const activeRt = entry.session.activeInningsRuntime;
+        const activeBowlingXi = activeRt && activeRt.bowlingTeam.id === team.id ? activeRt.bowlingSquad : setup.xi;
         const nextOver = Math.min(ctrl.maxOversPerSide, Math.max(1, (ctrl.currentOver || 0) + 1));
         const plannedBowlerId = setup.tactics.overBowlerPlan?.[String(nextOver)] || null;
-        const plannedBowler = plannedBowlerId ? setup.xi.find((x) => x.id === plannedBowlerId) || null : null;
+        const plannedBowler = plannedBowlerId ? activeBowlingXi.find((x) => x.id === plannedBowlerId) || null : null;
         const resolved = resolvePlannedOverTactics({
             tactics: setup.tactics,
             overNumber: nextOver,
@@ -724,9 +728,17 @@ export async function handleLiveMatchInteraction(interaction) {
         const plannedBowlerId = setup.tactics.overBowlerPlan?.[String(nextOver)] || null;
         const plannedBowler = plannedBowlerId ? activeBowlingXi.find((x) => x.id === plannedBowlerId) || null : null;
         const maxQuota = Math.max(1, Math.ceil(ctrl.maxOversPerSide / 5));
-        const options = activeBowlingXi
-            .filter((p) => p.bowlingOvr >= 52 || p.primaryRole === 'BOWLER' || p.primaryRole === 'ALL_ROUNDER')
-            .slice(0, 8)
+        const scheduledBowlerIds = new Set(Object.values(setup.tactics.overBowlerPlan || {}));
+        const eligibleBowlers = activeBowlingXi.filter((p) => p.id === plannedBowlerId ||
+            scheduledBowlerIds.has(p.id) ||
+            p.bowlingOvr >= 52 ||
+            p.primaryRole === 'BOWLER' ||
+            p.primaryRole === 'ALL_ROUNDER');
+        const prioritizedBowlers = [
+            ...(plannedBowler && eligibleBowlers.some((p) => p.id === plannedBowler.id) ? [plannedBowler] : []),
+            ...eligibleBowlers.filter((p) => p.id !== plannedBowlerId),
+        ].slice(0, 8);
+        const options = prioritizedBowlers
             .map((p) => {
             const ballsUsed = entry.liveBallsByBowlerId?.get(p.id) ?? 0;
             const ovUsed = Math.floor(ballsUsed / 6);

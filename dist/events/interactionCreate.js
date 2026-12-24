@@ -14,7 +14,7 @@ import { buildAuctionHelperMessagePayload, } from '../services/auctionAiHelperSe
 import { respondToPlayerTrade } from '../services/tradeService.js';
 import { handleLiveMatchInteraction } from '../services/liveMatchConsole.js';
 import { renderFieldSettingMap } from '../renderers/cricketGifRenderer.js';
-import { assignBowlerToOvers, assignTeamLeadershipRole, autoConfigurePlayingXi, buildAutoPlayingXi, parseJsonIdList, parseTeamTactics, reorderPlayingXiPlayer, resetTeamTacticsToDefault, resolveAuthorizedTeam, resolvePlannedOverTactics, setBatterTacticalPlan, setBowlerTacticalPlan, setImpactSubsFromIds, setOppositionMatchupPlan, setPlayingXiFromIds, setSituationalImpactPlan, swapPlayingXiPlayers, updateTeamTactics, } from '../services/squadService.js';
+import { assignBowlerToOvers, assignTeamLeadershipRole, autoConfigurePlayingXi, buildAutoPlayingXi, deleteTacticsPreset, loadTacticsPreset, parseJsonIdList, parseTeamTactics, renameTacticsPreset, reorderPlayingXiPlayer, resetTeamTacticsToDefault, resolveAuthorizedTeam, resolvePlannedOverTactics, saveTacticsPreset, setBatterTacticalPlan, setBowlerTacticalPlan, setImpactSubsFromIds, setOppositionMatchupPlan, setPlayingXiFromIds, setSituationalImpactPlan, swapPlayingXiPlayers, updateTeamTactics, } from '../services/squadService.js';
 import { buildCoManagerPanelPayload, buildLineupBuilderPayload, buildLineupCardPayload, buildTacticsMessagePayload, cmdCoManagerAssign, cmdCoManagerLeave, cmdCoManagerPanel, cmdCoManagerRemove, cmdCoManagerWork, cmdForm, cmdGuide, cmdHelp, cmdIconBoard, cmdIconList, cmdIconPick, cmdIconRelease, cmdIconToggle, cmdLineupAuto, cmdLineupBuilder, cmdLineupLeadership, cmdLineupSet, cmdLineupView, cmdPlayerSearch, cmdPlayerView, cmdRegister, cmdRelease, cmdRetain, cmdRetainables, cmdRetentionsList, cmdSetup, cmdSquad, cmdTactics, cmdTeamInfo, cmdTeams, cmdTradeList, cmdTradePropose, cmdTradeRespond, computeBalancedOverBowlerPlan, } from '../handlers/leagueHandlers.js';
 import { buildMatchdaySchedulePayload, buildTeamFixturesPayload, cmdAuctionBidder, cmdAuctionContinue, cmdAuctionHelper, cmdAuctionNext, cmdAuctionNominate, cmdAuctionPause, cmdAuctionPick, cmdAuctionPoolMode, cmdAuctionPools, cmdAuctionRoomLock, cmdAuctionSneakPeek, cmdAuctionSold, cmdAuctionStart, cmdAuctionStatus, cmdAuctionStop, cmdAuctionTimer, cmdAuctionUnsold, cmdBid, cmdCaps, cmdFantasyLb, cmdFantasyMy, cmdFantasyPick, cmdH2H, cmdLineupLock, cmdMatchFriendly, cmdMatchScorecard, cmdMatchSim, cmdMatchSimMatchday, cmdMatchStop, cmdMatchdayDigest, cmdOdds, cmdPredictPlace, cmdPredictWallet, cmdRecords, cmdScheduleAutopilot, cmdScheduleAutoSeason, cmdScheduleBracket, cmdScheduleCalendar, cmdScheduleGenerate, cmdScheduleGroups, cmdScheduleList, cmdSchedulePlayoffs, cmdSchedulePostpone, cmdScheduleSetGroup, cmdScheduleSetTime, cmdStandings, } from '../handlers/auctionAndMatchHandlers.js';
 import { cmdAdminAdvisor, cmdAdminAntiPing, cmdAdminAssign, cmdAdminAssistant, cmdAdminAutoFillSquads, cmdAdminFormEmojis, cmdAdminLoadEftp, cmdAdminLockRetentions, cmdAdminMegaAuction, cmdAdminNewSeason, cmdAdminNewspaper, cmdAdminPostDocs, cmdAdminPostGuide, cmdAdminPostOwner, cmdAdminPurse, cmdOwnerHelp, cmdAdminRegistration, cmdAdminResetAuction, cmdAdminResetMatches, cmdAdminSack, cmdAdminSetLogo, cmdAdminStimulus, cmdAdminTradeDeadline, cmdAdminTrades, } from '../handlers/adminHandlers.js';
@@ -1191,6 +1191,27 @@ export async function onInteractionCreate(interaction) {
             if ((parts[0] === 'tacnav' || parts[0] === 'tacphase' || parts[0] === 'tacimpact_tab' || parts[0] === 'tacbtn') && interaction.guildId) {
                 const sub = parts[1];
                 const teamId = parts[2];
+                if (parts[0] === 'tacbtn' && sub === 'rename_preset') {
+                    const team = await authorizeTacticsInteraction(interaction, teamId);
+                    if (!team)
+                        return;
+                    const slotNum = Math.min(3, Math.max(1, Number(parts[3]) || 1));
+                    const t = parseTeamTactics(team.tacticsJson);
+                    const curName = t.savedPresets?.[String(slotNum)]?.name || `Tactic Build #${slotNum}`;
+                    const modal = new ModalBuilder()
+                        .setCustomId(`tacmodal:rename_preset:${teamId}:${slotNum}`)
+                        .setTitle(`Rename Preset Slot #${slotNum} (${team.code})`);
+                    const input = new TextInputBuilder()
+                        .setCustomId('preset_name')
+                        .setLabel('Preset Name (e.g. Spin Choke, Flat Chase)')
+                        .setStyle(TextInputStyle.Short)
+                        .setValue(curName.slice(0, 32))
+                        .setRequired(true)
+                        .setMaxLength(32);
+                    modal.addComponents(new ActionRowBuilder().addComponents(input));
+                    await interaction.showModal(modal);
+                    return;
+                }
                 if (sub === 'preview_phase' || sub === 'preview_bowler') {
                     await interaction.deferReply({ ephemeral: true }).catch(() => { });
                 }
@@ -1223,9 +1244,20 @@ export async function onInteractionCreate(interaction) {
                     await resetTeamTacticsToDefault(teamId);
                     await interaction.editReply(await buildTacticsMessagePayload(teamId, { tab: 'PHASE', phase: 'PP' }));
                     await interaction.followUp({
-                        content: '♻️ Tactics reset to **Smart IPL Defaults** (auto PP Attack, Spin In-Out, Death Spread + Auto-Captain)!',
+                        content: '♻️ Active tactics reset to **Smart IPL Defaults** (auto PP Attack, Spin In-Out, Death Spread + Auto-Captain)! *Your saved presets remain intact.*',
                         ephemeral: true,
                     }).catch(() => { });
+                    return;
+                }
+                if (sub === 'save_preset' || sub === 'load_preset' || sub === 'quick_load_preset' || sub === 'delete_preset') {
+                    const slotNum = Math.min(3, Math.max(1, Number(parts[3]) || 1));
+                    const res = sub === 'save_preset'
+                        ? await saveTacticsPreset(teamId, slotNum)
+                        : sub === 'delete_preset'
+                            ? await deleteTacticsPreset(teamId, slotNum)
+                            : await loadTacticsPreset(teamId, slotNum);
+                    await interaction.editReply(await buildTacticsMessagePayload(teamId, { tab: 'PRESETS', presetSlot: slotNum }));
+                    await interaction.followUp({ content: res.message, ephemeral: true }).catch(() => { });
                     return;
                 }
                 if (sub === 'autofill_overs') {
@@ -1770,7 +1802,9 @@ export async function onInteractionCreate(interaction) {
                             ? await buildTacticsMessagePayload(teamId, { tab: 'BOWLERS', bowlerTarget: val })
                             : kind === 'matchup'
                                 ? await buildTacticsMessagePayload(teamId, { tab: 'MATCHUPS', matchupTarget: val })
-                                : await buildTacticsMessagePayload(teamId, { tab: 'OVERS', overBowlerId: val });
+                                : kind === 'preset'
+                                    ? await buildTacticsMessagePayload(teamId, { tab: 'PRESETS', presetSlot: Math.min(3, Math.max(1, Number(val) || 1)) })
+                                    : await buildTacticsMessagePayload(teamId, { tab: 'OVERS', overBowlerId: val });
                     await interaction.editReply(payload);
                     return;
                 }
@@ -1982,6 +2016,26 @@ export async function onInteractionCreate(interaction) {
                 }
                 else {
                     await interaction.reply({ ...payload, ephemeral: true });
+                }
+                return;
+            }
+            if (parts[0] === 'tacmodal' && parts[1] === 'rename_preset') {
+                const teamId = parts[2];
+                const slotNum = Math.min(3, Math.max(1, Number(parts[3]) || 1));
+                const team = await authorizeTacticsInteraction(interaction, teamId);
+                if (!team)
+                    return;
+                const newName = interaction.fields.getTextInputValue('preset_name').trim();
+                const res = await renameTacticsPreset(teamId, slotNum, newName);
+                const payload = await buildTacticsMessagePayload(teamId, { tab: 'PRESETS', presetSlot: slotNum });
+                if (interaction.isFromMessage()) {
+                    await interaction.update(payload);
+                }
+                else {
+                    await interaction.reply({ ...payload, ephemeral: true });
+                }
+                if (!res.success) {
+                    await interaction.followUp({ content: res.message, ephemeral: true }).catch(() => { });
                 }
                 return;
             }

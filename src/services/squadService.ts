@@ -27,6 +27,9 @@ export type ImpactScenarioKey = 'BAT_FIRST' | 'BOWL_FIRST';
 export type FieldSettingOption = FieldPresetKey | 'FOLLOW_PHASE';
 export type BowlingLineOption = BowlingLinePlan | 'FOLLOW_PHASE';
 export type MatchPhaseKey = 'PP' | 'MID' | 'DEATH';
+export type TacticsPresetSlot = 1 | 2 | 3;
+export type TacticsPresetSlotKey = '1' | '2' | '3';
+export const TACTICS_PRESET_SLOTS: readonly TacticsPresetSlot[] = [1, 2, 3];
 
 export interface SituationalImpactPlan {
   enabled: boolean;
@@ -55,7 +58,7 @@ export interface BatterMatchupPlan {
   preferredBowlerId?: string;
 }
 
-export interface TeamTacticsConfig {
+export interface TacticsPresetSnapshot {
   powerplayBat: PhaseBattingAggression;
   middleBat: PhaseBattingAggression;
   deathBat: PhaseBattingAggression;
@@ -81,6 +84,18 @@ export interface TeamTacticsConfig {
   impactSubMode: ImpactSubMode;
   impactBatFirstPlan: SituationalImpactPlan;
   impactBowlFirstPlan: SituationalImpactPlan;
+}
+
+export interface SavedTacticsPreset {
+  slot: TacticsPresetSlot;
+  name: string;
+  savedAt: string;
+  snapshot: TacticsPresetSnapshot;
+}
+
+export interface TeamTacticsConfig extends TacticsPresetSnapshot {
+  activePresetSlot?: TacticsPresetSlot | null;
+  savedPresets?: Partial<Record<TacticsPresetSlotKey, SavedTacticsPreset>>;
 }
 
 export function defaultSituationalImpactPlan(): SituationalImpactPlan {
@@ -118,6 +133,8 @@ export const DEFAULT_TACTICS: TeamTacticsConfig = {
   impactSubMode: 'AUTO',
   impactBatFirstPlan: defaultSituationalImpactPlan(),
   impactBowlFirstPlan: defaultSituationalImpactPlan(),
+  activePresetSlot: null,
+  savedPresets: {},
 };
 
 function isValidFieldPreset(v: unknown): v is FieldPresetKey {
@@ -311,37 +328,88 @@ function sanitizeSituationalImpactPlan(raw: unknown): SituationalImpactPlan {
   };
 }
 
+function parseTacticsSnapshot(raw: unknown): TacticsPresetSnapshot {
+  const parsed = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const legacyField = isValidFieldPreset(parsed.fieldSetting) ? parsed.fieldSetting : DEFAULT_TACTICS.fieldSetting;
+  const legacyLine = isValidBowlingLine(parsed.bowlingLine) ? parsed.bowlingLine : DEFAULT_TACTICS.bowlingLine;
+  return {
+    powerplayBat: (parsed.powerplayBat as PhaseBattingAggression) || DEFAULT_TACTICS.powerplayBat,
+    middleBat: (parsed.middleBat as PhaseBattingAggression) || DEFAULT_TACTICS.middleBat,
+    deathBat: (parsed.deathBat as PhaseBattingAggression) || DEFAULT_TACTICS.deathBat,
+    powerplayBowl: (parsed.powerplayBowl as PhaseBowlingPlan) || DEFAULT_TACTICS.powerplayBowl,
+    middleBowl: (parsed.middleBowl as PhaseBowlingPlan) || DEFAULT_TACTICS.middleBowl,
+    deathBowl: (parsed.deathBowl as PhaseBowlingPlan) || DEFAULT_TACTICS.deathBowl,
+    fieldSetting: legacyField,
+    bowlingLine: legacyLine,
+    powerplayField: isValidFieldPreset(parsed.powerplayField) ? parsed.powerplayField : DEFAULT_TACTICS.powerplayField,
+    middleField: isValidFieldPreset(parsed.middleField) ? parsed.middleField : legacyField,
+    deathField: isValidFieldPreset(parsed.deathField) ? parsed.deathField : DEFAULT_TACTICS.deathField,
+    powerplayLine: isValidBowlingLine(parsed.powerplayLine) ? parsed.powerplayLine : DEFAULT_TACTICS.powerplayLine,
+    middleLine: isValidBowlingLine(parsed.middleLine) ? parsed.middleLine : legacyLine,
+    deathLine: isValidBowlingLine(parsed.deathLine) ? parsed.deathLine : DEFAULT_TACTICS.deathLine,
+    paceField: sanitizeFieldOption(parsed.paceField, DEFAULT_TACTICS.paceField),
+    paceLine: sanitizeLineOption(parsed.paceLine, DEFAULT_TACTICS.paceLine),
+    spinField: sanitizeFieldOption(parsed.spinField, DEFAULT_TACTICS.spinField),
+    spinLine: sanitizeLineOption(parsed.spinLine, DEFAULT_TACTICS.spinLine),
+    bowlerPlans: sanitizeBowlerPlans(parsed.bowlerPlans),
+    batterPlans: sanitizeBatterPlans(parsed.batterPlans),
+    matchupPlans: sanitizeMatchupPlans(parsed.matchupPlans),
+    overBowlerPlan: sanitizeOverBowlerPlan(parsed.overBowlerPlan),
+    impactSubMode: (parsed.impactSubMode as ImpactSubMode) || DEFAULT_TACTICS.impactSubMode,
+    impactBatFirstPlan: sanitizeSituationalImpactPlan(parsed.impactBatFirstPlan),
+    impactBowlFirstPlan: sanitizeSituationalImpactPlan(parsed.impactBowlFirstPlan),
+  };
+}
+
+function defaultTacticsPresetName(slot: TacticsPresetSlot): string {
+  return slot === 1 ? 'Tactic Build #1' : slot === 2 ? 'Tactic Build #2' : 'Tactic Build #3';
+}
+
+function sanitizeSavedPresets(
+  raw: unknown
+): Partial<Record<TacticsPresetSlotKey, SavedTacticsPreset>> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const rec = raw as Record<string, unknown>;
+  const out: Partial<Record<TacticsPresetSlotKey, SavedTacticsPreset>> = {};
+  for (const slot of TACTICS_PRESET_SLOTS) {
+    const key = String(slot) as TacticsPresetSlotKey;
+    const item = rec[key];
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const itemRec = item as Record<string, unknown>;
+    if (!itemRec.snapshot || typeof itemRec.snapshot !== 'object') continue;
+    const rawName = typeof itemRec.name === 'string' ? itemRec.name.trim().slice(0, 32) : '';
+    const savedAt =
+      typeof itemRec.savedAt === 'string' && itemRec.savedAt.trim()
+        ? itemRec.savedAt.trim()
+        : new Date(0).toISOString();
+    out[key] = {
+      slot,
+      name: rawName || defaultTacticsPresetName(slot),
+      savedAt,
+      snapshot: parseTacticsSnapshot(itemRec.snapshot),
+    };
+  }
+  return out;
+}
+
+export function extractTacticsSnapshot(tactics: TeamTacticsConfig): TacticsPresetSnapshot {
+  return parseTacticsSnapshot(tactics);
+}
+
 export function parseTeamTactics(rawJson: string | null | undefined): TeamTacticsConfig {
   try {
     const parsed = rawJson ? JSON.parse(rawJson) : {};
-    const legacyField = isValidFieldPreset(parsed.fieldSetting) ? parsed.fieldSetting : DEFAULT_TACTICS.fieldSetting;
-    const legacyLine = isValidBowlingLine(parsed.bowlingLine) ? parsed.bowlingLine : DEFAULT_TACTICS.bowlingLine;
+    const snapshot = parseTacticsSnapshot(parsed);
+    const savedPresets = sanitizeSavedPresets(parsed?.savedPresets);
+    const rawSlot = Number(parsed?.activePresetSlot);
+    const activePresetSlot: TacticsPresetSlot | null =
+      (rawSlot === 1 || rawSlot === 2 || rawSlot === 3) && savedPresets[String(rawSlot) as TacticsPresetSlotKey]
+        ? (rawSlot as TacticsPresetSlot)
+        : null;
     return {
-      powerplayBat: parsed.powerplayBat || DEFAULT_TACTICS.powerplayBat,
-      middleBat: parsed.middleBat || DEFAULT_TACTICS.middleBat,
-      deathBat: parsed.deathBat || DEFAULT_TACTICS.deathBat,
-      powerplayBowl: parsed.powerplayBowl || DEFAULT_TACTICS.powerplayBowl,
-      middleBowl: parsed.middleBowl || DEFAULT_TACTICS.middleBowl,
-      deathBowl: parsed.deathBowl || DEFAULT_TACTICS.deathBowl,
-      fieldSetting: legacyField,
-      bowlingLine: legacyLine,
-      powerplayField: isValidFieldPreset(parsed.powerplayField) ? parsed.powerplayField : DEFAULT_TACTICS.powerplayField,
-      middleField: isValidFieldPreset(parsed.middleField) ? parsed.middleField : legacyField,
-      deathField: isValidFieldPreset(parsed.deathField) ? parsed.deathField : DEFAULT_TACTICS.deathField,
-      powerplayLine: isValidBowlingLine(parsed.powerplayLine) ? parsed.powerplayLine : DEFAULT_TACTICS.powerplayLine,
-      middleLine: isValidBowlingLine(parsed.middleLine) ? parsed.middleLine : legacyLine,
-      deathLine: isValidBowlingLine(parsed.deathLine) ? parsed.deathLine : DEFAULT_TACTICS.deathLine,
-      paceField: sanitizeFieldOption(parsed.paceField, DEFAULT_TACTICS.paceField),
-      paceLine: sanitizeLineOption(parsed.paceLine, DEFAULT_TACTICS.paceLine),
-      spinField: sanitizeFieldOption(parsed.spinField, DEFAULT_TACTICS.spinField),
-      spinLine: sanitizeLineOption(parsed.spinLine, DEFAULT_TACTICS.spinLine),
-      bowlerPlans: sanitizeBowlerPlans(parsed.bowlerPlans),
-      batterPlans: sanitizeBatterPlans(parsed.batterPlans),
-      matchupPlans: sanitizeMatchupPlans(parsed.matchupPlans),
-      overBowlerPlan: sanitizeOverBowlerPlan(parsed.overBowlerPlan),
-      impactSubMode: parsed.impactSubMode || DEFAULT_TACTICS.impactSubMode,
-      impactBatFirstPlan: sanitizeSituationalImpactPlan(parsed.impactBatFirstPlan),
-      impactBowlFirstPlan: sanitizeSituationalImpactPlan(parsed.impactBowlFirstPlan),
+      ...snapshot,
+      activePresetSlot,
+      savedPresets,
     };
   } catch {
     return {
@@ -352,6 +420,8 @@ export function parseTeamTactics(rawJson: string | null | undefined): TeamTactic
       overBowlerPlan: {},
       impactBatFirstPlan: defaultSituationalImpactPlan(),
       impactBowlFirstPlan: defaultSituationalImpactPlan(),
+      activePresetSlot: null,
+      savedPresets: {},
     };
   }
 }
@@ -1133,7 +1203,180 @@ export async function setSituationalImpactPlan(
   return updateTeamTactics(teamId, { [key]: nextPlan });
 }
 
+function retainRosterPlayersInSnapshot(
+  snap: TacticsPresetSnapshot,
+  rosterIds: Set<string>
+): TacticsPresetSnapshot {
+  const next = parseTacticsSnapshot(snap);
+  for (const pid of Object.keys(next.bowlerPlans)) {
+    if (!rosterIds.has(pid)) delete next.bowlerPlans[pid];
+  }
+  for (const pid of Object.keys(next.batterPlans)) {
+    if (!rosterIds.has(pid)) delete next.batterPlans[pid];
+  }
+  for (const [overKey, bowlerId] of Object.entries(next.overBowlerPlan)) {
+    if (!rosterIds.has(bowlerId)) delete next.overBowlerPlan[overKey];
+  }
+  for (const mPlan of Object.values(next.matchupPlans)) {
+    if (mPlan.preferredBowlerId && !rosterIds.has(mPlan.preferredBowlerId)) {
+      delete mPlan.preferredBowlerId;
+    }
+  }
+  for (const plan of [next.impactBatFirstPlan, next.impactBowlFirstPlan]) {
+    if (plan.subInPlayerId && !rosterIds.has(plan.subInPlayerId)) delete plan.subInPlayerId;
+    if (plan.subOutPlayerId && !rosterIds.has(plan.subOutPlayerId)) delete plan.subOutPlayerId;
+    if (plan.triggerMode === 'AUTO' && !plan.subInPlayerId && !plan.subOutPlayerId) {
+      plan.enabled = false;
+    }
+  }
+  return next;
+}
+
+function stripPlayersFromSnapshot(snap: TacticsPresetSnapshot, leavingIds: Set<string>): void {
+  for (const pid of leavingIds) {
+    delete snap.bowlerPlans[pid];
+    delete snap.batterPlans[pid];
+  }
+  for (const [overKey, bowlerId] of Object.entries(snap.overBowlerPlan)) {
+    if (leavingIds.has(bowlerId)) delete snap.overBowlerPlan[overKey];
+  }
+  for (const mPlan of Object.values(snap.matchupPlans)) {
+    if (mPlan.preferredBowlerId && leavingIds.has(mPlan.preferredBowlerId)) {
+      delete mPlan.preferredBowlerId;
+    }
+  }
+  for (const plan of [snap.impactBatFirstPlan, snap.impactBowlFirstPlan]) {
+    if (plan.subInPlayerId && leavingIds.has(plan.subInPlayerId)) delete plan.subInPlayerId;
+    if (plan.subOutPlayerId && leavingIds.has(plan.subOutPlayerId)) delete plan.subOutPlayerId;
+    if (plan.triggerMode === 'AUTO' && !plan.subInPlayerId && !plan.subOutPlayerId) {
+      plan.enabled = false;
+    }
+  }
+}
+
+export async function saveTacticsPreset(
+  teamId: string,
+  slot: TacticsPresetSlot,
+  customName?: string
+): Promise<{ success: boolean; message: string; tactics: TeamTacticsConfig; preset: SavedTacticsPreset }> {
+  const team = await prisma.franchiseTeam.findUniqueOrThrow({ where: { id: teamId } });
+  const current = parseTeamTactics(team.tacticsJson);
+  const key = String(slot) as TacticsPresetSlotKey;
+  const existing = current.savedPresets?.[key];
+  const cleanName = customName?.trim().slice(0, 32) || existing?.name || defaultTacticsPresetName(slot);
+  const preset: SavedTacticsPreset = {
+    slot,
+    name: cleanName,
+    savedAt: new Date().toISOString(),
+    snapshot: extractTacticsSnapshot(current),
+  };
+  const next = await updateTeamTactics(teamId, {
+    activePresetSlot: slot,
+    savedPresets: {
+      ...(current.savedPresets || {}),
+      [key]: preset,
+    },
+  });
+  return {
+    success: true,
+    tactics: next,
+    preset,
+    message: `💾 Saved current tactics into **Slot #${slot} — ${cleanName}** and marked it active!`,
+  };
+}
+
+export async function loadTacticsPreset(
+  teamId: string,
+  slot: TacticsPresetSlot
+): Promise<{ success: boolean; message: string; tactics: TeamTacticsConfig }> {
+  const team = await prisma.franchiseTeam.findUniqueOrThrow({
+    where: { id: teamId },
+    include: { roster: { select: { playerId: true } } },
+  });
+  const current = parseTeamTactics(team.tacticsJson);
+  const key = String(slot) as TacticsPresetSlotKey;
+  const preset = current.savedPresets?.[key];
+  if (!preset) {
+    return {
+      success: false,
+      tactics: current,
+      message: `❌ **Preset Slot #${slot}** is empty! Save your current tactics into Slot #${slot} first.`,
+    };
+  }
+  const rosterIds = new Set(team.roster.map((r) => r.playerId));
+  const cleanSnap = retainRosterPlayersInSnapshot(preset.snapshot, rosterIds);
+  const next = await updateTeamTactics(teamId, {
+    ...cleanSnap,
+    activePresetSlot: slot,
+    savedPresets: current.savedPresets,
+  });
+  return {
+    success: true,
+    tactics: next,
+    message: `✅ Activated **Preset #${slot} — ${preset.name}** for all upcoming matches & friendlies!`,
+  };
+}
+
+export async function renameTacticsPreset(
+  teamId: string,
+  slot: TacticsPresetSlot,
+  newName: string
+): Promise<{ success: boolean; message: string; tactics: TeamTacticsConfig }> {
+  const team = await prisma.franchiseTeam.findUniqueOrThrow({ where: { id: teamId } });
+  const current = parseTeamTactics(team.tacticsJson);
+  const key = String(slot) as TacticsPresetSlotKey;
+  const cleanName = newName.trim().slice(0, 32);
+  if (!cleanName) {
+    return { success: false, tactics: current, message: '❌ Preset name cannot be empty.' };
+  }
+  const existing = current.savedPresets?.[key];
+  if (!existing) {
+    return {
+      success: false,
+      tactics: current,
+      message: `❌ Save a tactic into **Slot #${slot}** before renaming it.`,
+    };
+  }
+  const next = await updateTeamTactics(teamId, {
+    savedPresets: {
+      ...(current.savedPresets || {}),
+      [key]: { ...existing, name: cleanName },
+    },
+  });
+  return {
+    success: true,
+    tactics: next,
+    message: `✏️ Renamed **Slot #${slot}** to **${cleanName}**!`,
+  };
+}
+
+export async function deleteTacticsPreset(
+  teamId: string,
+  slot: TacticsPresetSlot
+): Promise<{ success: boolean; message: string; tactics: TeamTacticsConfig }> {
+  const team = await prisma.franchiseTeam.findUniqueOrThrow({ where: { id: teamId } });
+  const current = parseTeamTactics(team.tacticsJson);
+  const key = String(slot) as TacticsPresetSlotKey;
+  const existing = current.savedPresets?.[key];
+  if (!existing) {
+    return { success: false, tactics: current, message: `ℹ️ **Slot #${slot}** is already empty.` };
+  }
+  const nextPresets = { ...(current.savedPresets || {}) };
+  delete nextPresets[key];
+  const next = await updateTeamTactics(teamId, {
+    savedPresets: nextPresets,
+    ...(current.activePresetSlot === slot ? { activePresetSlot: null } : {}),
+  });
+  return {
+    success: true,
+    tactics: next,
+    message: `🗑️ Cleared **Slot #${slot} (${existing.name})**. Active match tactics were kept untouched.`,
+  };
+}
+
 export async function resetTeamTacticsToDefault(teamId: string): Promise<TeamTacticsConfig> {
+  const team = await prisma.franchiseTeam.findUniqueOrThrow({ where: { id: teamId } });
+  const current = parseTeamTactics(team.tacticsJson);
   const fresh: TeamTacticsConfig = {
     ...DEFAULT_TACTICS,
     bowlerPlans: {},
@@ -1142,6 +1385,8 @@ export async function resetTeamTacticsToDefault(teamId: string): Promise<TeamTac
     overBowlerPlan: {},
     impactBatFirstPlan: defaultSituationalImpactPlan(),
     impactBowlFirstPlan: defaultSituationalImpactPlan(),
+    activePresetSlot: null,
+    savedPresets: current.savedPresets || {},
   };
   await prisma.franchiseTeam.update({
     where: { id: teamId },
@@ -1152,37 +1397,20 @@ export async function resetTeamTacticsToDefault(teamId: string): Promise<TeamTac
 
 /**
  * Strips removed player IDs from a franchise's Playing XI, Impact Subs, leadership slots,
- * and per-player/per-over/matchup/impact tactical plans so roster releases, swaps, and trades never
- * leave stale references behind.
+ * and per-player/per-over/matchup/impact tactical plans (plus any saved presets) so roster releases,
+ * swaps, and trades never leave stale references behind.
  */
 export function stripPlayersFromTeamPlanning(team: FranchiseTeam, leavingIds: Set<string>) {
   const xi = parseJsonIdList(team.playingXiJson).filter((id) => !leavingIds.has(id));
   const subs = parseJsonIdList(team.impactSubsJson).filter((id) => !leavingIds.has(id));
   const tactics = parseTeamTactics(team.tacticsJson);
 
-  for (const pid of leavingIds) {
-    delete tactics.bowlerPlans[pid];
-    delete tactics.batterPlans[pid];
-  }
-  for (const [overKey, bowlerId] of Object.entries(tactics.overBowlerPlan)) {
-    if (leavingIds.has(bowlerId)) {
-      delete tactics.overBowlerPlan[overKey];
-    }
-  }
-  for (const mPlan of Object.values(tactics.matchupPlans)) {
-    if (mPlan.preferredBowlerId && leavingIds.has(mPlan.preferredBowlerId)) {
-      delete mPlan.preferredBowlerId;
-    }
-  }
-  for (const plan of [tactics.impactBatFirstPlan, tactics.impactBowlFirstPlan]) {
-    if (plan.subInPlayerId && leavingIds.has(plan.subInPlayerId)) {
-      delete plan.subInPlayerId;
-    }
-    if (plan.subOutPlayerId && leavingIds.has(plan.subOutPlayerId)) {
-      delete plan.subOutPlayerId;
-    }
-    if (plan.triggerMode === 'AUTO' && !plan.subInPlayerId && !plan.subOutPlayerId) {
-      plan.enabled = false;
+  stripPlayersFromSnapshot(tactics, leavingIds);
+  if (tactics.savedPresets) {
+    for (const preset of Object.values(tactics.savedPresets)) {
+      if (preset?.snapshot) {
+        stripPlayersFromSnapshot(preset.snapshot, leavingIds);
+      }
     }
   }
 

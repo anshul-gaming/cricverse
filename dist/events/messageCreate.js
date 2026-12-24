@@ -563,7 +563,7 @@ export async function onMessageCreate(message) {
                 await cmdLineupLeadership(message, 'WICKETKEEPER', args.join(' '));
                 return;
             case 'tactics':
-                await cmdTactics(message);
+                await cmdTactics(message, args);
                 return;
             case 'schedule': {
                 const sub = args[0]?.toLowerCase();
