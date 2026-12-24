@@ -3,10 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getBoundedMapEntry, pruneOldestFiles, setBoundedMapEntry } from '../utils/boundedCache.js';
 
-const MAX_URL_CACHE = 150;
-const MAX_IMAGE_CACHE = 24;
-const MAX_DISK_PORTRAIT_FILES = 80;
-const MAX_PORTRAIT_DIM = 360;
+const MAX_URL_CACHE = 120;
+const MAX_IMAGE_CACHE = 12;
+const MAX_DISK_PORTRAIT_FILES = 60;
+const MAX_PORTRAIT_DIM = 180;
 
 const URL_CACHE = new Map<string, string>();
 const IMAGE_CACHE = new Map<string, Image>();

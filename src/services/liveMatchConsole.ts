@@ -67,6 +67,15 @@ export function isLiveMatchAborted(matchRunId: string): boolean {
   return abortedLiveMatchIds.has(matchRunId);
 }
 
+export function hasActiveLiveBroadcast(): { active: boolean; channelId?: string } {
+  for (const [matchRunId, entry] of activeLiveMatches.entries()) {
+    if (!abortedLiveMatchIds.has(matchRunId)) {
+      return { active: true, channelId: entry.channelId };
+    }
+  }
+  return { active: false };
+}
+
 export function requestStopAllActiveMatches(): number {
   let count = 0;
   for (const [matchRunId, entry] of activeLiveMatches.entries()) {

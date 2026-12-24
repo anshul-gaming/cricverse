@@ -2,6 +2,7 @@ import { EmbedBuilder } from 'discord.js';
 import { prisma } from '../database/prisma.js';
 import { logger } from '../utils/logger.js';
 import { autoConfigurePlayingXi, parseJsonIdList } from './squadService.js';
+import { hasActiveLiveBroadcast } from './liveMatchConsole.js';
 import { cascadePendingFixtureTimestamps, computeNextEveningKickoff, formatFixtureStageLabel, generatePlayoffsForSeason, publishSeasonCalendarToChannel, runScheduledOrFriendlyMatch, } from './tournamentService.js';
 const AUTOPILOT_POLL_MS = 15_000;
 const PRE_MATCH_WARN_MS = 15 * 60_000;
@@ -171,7 +172,7 @@ export async function runAutopilotTickForClient(client) {
             if (remainingMs > 0)
                 continue;
             // Global serial matchday guard to keep WispByte well within 35% CPU / 512MB RAM
-            if (activeSeasonMatchLocks.size > 0)
+            if (activeSeasonMatchLocks.size > 0 || hasActiveLiveBroadcast().active)
                 continue;
             activeSeasonMatchLocks.add(season.id);
             try {

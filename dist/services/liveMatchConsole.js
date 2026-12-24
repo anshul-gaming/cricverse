@@ -22,6 +22,14 @@ export function unregisterActiveLiveMatch(matchRunId) {
 export function isLiveMatchAborted(matchRunId) {
     return abortedLiveMatchIds.has(matchRunId);
 }
+export function hasActiveLiveBroadcast() {
+    for (const [matchRunId, entry] of activeLiveMatches.entries()) {
+        if (!abortedLiveMatchIds.has(matchRunId)) {
+            return { active: true, channelId: entry.channelId };
+        }
+    }
+    return { active: false };
+}
 export function requestStopAllActiveMatches() {
     let count = 0;
     for (const [matchRunId, entry] of activeLiveMatches.entries()) {

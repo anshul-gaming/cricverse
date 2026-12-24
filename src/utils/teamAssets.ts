@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getBoundedMapEntry, setBoundedMapEntry } from './boundedCache.js';
 
-const MAX_TEAM_LOGO_CACHE = 16;
-const MAX_THEME_BG_CACHE = 4;
+const MAX_TEAM_LOGO_CACHE = 8;
+const MAX_THEME_BG_CACHE = 2;
 const TEAM_LOGO_CACHE = new Map<string, Image>();
 const THEME_BG_CACHE = new Map<string, Image>();
 

@@ -7,17 +7,46 @@ const req = createRequire(import.meta.url);
 const { GIFEncoder, quantize, applyPalette } = req('gifenc');
 const GIF_W = 560;
 const GIF_H = 360;
+const GIF_SCALE = 0.75; // Output 420x270 (44% fewer pixels & ~75% lower CPU/RAM on WispByte)
+const OUT_W = Math.round(GIF_W * GIF_SCALE);
+const OUT_H = Math.round(GIF_H * GIF_SCALE);
 const TOP_BAR_H = 44;
 const BOT_BAR_H = 42;
 const FIELD_Y = TOP_BAR_H;
 const FIELD_H = GIF_H - TOP_BAR_H - BOT_BAR_H; // 274
 const MAP_W = 560;
 const MAP_H = 420;
+const ACCENT_PALETTE_RGBS = [
+    [255, 255, 255],
+    [217, 119, 6],
+    [2, 132, 199],
+    [220, 38, 38],
+    [251, 191, 36],
+    [239, 68, 68],
+    [56, 189, 248],
+    [124, 58, 237],
+    [22, 163, 74],
+    [253, 224, 71],
+];
 let cachedGroundGif = null;
 let sharedGifCanvas = null;
 let gifEncodeQueueTail = Promise.resolve();
-function yieldToEventLoop() {
-    return new Promise((resolve) => setImmediate(resolve));
+function yieldToEventLoop(delayMs = 8) {
+    return new Promise((resolve) => setTimeout(resolve, delayMs));
+}
+function buildStableClipPalette(rgba) {
+    const base = quantize(rgba, 22, { format: 'rgb444' });
+    const seen = new Set(base.map((c) => `${c[0]},${c[1]},${c[2]}`));
+    for (const rgb of ACCENT_PALETTE_RGBS) {
+        if (base.length >= 32)
+            break;
+        const k = `${rgb[0]},${rgb[1]},${rgb[2]}`;
+        if (!seen.has(k)) {
+            seen.add(k);
+            base.push(rgb);
+        }
+    }
+    return base.slice(0, 32);
 }
 function withGifEncodeLock(fn) {
     const next = gifEncodeQueueTail.then(fn, fn);
@@ -111,7 +140,13 @@ function drawCricketGroundLayer(w, h) {
 }
 function getGroundLayer(w, h) {
     if (w === GIF_W && h === FIELD_H) {
-        return (cachedGroundGif ??= drawCricketGroundLayer(w, h));
+        if (!cachedGroundGif) {
+            const outGround = createCanvas(OUT_W, Math.round(FIELD_H * GIF_SCALE));
+            const fullGround = drawCricketGroundLayer(w, h);
+            outGround.getContext('2d').drawImage(fullGround, 0, 0, outGround.width, outGround.height);
+            cachedGroundGif = outGround;
+        }
+        return cachedGroundGif;
     }
     return drawCricketGroundLayer(w, h);
 }
@@ -328,45 +363,47 @@ function resolveShotGeometry(input, spots, cx, cy, rx, ry, pitchH, xSign) {
         catchSpotIdx: -1,
     };
 }
-async function drawReelTransitionSlate(enc, ctx, clip, clipIdx, totalClips) {
+async function drawReelTransitionSlate(enc, ctx, clip, clipIdx, totalClips, globalPalette) {
     const badge = BADGE_STYLE_MAP(clip);
-    for (let f = 0; f < 2; f++) {
-        ctx.fillStyle = '#070b14';
-        ctx.fillRect(0, 0, GIF_W, GIF_H);
-        roundRect(ctx, 26, 26, GIF_W - 52, GIF_H - 52, 14);
-        ctx.fillStyle = '#0f172a';
-        ctx.fill();
-        ctx.strokeStyle = badge.color;
-        ctx.lineWidth = 2.5;
-        ctx.stroke();
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = '#94a3b8';
-        ctx.font = 'bold 12px sans-serif';
-        ctx.fillText(`HIGHLIGHT ${clipIdx + 1} / ${totalClips}  •  BALL ${clip.ballLabel || clip.oversText}`, GIF_W / 2, 86);
-        roundRect(ctx, GIF_W / 2 - 118, 118, 236, 44, 10);
-        ctx.fillStyle = badge.color;
-        ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 20px sans-serif';
-        ctx.fillText(badge.text, GIF_W / 2, 140);
-        ctx.fillStyle = '#f8fafc';
-        ctx.font = 'bold 16px sans-serif';
-        ctx.fillText(cleanCanvasText(`${clip.bowlerName} to ${clip.batterName}`), GIF_W / 2, 198);
-        ctx.fillStyle = '#cbd5e1';
-        ctx.font = '13px sans-serif';
-        ctx.fillText(truncateText(ctx, cleanCanvasText(clip.tickerText.replace(/\*\*/g, '')), GIF_W - 90), GIF_W / 2, 236);
-        ctx.fillStyle = '#64748b';
-        ctx.font = 'bold 11px sans-serif';
-        ctx.fillText(`${clip.battingCode} ${clip.scoreText} vs ${clip.bowlingCode}`, GIF_W / 2, 286);
-        const rgba = ctx.getImageData(0, 0, GIF_W, GIF_H).data;
-        const palette = quantize(rgba, 64);
-        const index = applyPalette(rgba, palette);
-        enc.writeFrame(index, GIF_W, GIF_H, { palette, delay: 160 });
-        await yieldToEventLoop();
-    }
+    ctx.save();
+    ctx.setTransform(GIF_SCALE, 0, 0, GIF_SCALE, 0, 0);
+    ctx.fillStyle = '#070b14';
+    ctx.fillRect(0, 0, GIF_W, GIF_H);
+    roundRect(ctx, 26, 26, GIF_W - 52, GIF_H - 52, 14);
+    ctx.fillStyle = '#0f172a';
+    ctx.fill();
+    ctx.strokeStyle = badge.color;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillText(`HIGHLIGHT ${clipIdx + 1} / ${totalClips}  •  BALL ${clip.ballLabel || clip.oversText}`, GIF_W / 2, 86);
+    roundRect(ctx, GIF_W / 2 - 118, 118, 236, 44, 10);
+    ctx.fillStyle = badge.color;
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.fillText(badge.text, GIF_W / 2, 140);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.fillText(cleanCanvasText(`${clip.bowlerName} to ${clip.batterName}`), GIF_W / 2, 198);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '13px sans-serif';
+    ctx.fillText(truncateText(ctx, cleanCanvasText(clip.tickerText.replace(/\*\*/g, '')), GIF_W - 90), GIF_W / 2, 236);
+    ctx.fillStyle = '#64748b';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.fillText(`${clip.battingCode} ${clip.scoreText} vs ${clip.bowlingCode}`, GIF_W / 2, 286);
+    ctx.restore();
+    const rgba = ctx.getImageData(0, 0, OUT_W, OUT_H).data;
+    const palette = globalPalette ?? buildStableClipPalette(rgba);
+    const index = applyPalette(rgba, palette, 'rgb444');
+    enc.writeFrame(index, OUT_W, OUT_H, globalPalette ? { delay: 280 } : { palette, delay: 280 });
+    await yieldToEventLoop();
+    return palette;
 }
-async function encodeCricketClipToEncoder(enc, ctx, ground, input, frameCount, frameDelayMs, endDelayMs) {
+async function encodeCricketClipToEncoder(enc, ctx, ground, input, frameCount, frameDelayMs, endDelayMs, sharedPalette = null) {
     const effField = resolveEffectiveFieldSpots(input.fieldPreset, Boolean(input.isPowerplay));
     const fromField = resolveEffectiveFieldSpots(input.fromFieldPreset || 'STANDARD', Boolean(input.isPowerplay));
     const badge = BADGE_STYLE_MAP(input);
@@ -380,11 +417,16 @@ async function encodeCricketClipToEncoder(enc, ctx, ground, input, frameCount, f
     const bowlerStart = [cx - 6 * xSign, cy + pitchH * 0.72];
     const bowlerRelease = [cx - 4 * xSign, cy + pitchH * 0.36];
     const { targetPt, catchSpotIdx } = resolveShotGeometry(input, effField.spots, cx, cy, rx, ry, pitchH, xSign);
+    let activePalette = sharedPalette;
+    const outFieldY = Math.round(FIELD_Y * GIF_SCALE);
     for (let f = 0; f < frameCount; f++) {
         const t = frameCount <= 1 ? 1 : f / (frameCount - 1);
-        ctx.clearRect(0, 0, GIF_W, GIF_H);
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, OUT_W, OUT_H);
+        ctx.drawImage(ground, 0, outFieldY);
+        ctx.save();
+        ctx.scale(GIF_SCALE, GIF_SCALE);
         drawTopGifHeader(ctx, input, badge.text, badge.color);
-        ctx.drawImage(ground, 0, FIELD_Y);
         if (input.kind === 'DRS_REVIEW') {
             // Broadcast TV DRS Split-Screen:
             // Left = Hawk-Eye 3-Stump Corridor LBW Ball-Tracking OR Bat/Edge UltraEdge Zoom Cam
@@ -992,47 +1034,53 @@ async function encodeCricketClipToEncoder(enc, ctx, ground, input, frameCount, f
             }
         }
         drawBottomGifTicker(ctx, input.tickerText);
-        const rgba = ctx.getImageData(0, 0, GIF_W, GIF_H).data;
-        const palette = quantize(rgba, 64);
-        const index = applyPalette(rgba, palette);
+        ctx.restore();
+        const rgba = ctx.getImageData(0, 0, OUT_W, OUT_H).data;
+        const needsGlobalPalette = !activePalette;
+        if (!activePalette) {
+            activePalette = buildStableClipPalette(rgba);
+        }
+        const index = applyPalette(rgba, activePalette, 'rgb444');
         const delay = f === frameCount - 1 ? endDelayMs : frameDelayMs;
-        enc.writeFrame(index, GIF_W, GIF_H, { palette, delay });
-        if (f % 2 === 1)
-            await yieldToEventLoop();
+        enc.writeFrame(index, OUT_W, OUT_H, needsGlobalPalette ? { palette: activePalette, delay } : { delay });
+        await yieldToEventLoop();
     }
+    return activePalette || ACCENT_PALETTE_RGBS;
 }
 export async function renderCricketEventGif(input) {
     return withGifEncodeLock(async () => {
-        const canvas = (sharedGifCanvas ??= createCanvas(GIF_W, GIF_H));
+        const canvas = (sharedGifCanvas ??= createCanvas(OUT_W, OUT_H));
         const ctx = canvas.getContext('2d');
         const ground = getGroundLayer(GIF_W, FIELD_H);
         const enc = GIFEncoder();
-        await encodeCricketClipToEncoder(enc, ctx, ground, input, 16, 95, 850);
+        const frames = input.kind === 'DRS_REVIEW' ? 11 : 9;
+        await encodeCricketClipToEncoder(enc, ctx, ground, input, frames, 110, 820, null);
         enc.finish();
         return Buffer.from(enc.bytes());
     });
 }
 /**
- * Stitches all major highlights of an over (boundaries, sixes, wickets, LBW/edge appeals)
- * sequentially into a single animated GIF reel with crisp transition slates between clips.
+ * Stitches key highlights of an over sequentially into a lightweight animated GIF reel
+ * bounded strictly to keep CPU/RAM low on resource-constrained hosts.
  */
 export async function renderOverHighlightReelGif(clips) {
     if (clips.length <= 1) {
         return renderCricketEventGif(clips[0]);
     }
     return withGifEncodeLock(async () => {
-        const canvas = (sharedGifCanvas ??= createCanvas(GIF_W, GIF_H));
+        const canvas = (sharedGifCanvas ??= createCanvas(OUT_W, OUT_H));
         const ctx = canvas.getContext('2d');
         const ground = getGroundLayer(GIF_W, FIELD_H);
         const enc = GIFEncoder();
-        const capped = clips.slice(0, 6);
-        const clipFrames = capped.length >= 4 ? 12 : 14;
+        const capped = clips.slice(0, 2);
+        const clipFrames = 8;
+        let globalPalette = null;
         for (let i = 0; i < capped.length; i++) {
             if (i > 0) {
-                await drawReelTransitionSlate(enc, ctx, capped[i], i, capped.length);
+                globalPalette = await drawReelTransitionSlate(enc, ctx, capped[i], i, capped.length, globalPalette);
             }
             const isLastClip = i === capped.length - 1;
-            await encodeCricketClipToEncoder(enc, ctx, ground, capped[i], clipFrames, 85, isLastClip ? 850 : 540);
+            globalPalette = await encodeCricketClipToEncoder(enc, ctx, ground, capped[i], clipFrames, 105, isLastClip ? 820 : 520, globalPalette);
         }
         enc.finish();
         return Buffer.from(enc.bytes());

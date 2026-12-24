@@ -59,7 +59,7 @@ export async function renderTeamLineupShowcaseCard(input) {
     const allNames = [...xi.map((p) => p.name), ...subs.map((p) => p.name)];
     const [teamLogo, portraits] = await Promise.all([
         loadTeamLogoImage(input.code, input.logoUrl),
-        loadPlayerPortraitsBatched(allNames, 6),
+        loadPlayerPortraitsBatched(allNames, 2),
     ]);
     const W = 1280;
     const hasSubs = subs.length > 0;

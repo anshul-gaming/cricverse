@@ -125,7 +125,7 @@ export async function renderTeamLineupShowcaseCard(
 
   const [teamLogo, portraits] = await Promise.all([
     loadTeamLogoImage(input.code, input.logoUrl),
-    loadPlayerPortraitsBatched(allNames, 6),
+    loadPlayerPortraitsBatched(allNames, 2),
   ]);
 
   const W = 1280;

@@ -875,21 +875,33 @@ export async function cmdMatchSim(src, opts) {
         fixtureId = f.id;
     }
     const liveMode = opts.mode !== 'FAST';
+    let repliedEarly = false;
     const res = await runScheduledOrFriendlyMatch({
         client: src.client,
         seasonId: season.id,
         fixtureId,
         liveMode,
         channelId: src.channelId || undefined,
+        onBroadcastStarted: liveMode
+            ? async (stadiumChannelId) => {
+                repliedEarly = true;
+                await replySource(src, stadiumChannelId && stadiumChannelId !== src.channelId
+                    ? `🎙️ **Live Ball-by-Ball Match Broadcast Starting!** Tune into <#${stadiumChannelId}> *(use \`-match stop\` to halt anytime)*.`
+                    : '🎙️ **Live Ball-by-Ball Match Broadcast Starting!**').catch(() => { });
+            }
+            : undefined,
     });
     if (!res.success || !res.embed) {
-        await replySource(src, res.message);
+        if (!repliedEarly)
+            await replySource(src, res.message);
         return;
     }
     if (liveMode) {
-        await replySource(src, res.stadiumChannelId && res.stadiumChannelId !== src.channelId
-            ? `✅ Live match broadcasted inside <#${res.stadiumChannelId}>!`
-            : '✅ Live over-by-over match broadcast finished!');
+        if (!repliedEarly) {
+            await replySource(src, res.stadiumChannelId && res.stadiumChannelId !== src.channelId
+                ? `✅ Live match broadcasted inside <#${res.stadiumChannelId}>!`
+                : '✅ Live over-by-over match broadcast finished!');
+        }
     }
     else {
         await replySource(src, {
@@ -915,6 +927,7 @@ export async function cmdMatchFriendly(src, opts) {
     await deferIfSlash(src, false);
     const { season } = await getOrCreateActiveSeason(guildId);
     const liveMode = opts.mode !== 'FAST';
+    let repliedEarly = false;
     const res = await runScheduledOrFriendlyMatch({
         client: src.client,
         seasonId: season.id,
@@ -923,15 +936,26 @@ export async function cmdMatchFriendly(src, opts) {
         pitchOverride: opts.pitch,
         liveMode,
         channelId: src.channelId || undefined,
+        onBroadcastStarted: liveMode
+            ? async (stadiumChannelId) => {
+                repliedEarly = true;
+                await replySource(src, stadiumChannelId && stadiumChannelId !== src.channelId
+                    ? `🎙️ **Live Friendly Ball-by-Ball Starting!** Watch live inside <#${stadiumChannelId}> *(use \`-match stop\` to halt anytime)*.`
+                    : '🎙️ **Live Friendly Ball-by-Ball Broadcast Starting!**').catch(() => { });
+            }
+            : undefined,
     });
     if (!res.success || !res.embed) {
-        await replySource(src, res.message);
+        if (!repliedEarly)
+            await replySource(src, res.message);
         return;
     }
     if (liveMode) {
-        await replySource(src, res.stadiumChannelId && res.stadiumChannelId !== src.channelId
-            ? `✅ Live exhibition broadcast completed inside <#${res.stadiumChannelId}>!`
-            : '✅ Live over-by-over exhibition broadcast finished!');
+        if (!repliedEarly) {
+            await replySource(src, res.stadiumChannelId && res.stadiumChannelId !== src.channelId
+                ? `✅ Live exhibition broadcast completed inside <#${res.stadiumChannelId}>!`
+                : '✅ Live over-by-over exhibition broadcast finished!');
+        }
     }
     else {
         await replySource(src, {
