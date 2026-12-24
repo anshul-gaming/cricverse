@@ -1598,6 +1598,7 @@ export const GuildConfigScalarFieldEnum = {
   bidderRoleId: 'bidderRoleId',
   advisorRoleId: 'advisorRoleId',
   staffRoleId: 'staffRoleId',
+  friendlyRoleId: 'friendlyRoleId',
   formEmojisJson: 'formEmojisJson',
   slashSignature: 'slashSignature',
   antiPingEnabled: 'antiPingEnabled',
@@ -1909,6 +1910,10 @@ export const PredictionWalletScalarFieldEnum = {
   balance: 'balance',
   totalWon: 'totalWon',
   totalLost: 'totalLost',
+  lastDailyAt: 'lastDailyAt',
+  dailyStreak: 'dailyStreak',
+  lastQuizAt: 'lastQuizAt',
+  quizCorrect: 'quizCorrect',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const

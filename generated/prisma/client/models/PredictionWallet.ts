@@ -30,12 +30,16 @@ export type PredictionWalletAvgAggregateOutputType = {
   balance: number | null
   totalWon: number | null
   totalLost: number | null
+  dailyStreak: number | null
+  quizCorrect: number | null
 }
 
 export type PredictionWalletSumAggregateOutputType = {
   balance: bigint | null
   totalWon: bigint | null
   totalLost: bigint | null
+  dailyStreak: number | null
+  quizCorrect: number | null
 }
 
 export type PredictionWalletMinAggregateOutputType = {
@@ -45,6 +49,10 @@ export type PredictionWalletMinAggregateOutputType = {
   balance: bigint | null
   totalWon: bigint | null
   totalLost: bigint | null
+  lastDailyAt: Date | null
+  dailyStreak: number | null
+  lastQuizAt: Date | null
+  quizCorrect: number | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -56,6 +64,10 @@ export type PredictionWalletMaxAggregateOutputType = {
   balance: bigint | null
   totalWon: bigint | null
   totalLost: bigint | null
+  lastDailyAt: Date | null
+  dailyStreak: number | null
+  lastQuizAt: Date | null
+  quizCorrect: number | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -67,6 +79,10 @@ export type PredictionWalletCountAggregateOutputType = {
   balance: number
   totalWon: number
   totalLost: number
+  lastDailyAt: number
+  dailyStreak: number
+  lastQuizAt: number
+  quizCorrect: number
   createdAt: number
   updatedAt: number
   _all: number
@@ -77,12 +93,16 @@ export type PredictionWalletAvgAggregateInputType = {
   balance?: true
   totalWon?: true
   totalLost?: true
+  dailyStreak?: true
+  quizCorrect?: true
 }
 
 export type PredictionWalletSumAggregateInputType = {
   balance?: true
   totalWon?: true
   totalLost?: true
+  dailyStreak?: true
+  quizCorrect?: true
 }
 
 export type PredictionWalletMinAggregateInputType = {
@@ -92,6 +112,10 @@ export type PredictionWalletMinAggregateInputType = {
   balance?: true
   totalWon?: true
   totalLost?: true
+  lastDailyAt?: true
+  dailyStreak?: true
+  lastQuizAt?: true
+  quizCorrect?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -103,6 +127,10 @@ export type PredictionWalletMaxAggregateInputType = {
   balance?: true
   totalWon?: true
   totalLost?: true
+  lastDailyAt?: true
+  dailyStreak?: true
+  lastQuizAt?: true
+  quizCorrect?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -114,6 +142,10 @@ export type PredictionWalletCountAggregateInputType = {
   balance?: true
   totalWon?: true
   totalLost?: true
+  lastDailyAt?: true
+  dailyStreak?: true
+  lastQuizAt?: true
+  quizCorrect?: true
   createdAt?: true
   updatedAt?: true
   _all?: true
@@ -212,6 +244,10 @@ export type PredictionWalletGroupByOutputType = {
   balance: bigint
   totalWon: bigint
   totalLost: bigint
+  lastDailyAt: Date | null
+  dailyStreak: number
+  lastQuizAt: Date | null
+  quizCorrect: number
   createdAt: Date
   updatedAt: Date
   _count: PredictionWalletCountAggregateOutputType | null
@@ -246,6 +282,10 @@ export type PredictionWalletWhereInput = {
   balance?: Prisma.BigIntFilter<"PredictionWallet"> | bigint | number
   totalWon?: Prisma.BigIntFilter<"PredictionWallet"> | bigint | number
   totalLost?: Prisma.BigIntFilter<"PredictionWallet"> | bigint | number
+  lastDailyAt?: Prisma.DateTimeNullableFilter<"PredictionWallet"> | Date | string | null
+  dailyStreak?: Prisma.IntFilter<"PredictionWallet"> | number
+  lastQuizAt?: Prisma.DateTimeNullableFilter<"PredictionWallet"> | Date | string | null
+  quizCorrect?: Prisma.IntFilter<"PredictionWallet"> | number
   createdAt?: Prisma.DateTimeFilter<"PredictionWallet"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"PredictionWallet"> | Date | string
 }
@@ -257,6 +297,10 @@ export type PredictionWalletOrderByWithRelationInput = {
   balance?: Prisma.SortOrder
   totalWon?: Prisma.SortOrder
   totalLost?: Prisma.SortOrder
+  lastDailyAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  dailyStreak?: Prisma.SortOrder
+  lastQuizAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  quizCorrect?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -272,6 +316,10 @@ export type PredictionWalletWhereUniqueInput = Prisma.AtLeast<{
   balance?: Prisma.BigIntFilter<"PredictionWallet"> | bigint | number
   totalWon?: Prisma.BigIntFilter<"PredictionWallet"> | bigint | number
   totalLost?: Prisma.BigIntFilter<"PredictionWallet"> | bigint | number
+  lastDailyAt?: Prisma.DateTimeNullableFilter<"PredictionWallet"> | Date | string | null
+  dailyStreak?: Prisma.IntFilter<"PredictionWallet"> | number
+  lastQuizAt?: Prisma.DateTimeNullableFilter<"PredictionWallet"> | Date | string | null
+  quizCorrect?: Prisma.IntFilter<"PredictionWallet"> | number
   createdAt?: Prisma.DateTimeFilter<"PredictionWallet"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"PredictionWallet"> | Date | string
 }, "id" | "guildId_userId">
@@ -283,6 +331,10 @@ export type PredictionWalletOrderByWithAggregationInput = {
   balance?: Prisma.SortOrder
   totalWon?: Prisma.SortOrder
   totalLost?: Prisma.SortOrder
+  lastDailyAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  dailyStreak?: Prisma.SortOrder
+  lastQuizAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  quizCorrect?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   _count?: Prisma.PredictionWalletCountOrderByAggregateInput
@@ -302,6 +354,10 @@ export type PredictionWalletScalarWhereWithAggregatesInput = {
   balance?: Prisma.BigIntWithAggregatesFilter<"PredictionWallet"> | bigint | number
   totalWon?: Prisma.BigIntWithAggregatesFilter<"PredictionWallet"> | bigint | number
   totalLost?: Prisma.BigIntWithAggregatesFilter<"PredictionWallet"> | bigint | number
+  lastDailyAt?: Prisma.DateTimeNullableWithAggregatesFilter<"PredictionWallet"> | Date | string | null
+  dailyStreak?: Prisma.IntWithAggregatesFilter<"PredictionWallet"> | number
+  lastQuizAt?: Prisma.DateTimeNullableWithAggregatesFilter<"PredictionWallet"> | Date | string | null
+  quizCorrect?: Prisma.IntWithAggregatesFilter<"PredictionWallet"> | number
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"PredictionWallet"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"PredictionWallet"> | Date | string
 }
@@ -313,6 +369,10 @@ export type PredictionWalletCreateInput = {
   balance?: bigint | number
   totalWon?: bigint | number
   totalLost?: bigint | number
+  lastDailyAt?: Date | string | null
+  dailyStreak?: number
+  lastQuizAt?: Date | string | null
+  quizCorrect?: number
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -324,6 +384,10 @@ export type PredictionWalletUncheckedCreateInput = {
   balance?: bigint | number
   totalWon?: bigint | number
   totalLost?: bigint | number
+  lastDailyAt?: Date | string | null
+  dailyStreak?: number
+  lastQuizAt?: Date | string | null
+  quizCorrect?: number
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -335,6 +399,10 @@ export type PredictionWalletUpdateInput = {
   balance?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   totalWon?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   totalLost?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  lastDailyAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  dailyStreak?: Prisma.IntFieldUpdateOperationsInput | number
+  lastQuizAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  quizCorrect?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -346,6 +414,10 @@ export type PredictionWalletUncheckedUpdateInput = {
   balance?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   totalWon?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   totalLost?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  lastDailyAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  dailyStreak?: Prisma.IntFieldUpdateOperationsInput | number
+  lastQuizAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  quizCorrect?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -357,6 +429,10 @@ export type PredictionWalletCreateManyInput = {
   balance?: bigint | number
   totalWon?: bigint | number
   totalLost?: bigint | number
+  lastDailyAt?: Date | string | null
+  dailyStreak?: number
+  lastQuizAt?: Date | string | null
+  quizCorrect?: number
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -368,6 +444,10 @@ export type PredictionWalletUpdateManyMutationInput = {
   balance?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   totalWon?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   totalLost?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  lastDailyAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  dailyStreak?: Prisma.IntFieldUpdateOperationsInput | number
+  lastQuizAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  quizCorrect?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -379,6 +459,10 @@ export type PredictionWalletUncheckedUpdateManyInput = {
   balance?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   totalWon?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   totalLost?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  lastDailyAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  dailyStreak?: Prisma.IntFieldUpdateOperationsInput | number
+  lastQuizAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  quizCorrect?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -395,6 +479,10 @@ export type PredictionWalletCountOrderByAggregateInput = {
   balance?: Prisma.SortOrder
   totalWon?: Prisma.SortOrder
   totalLost?: Prisma.SortOrder
+  lastDailyAt?: Prisma.SortOrder
+  dailyStreak?: Prisma.SortOrder
+  lastQuizAt?: Prisma.SortOrder
+  quizCorrect?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -403,6 +491,8 @@ export type PredictionWalletAvgOrderByAggregateInput = {
   balance?: Prisma.SortOrder
   totalWon?: Prisma.SortOrder
   totalLost?: Prisma.SortOrder
+  dailyStreak?: Prisma.SortOrder
+  quizCorrect?: Prisma.SortOrder
 }
 
 export type PredictionWalletMaxOrderByAggregateInput = {
@@ -412,6 +502,10 @@ export type PredictionWalletMaxOrderByAggregateInput = {
   balance?: Prisma.SortOrder
   totalWon?: Prisma.SortOrder
   totalLost?: Prisma.SortOrder
+  lastDailyAt?: Prisma.SortOrder
+  dailyStreak?: Prisma.SortOrder
+  lastQuizAt?: Prisma.SortOrder
+  quizCorrect?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -423,6 +517,10 @@ export type PredictionWalletMinOrderByAggregateInput = {
   balance?: Prisma.SortOrder
   totalWon?: Prisma.SortOrder
   totalLost?: Prisma.SortOrder
+  lastDailyAt?: Prisma.SortOrder
+  dailyStreak?: Prisma.SortOrder
+  lastQuizAt?: Prisma.SortOrder
+  quizCorrect?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -431,6 +529,8 @@ export type PredictionWalletSumOrderByAggregateInput = {
   balance?: Prisma.SortOrder
   totalWon?: Prisma.SortOrder
   totalLost?: Prisma.SortOrder
+  dailyStreak?: Prisma.SortOrder
+  quizCorrect?: Prisma.SortOrder
 }
 
 export type BigIntFieldUpdateOperationsInput = {
@@ -450,6 +550,10 @@ export type PredictionWalletSelect<ExtArgs extends runtime.Types.Extensions.Inte
   balance?: boolean
   totalWon?: boolean
   totalLost?: boolean
+  lastDailyAt?: boolean
+  dailyStreak?: boolean
+  lastQuizAt?: boolean
+  quizCorrect?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }, ExtArgs["result"]["predictionWallet"]>
@@ -461,6 +565,10 @@ export type PredictionWalletSelectCreateManyAndReturn<ExtArgs extends runtime.Ty
   balance?: boolean
   totalWon?: boolean
   totalLost?: boolean
+  lastDailyAt?: boolean
+  dailyStreak?: boolean
+  lastQuizAt?: boolean
+  quizCorrect?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }, ExtArgs["result"]["predictionWallet"]>
@@ -472,6 +580,10 @@ export type PredictionWalletSelectUpdateManyAndReturn<ExtArgs extends runtime.Ty
   balance?: boolean
   totalWon?: boolean
   totalLost?: boolean
+  lastDailyAt?: boolean
+  dailyStreak?: boolean
+  lastQuizAt?: boolean
+  quizCorrect?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }, ExtArgs["result"]["predictionWallet"]>
@@ -483,11 +595,15 @@ export type PredictionWalletSelectScalar = {
   balance?: boolean
   totalWon?: boolean
   totalLost?: boolean
+  lastDailyAt?: boolean
+  dailyStreak?: boolean
+  lastQuizAt?: boolean
+  quizCorrect?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }
 
-export type PredictionWalletOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "guildId" | "userId" | "balance" | "totalWon" | "totalLost" | "createdAt" | "updatedAt", ExtArgs["result"]["predictionWallet"]>
+export type PredictionWalletOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "guildId" | "userId" | "balance" | "totalWon" | "totalLost" | "lastDailyAt" | "dailyStreak" | "lastQuizAt" | "quizCorrect" | "createdAt" | "updatedAt", ExtArgs["result"]["predictionWallet"]>
 
 export type $PredictionWalletPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "PredictionWallet"
@@ -499,6 +615,10 @@ export type $PredictionWalletPayload<ExtArgs extends runtime.Types.Extensions.In
     balance: bigint
     totalWon: bigint
     totalLost: bigint
+    lastDailyAt: Date | null
+    dailyStreak: number
+    lastQuizAt: Date | null
+    quizCorrect: number
     createdAt: Date
     updatedAt: Date
   }, ExtArgs["result"]["predictionWallet"]>
@@ -930,6 +1050,10 @@ export interface PredictionWalletFieldRefs {
   readonly balance: Prisma.FieldRef<"PredictionWallet", 'BigInt'>
   readonly totalWon: Prisma.FieldRef<"PredictionWallet", 'BigInt'>
   readonly totalLost: Prisma.FieldRef<"PredictionWallet", 'BigInt'>
+  readonly lastDailyAt: Prisma.FieldRef<"PredictionWallet", 'DateTime'>
+  readonly dailyStreak: Prisma.FieldRef<"PredictionWallet", 'Int'>
+  readonly lastQuizAt: Prisma.FieldRef<"PredictionWallet", 'DateTime'>
+  readonly quizCorrect: Prisma.FieldRef<"PredictionWallet", 'Int'>
   readonly createdAt: Prisma.FieldRef<"PredictionWallet", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"PredictionWallet", 'DateTime'>
 }

@@ -18,6 +18,7 @@ import { prisma } from '../database/prisma.js';
 import {
   GENERAL_COMMANDS_LOCKED_MSG,
   isAuctionHallChannel,
+  isFriendlyHostOrAdmin,
   isGeneralChannel,
   isHeadAdminOrOwner,
   isOwnerUser,
@@ -27,6 +28,16 @@ import { formatLakhs } from '../utils/formatters.js';
 import { logger } from '../utils/logger.js';
 import { getOrCreateActiveSeason } from '../services/seasonService.js';
 import { findPlayerByQuery } from '../services/playerService.js';
+import { resolveTeamCode } from '../config/teams.js';
+import { getTeamWithSquad } from '../services/squadService.js';
+import { buildMatchResultEmbed, runScheduledOrFriendlyMatch } from '../services/tournamentService.js';
+import {
+  enhanceFriendlyEmbedWithTurningPoints,
+  handleQuizButtonPress,
+  respondToFriendlyChallenge,
+  simulateSuperOverDuel,
+} from '../services/miniGamesService.js';
+import type { TeamInput } from '../services/matchEngine.js';
 import {
   CO_MANAGER_PRESETS,
   approveApplication,
@@ -176,8 +187,10 @@ import {
   cmdMatchStop,
   cmdMatchdayDigest,
   cmdOdds,
+  cmdPredictLeaderboard,
   cmdPredictPlace,
   cmdPredictWallet,
+  cmdQuiz,
   cmdRecords,
   cmdScheduleAutopilot,
   cmdScheduleAutoSeason,
@@ -191,6 +204,9 @@ import {
   cmdScheduleSetGroup,
   cmdScheduleSetTime,
   cmdStandings,
+  cmdSuperOver,
+  cmdChallenge,
+  cmdDaily,
 } from '../handlers/auctionAndMatchHandlers.js';
 import {
   cmdAdminAdvisor,
@@ -199,6 +215,8 @@ import {
   cmdAdminAssistant,
   cmdAdminAutoFillSquads,
   cmdAdminFormEmojis,
+  cmdAdminFriendlyHost,
+  cmdAdminFriendlyRole,
   cmdAdminLoadEftp,
   cmdAdminLockRetentions,
   cmdAdminMegaAuction,
@@ -300,13 +318,13 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
       if (interaction.guild && !isHeadAdminOrOwner(interaction)) {
         const subCmd = interaction.options.getSubcommand(false);
         const isLockedMatchCmd =
-          (interaction.commandName === 'match' && (subCmd === 'sim' || subCmd === 'friendly')) ||
+          (interaction.commandName === 'match' && (subCmd === 'sim' || subCmd === 'sim_matchday')) ||
           (interaction.commandName === 'schedule' && (subCmd === 'generate' || subCmd === 'playoffs' || subCmd === 'calendar'));
         if (isLockedMatchCmd) {
           await interaction
             .reply({
               content:
-                '🔒 **Match & Friendly commands are locked!** Only the **Server Owner** and **Head Admins** can run matches or generate schedules.',
+                '🔒 **Official Match Simulation & Schedules are locked!** Only the **Server Owner** and **Head Admins** can run them.',
               ephemeral: true,
             })
             .catch(() => {});
@@ -668,7 +686,7 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
               home: interaction.options.getString('home', true),
               away: interaction.options.getString('away', true),
               pitch: (interaction.options.getString('pitch') as PitchType | null) || undefined,
-              mode: (interaction.options.getString('mode') as 'FAST' | 'LIVE' | null) || 'FAST',
+              mode: 'FAST',
             });
           } else if (sub === 'scorecard') {
             await cmdMatchScorecard(interaction, interaction.options.getInteger('number', true));
@@ -722,11 +740,33 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
               interaction.options.getString('pick', true),
               interaction.options.getString('stake', true)
             );
+          } else if (sub === 'lb') {
+            await cmdPredictLeaderboard(interaction);
           } else if (sub === 'wallet') {
             await cmdPredictWallet(interaction);
           }
           return;
         }
+        case 'daily':
+          await cmdDaily(interaction);
+          return;
+        case 'quiz':
+          await cmdQuiz(interaction);
+          return;
+        case 'superover':
+          await cmdSuperOver(interaction, {
+            home: interaction.options.getString('home', true),
+            away: interaction.options.getString('away', true),
+            pitch: (interaction.options.getString('pitch') as PitchType | null) || undefined,
+          });
+          return;
+        case 'challenge':
+          await cmdChallenge(interaction, {
+            opponent: interaction.options.getString('team', true),
+            wagerRaw: interaction.options.getString('wager') || undefined,
+            pitch: (interaction.options.getString('pitch') as PitchType | null) || undefined,
+          });
+          return;
         case 'antiping':
           await cmdAdminAntiPing(interaction, interaction.options.getBoolean('enabled') ?? undefined);
           return;
@@ -772,6 +812,17 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
               target.bot,
               (interaction.options.getString('mode') as 'toggle' | 'add' | 'remove' | null) || 'toggle'
             );
+          } else if (sub === 'friendlyhost') {
+            const target = interaction.options.getUser('user', true);
+            await cmdAdminFriendlyHost(
+              interaction,
+              target.id,
+              target.bot,
+              (interaction.options.getString('mode') as 'toggle' | 'add' | 'remove' | null) || 'toggle'
+            );
+          } else if (sub === 'friendlyrole') {
+            const role = interaction.options.getRole('role', true);
+            await cmdAdminFriendlyRole(interaction, role.id, role.name);
           } else if (sub === 'purse') {
             await cmdAdminPurse(
               interaction,
@@ -1427,6 +1478,102 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           await interaction.update(await buildCoManagerPanelPayload(teamId, targetId));
           return;
         }
+        return;
+      }
+
+      if ((parts[0] === 'frbtn' || parts[0] === 'sobtn' || parts[0] === 'quizbtn' || parts[0] === 'challbtn') && interaction.guildId) {
+        if (parts[0] === 'quizbtn') {
+          const quizId = parts[1];
+          const idx = Number(parts[2] || '0');
+          const res = await handleQuizButtonPress({
+            quizId,
+            choiceIdx: idx,
+            guildId: interaction.guildId,
+            userId: interaction.user.id,
+          });
+          if (res.solvedUpdate) {
+            await interaction.update(res.solvedUpdate).catch(() => {});
+            await interaction.followUp({ content: res.ephemeralReply, ephemeral: true }).catch(() => {});
+          } else {
+            await interaction.reply({ content: res.ephemeralReply, ephemeral: true }).catch(() => {});
+          }
+          return;
+        }
+
+        const { config, season } = await getOrCreateActiveSeason(interaction.guildId);
+
+        if (parts[0] === 'challbtn') {
+          const action = parts[1] as 'accept' | 'decline';
+          const challId = parts[2];
+          await interaction.deferUpdate().catch(() => {});
+          const res = await respondToFriendlyChallenge({
+            challengeId: challId,
+            action,
+            actorUserId: interaction.user.id,
+            guildId: interaction.guildId,
+            isAdmin: isStaffOrAdmin(interaction as any, config.staffRoleId),
+            buildBaseResultEmbed: buildMatchResultEmbed,
+          });
+          if (res.ephemeralError) {
+            await interaction.followUp({ content: res.ephemeralError, ephemeral: true }).catch(() => {});
+            return;
+          }
+          if (res.updatePayload) {
+            await interaction.editReply(res.updatePayload).catch(() => {});
+          }
+          return;
+        }
+
+        if (parts[0] === 'sobtn') {
+          const homeCode = resolveTeamCode(parts[2]) || parts[2];
+          const awayCode = resolveTeamCode(parts[3]) || parts[3];
+          const pitch = parts[4] as PitchType | undefined;
+          await interaction.deferReply().catch(() => {});
+          const [homeTeam, awayTeam] = await Promise.all([
+            getTeamWithSquad(season.id, homeCode),
+            getTeamWithSquad(season.id, awayCode),
+          ]);
+          if (!homeTeam || !awayTeam) {
+            await interaction.editReply({ content: '❌ Could not find both teams.' }).catch(() => {});
+            return;
+          }
+          const payload = simulateSuperOverDuel(homeTeam as TeamInput, awayTeam as TeamInput, pitch);
+          await interaction.editReply(payload).catch(() => {});
+          return;
+        }
+
+        // frbtn:rematch:<h>:<a >:<pitch> or frbtn:flip:<a>:<h>
+        if (!isFriendlyHostOrAdmin(interaction as any, config.friendlyRoleId)) {
+          await interaction.reply({
+            content: '🔒 Only **`@🤝 Friendly Host`** or **Head Admins / Owner** can trigger friendly rematches.',
+            ephemeral: true,
+          }).catch(() => {});
+          return;
+        }
+        await interaction.deferReply().catch(() => {});
+        const homeCode = parts[2];
+        const awayCode = parts[3];
+        const pitch = parts[4] as PitchType | undefined;
+        const simRes = await runScheduledOrFriendlyMatch({
+          client: interaction.client,
+          seasonId: season.id,
+          homeCode,
+          awayCode,
+          pitchOverride: pitch,
+          liveMode: false,
+          channelId: interaction.channelId || undefined,
+        });
+        if (!simRes.success || !simRes.embed || !simRes.sim || !simRes.homeTeam || !simRes.awayTeam) {
+          await interaction.editReply({ content: simRes.message }).catch(() => {});
+          return;
+        }
+        const upgraded = enhanceFriendlyEmbedWithTurningPoints({
+          embed: simRes.embed,
+          homeTeam: simRes.homeTeam,
+          awayTeam: simRes.awayTeam,
+          sim: simRes.sim,
+        });
+        await interaction.editReply({ embeds: [upgraded.embed], components: upgraded.components }).catch(() => {});
         return;
       }
 

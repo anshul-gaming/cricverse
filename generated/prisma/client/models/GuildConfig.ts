@@ -42,6 +42,7 @@ export type GuildConfigMinAggregateOutputType = {
   bidderRoleId: string | null
   advisorRoleId: string | null
   staffRoleId: string | null
+  friendlyRoleId: string | null
   formEmojisJson: string | null
   slashSignature: string | null
   antiPingEnabled: boolean | null
@@ -70,6 +71,7 @@ export type GuildConfigMaxAggregateOutputType = {
   bidderRoleId: string | null
   advisorRoleId: string | null
   staffRoleId: string | null
+  friendlyRoleId: string | null
   formEmojisJson: string | null
   slashSignature: string | null
   antiPingEnabled: boolean | null
@@ -98,6 +100,7 @@ export type GuildConfigCountAggregateOutputType = {
   bidderRoleId: number
   advisorRoleId: number
   staffRoleId: number
+  friendlyRoleId: number
   formEmojisJson: number
   slashSignature: number
   antiPingEnabled: number
@@ -128,6 +131,7 @@ export type GuildConfigMinAggregateInputType = {
   bidderRoleId?: true
   advisorRoleId?: true
   staffRoleId?: true
+  friendlyRoleId?: true
   formEmojisJson?: true
   slashSignature?: true
   antiPingEnabled?: true
@@ -156,6 +160,7 @@ export type GuildConfigMaxAggregateInputType = {
   bidderRoleId?: true
   advisorRoleId?: true
   staffRoleId?: true
+  friendlyRoleId?: true
   formEmojisJson?: true
   slashSignature?: true
   antiPingEnabled?: true
@@ -184,6 +189,7 @@ export type GuildConfigCountAggregateInputType = {
   bidderRoleId?: true
   advisorRoleId?: true
   staffRoleId?: true
+  friendlyRoleId?: true
   formEmojisJson?: true
   slashSignature?: true
   antiPingEnabled?: true
@@ -285,6 +291,7 @@ export type GuildConfigGroupByOutputType = {
   bidderRoleId: string | null
   advisorRoleId: string | null
   staffRoleId: string | null
+  friendlyRoleId: string | null
   formEmojisJson: string
   slashSignature: string | null
   antiPingEnabled: boolean
@@ -334,6 +341,7 @@ export type GuildConfigWhereInput = {
   bidderRoleId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   advisorRoleId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   staffRoleId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
+  friendlyRoleId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   formEmojisJson?: Prisma.StringFilter<"GuildConfig"> | string
   slashSignature?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   antiPingEnabled?: Prisma.BoolFilter<"GuildConfig"> | boolean
@@ -362,6 +370,7 @@ export type GuildConfigOrderByWithRelationInput = {
   bidderRoleId?: Prisma.SortOrderInput | Prisma.SortOrder
   advisorRoleId?: Prisma.SortOrderInput | Prisma.SortOrder
   staffRoleId?: Prisma.SortOrderInput | Prisma.SortOrder
+  friendlyRoleId?: Prisma.SortOrderInput | Prisma.SortOrder
   formEmojisJson?: Prisma.SortOrder
   slashSignature?: Prisma.SortOrderInput | Prisma.SortOrder
   antiPingEnabled?: Prisma.SortOrder
@@ -393,6 +402,7 @@ export type GuildConfigWhereUniqueInput = Prisma.AtLeast<{
   bidderRoleId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   advisorRoleId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   staffRoleId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
+  friendlyRoleId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   formEmojisJson?: Prisma.StringFilter<"GuildConfig"> | string
   slashSignature?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   antiPingEnabled?: Prisma.BoolFilter<"GuildConfig"> | boolean
@@ -421,6 +431,7 @@ export type GuildConfigOrderByWithAggregationInput = {
   bidderRoleId?: Prisma.SortOrderInput | Prisma.SortOrder
   advisorRoleId?: Prisma.SortOrderInput | Prisma.SortOrder
   staffRoleId?: Prisma.SortOrderInput | Prisma.SortOrder
+  friendlyRoleId?: Prisma.SortOrderInput | Prisma.SortOrder
   formEmojisJson?: Prisma.SortOrder
   slashSignature?: Prisma.SortOrderInput | Prisma.SortOrder
   antiPingEnabled?: Prisma.SortOrder
@@ -455,6 +466,7 @@ export type GuildConfigScalarWhereWithAggregatesInput = {
   bidderRoleId?: Prisma.StringNullableWithAggregatesFilter<"GuildConfig"> | string | null
   advisorRoleId?: Prisma.StringNullableWithAggregatesFilter<"GuildConfig"> | string | null
   staffRoleId?: Prisma.StringNullableWithAggregatesFilter<"GuildConfig"> | string | null
+  friendlyRoleId?: Prisma.StringNullableWithAggregatesFilter<"GuildConfig"> | string | null
   formEmojisJson?: Prisma.StringWithAggregatesFilter<"GuildConfig"> | string
   slashSignature?: Prisma.StringNullableWithAggregatesFilter<"GuildConfig"> | string | null
   antiPingEnabled?: Prisma.BoolWithAggregatesFilter<"GuildConfig"> | boolean
@@ -483,6 +495,7 @@ export type GuildConfigCreateInput = {
   bidderRoleId?: string | null
   advisorRoleId?: string | null
   staffRoleId?: string | null
+  friendlyRoleId?: string | null
   formEmojisJson?: string
   slashSignature?: string | null
   antiPingEnabled?: boolean
@@ -511,6 +524,7 @@ export type GuildConfigUncheckedCreateInput = {
   bidderRoleId?: string | null
   advisorRoleId?: string | null
   staffRoleId?: string | null
+  friendlyRoleId?: string | null
   formEmojisJson?: string
   slashSignature?: string | null
   antiPingEnabled?: boolean
@@ -539,6 +553,7 @@ export type GuildConfigUpdateInput = {
   bidderRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   advisorRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   staffRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  friendlyRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   formEmojisJson?: Prisma.StringFieldUpdateOperationsInput | string
   slashSignature?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   antiPingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -567,6 +582,7 @@ export type GuildConfigUncheckedUpdateInput = {
   bidderRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   advisorRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   staffRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  friendlyRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   formEmojisJson?: Prisma.StringFieldUpdateOperationsInput | string
   slashSignature?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   antiPingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -595,6 +611,7 @@ export type GuildConfigCreateManyInput = {
   bidderRoleId?: string | null
   advisorRoleId?: string | null
   staffRoleId?: string | null
+  friendlyRoleId?: string | null
   formEmojisJson?: string
   slashSignature?: string | null
   antiPingEnabled?: boolean
@@ -623,6 +640,7 @@ export type GuildConfigUpdateManyMutationInput = {
   bidderRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   advisorRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   staffRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  friendlyRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   formEmojisJson?: Prisma.StringFieldUpdateOperationsInput | string
   slashSignature?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   antiPingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -651,6 +669,7 @@ export type GuildConfigUncheckedUpdateManyInput = {
   bidderRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   advisorRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   staffRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  friendlyRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   formEmojisJson?: Prisma.StringFieldUpdateOperationsInput | string
   slashSignature?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   antiPingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -679,6 +698,7 @@ export type GuildConfigCountOrderByAggregateInput = {
   bidderRoleId?: Prisma.SortOrder
   advisorRoleId?: Prisma.SortOrder
   staffRoleId?: Prisma.SortOrder
+  friendlyRoleId?: Prisma.SortOrder
   formEmojisJson?: Prisma.SortOrder
   slashSignature?: Prisma.SortOrder
   antiPingEnabled?: Prisma.SortOrder
@@ -707,6 +727,7 @@ export type GuildConfigMaxOrderByAggregateInput = {
   bidderRoleId?: Prisma.SortOrder
   advisorRoleId?: Prisma.SortOrder
   staffRoleId?: Prisma.SortOrder
+  friendlyRoleId?: Prisma.SortOrder
   formEmojisJson?: Prisma.SortOrder
   slashSignature?: Prisma.SortOrder
   antiPingEnabled?: Prisma.SortOrder
@@ -735,6 +756,7 @@ export type GuildConfigMinOrderByAggregateInput = {
   bidderRoleId?: Prisma.SortOrder
   advisorRoleId?: Prisma.SortOrder
   staffRoleId?: Prisma.SortOrder
+  friendlyRoleId?: Prisma.SortOrder
   formEmojisJson?: Prisma.SortOrder
   slashSignature?: Prisma.SortOrder
   antiPingEnabled?: Prisma.SortOrder
@@ -781,6 +803,7 @@ export type GuildConfigSelect<ExtArgs extends runtime.Types.Extensions.InternalA
   bidderRoleId?: boolean
   advisorRoleId?: boolean
   staffRoleId?: boolean
+  friendlyRoleId?: boolean
   formEmojisJson?: boolean
   slashSignature?: boolean
   antiPingEnabled?: boolean
@@ -809,6 +832,7 @@ export type GuildConfigSelectCreateManyAndReturn<ExtArgs extends runtime.Types.E
   bidderRoleId?: boolean
   advisorRoleId?: boolean
   staffRoleId?: boolean
+  friendlyRoleId?: boolean
   formEmojisJson?: boolean
   slashSignature?: boolean
   antiPingEnabled?: boolean
@@ -837,6 +861,7 @@ export type GuildConfigSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.E
   bidderRoleId?: boolean
   advisorRoleId?: boolean
   staffRoleId?: boolean
+  friendlyRoleId?: boolean
   formEmojisJson?: boolean
   slashSignature?: boolean
   antiPingEnabled?: boolean
@@ -865,6 +890,7 @@ export type GuildConfigSelectScalar = {
   bidderRoleId?: boolean
   advisorRoleId?: boolean
   staffRoleId?: boolean
+  friendlyRoleId?: boolean
   formEmojisJson?: boolean
   slashSignature?: boolean
   antiPingEnabled?: boolean
@@ -875,7 +901,7 @@ export type GuildConfigSelectScalar = {
   updatedAt?: boolean
 }
 
-export type GuildConfigOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"guildId" | "guildName" | "activeSeasonId" | "registrationOpen" | "autoApproveApps" | "registrationChannelId" | "auctionChannelId" | "auctionLogChannelId" | "tradeChannelId" | "calendarChannelId" | "announcementChannelId" | "matchChannelId" | "standingsChannelId" | "coachRoleId" | "bidderRoleId" | "advisorRoleId" | "staffRoleId" | "formEmojisJson" | "slashSignature" | "antiPingEnabled" | "antiPingUserId" | "antiPingRuleId" | "newspaperEnabled" | "createdAt" | "updatedAt", ExtArgs["result"]["guildConfig"]>
+export type GuildConfigOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"guildId" | "guildName" | "activeSeasonId" | "registrationOpen" | "autoApproveApps" | "registrationChannelId" | "auctionChannelId" | "auctionLogChannelId" | "tradeChannelId" | "calendarChannelId" | "announcementChannelId" | "matchChannelId" | "standingsChannelId" | "coachRoleId" | "bidderRoleId" | "advisorRoleId" | "staffRoleId" | "friendlyRoleId" | "formEmojisJson" | "slashSignature" | "antiPingEnabled" | "antiPingUserId" | "antiPingRuleId" | "newspaperEnabled" | "createdAt" | "updatedAt", ExtArgs["result"]["guildConfig"]>
 
 export type $GuildConfigPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "GuildConfig"
@@ -898,6 +924,7 @@ export type $GuildConfigPayload<ExtArgs extends runtime.Types.Extensions.Interna
     bidderRoleId: string | null
     advisorRoleId: string | null
     staffRoleId: string | null
+    friendlyRoleId: string | null
     formEmojisJson: string
     slashSignature: string | null
     antiPingEnabled: boolean
@@ -1346,6 +1373,7 @@ export interface GuildConfigFieldRefs {
   readonly bidderRoleId: Prisma.FieldRef<"GuildConfig", 'String'>
   readonly advisorRoleId: Prisma.FieldRef<"GuildConfig", 'String'>
   readonly staffRoleId: Prisma.FieldRef<"GuildConfig", 'String'>
+  readonly friendlyRoleId: Prisma.FieldRef<"GuildConfig", 'String'>
   readonly formEmojisJson: Prisma.FieldRef<"GuildConfig", 'String'>
   readonly slashSignature: Prisma.FieldRef<"GuildConfig", 'String'>
   readonly antiPingEnabled: Prisma.FieldRef<"GuildConfig", 'Boolean'>

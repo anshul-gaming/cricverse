@@ -98,6 +98,38 @@ export function isHeadAdminOrOwner(src) {
     }
     return false;
 }
+export function isFriendlyHostOrAdmin(src, friendlyRoleId) {
+    if (isHeadAdminOrOwner(src))
+        return true;
+    if (!src.guild)
+        return false;
+    const member = src.member;
+    if (!member)
+        return false;
+    const isFriendlyRoleName = (name) => {
+        const norm = (name || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+        return norm.includes('friendly host') || norm === 'friendlyhost' || norm.includes('friendly hoster');
+    };
+    if (friendlyRoleId) {
+        if (typeof member.roles?.cache?.has === 'function' && member.roles.cache.has(friendlyRoleId))
+            return true;
+        if (Array.isArray(member.roles) && member.roles.includes(friendlyRoleId))
+            return true;
+    }
+    if (typeof member.roles?.cache?.values === 'function') {
+        for (const r of member.roles.cache.values()) {
+            if (isFriendlyRoleName(r?.name))
+                return true;
+        }
+    }
+    if (Array.isArray(member.roles)) {
+        for (const roleId of member.roles) {
+            if (isFriendlyRoleName(src.guild.roles.cache.get(roleId)?.name))
+                return true;
+        }
+    }
+    return false;
+}
 export async function replySource(src, payload) {
     if (src instanceof Message) {
         if (typeof payload === 'string') {

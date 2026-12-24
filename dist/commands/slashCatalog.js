@@ -419,7 +419,7 @@ export function buildSlashCommands() {
             .addSubcommand((sc) => sc.setName('playoffs').setDescription('[Head Admin/Owner] Seed & start 6-Team Group Playoffs (Q1, Elim 1 & 2)')),
         new SlashCommandBuilder()
             .setName('match')
-            .setDescription('Match scorecards (sim & friendly: Head Admin & Owner only)')
+            .setDescription('Match scorecards, sim (Head Admin/Owner) & fast friendlies (Friendly Host/Admin)')
             .addSubcommand((sc) => sc
             .setName('sim')
             .setDescription('[Head Admin/Owner] Simulate the next scheduled match (or specific match #)')
@@ -440,19 +440,14 @@ export function buildSlashCommands() {
             .addIntegerOption((o) => o.setName('matchday').setDescription('Specific matchday #').setRequired(false)))
             .addSubcommand((sc) => sc
             .setName('friendly')
-            .setDescription('[Head Admin/Owner] Simulate an exhibition T20 match between two franchises')
+            .setDescription('[Friendly Host/Admin] Instant Fast-Sim exhibition match & turning points (no ball-by-ball)')
             .addStringOption((o) => o.setName('home').setDescription('Home team').setRequired(true).addChoices(...TEAM_CHOICES))
             .addStringOption((o) => o.setName('away').setDescription('Away team').setRequired(true).addChoices(...TEAM_CHOICES))
             .addStringOption((o) => o
             .setName('pitch')
             .setDescription('Pitch condition')
             .setRequired(false)
-            .addChoices({ name: 'Flat Batting Highway', value: 'FLAT_HIGHWAY' }, { name: 'Pace & Bounce Deck', value: 'PACE_BOUNCE' }, { name: 'Dry Spin Turner', value: 'SPIN_TURNER' }, { name: 'Balanced Surface', value: 'BALANCED' }))
-            .addStringOption((o) => o
-            .setName('mode')
-            .setDescription('Broadcast mode')
-            .setRequired(false)
-            .addChoices({ name: 'Live Over-by-Over & Ball-by-Ball (Default)', value: 'LIVE' }, { name: 'Fast Sim (Instant)', value: 'FAST' })))
+            .addChoices({ name: 'Flat Batting Highway', value: 'FLAT_HIGHWAY' }, { name: 'Pace & Bounce Deck', value: 'PACE_BOUNCE' }, { name: 'Dry Spin Turner', value: 'SPIN_TURNER' }, { name: 'Balanced Surface', value: 'BALANCED' })))
             .addSubcommand((sc) => sc
             .setName('scorecard')
             .setDescription('View full batting & bowling scorecard of a completed match')
@@ -505,7 +500,34 @@ export function buildSlashCommands() {
             .addIntegerOption((o) => o.setName('match').setDescription('Match #').setRequired(true))
             .addStringOption((o) => o.setName('pick').setDescription('Team code (MI, CSK) or Player name for MVP').setRequired(true))
             .addStringOption((o) => o.setName('stake').setDescription('Coins to stake (e.g. 5k, 25k)').setRequired(true)))
-            .addSubcommand((sc) => sc.setName('wallet').setDescription('View your Prediction Wallet balance & active slips')),
+            .addSubcommand((sc) => sc.setName('wallet').setDescription('View your Prediction Wallet balance & active slips'))
+            .addSubcommand((sc) => sc.setName('lb').setDescription('View Richest Prediction Coin Wallets & Quiz/Daily Streaks')),
+        new SlashCommandBuilder()
+            .setName('daily')
+            .setDescription('Claim free Daily Prediction Coins + build your consecutive check-in streak!'),
+        new SlashCommandBuilder()
+            .setName('quiz')
+            .setDescription('Live Cricket Scouting & IPL Trivia Quiz — win Prediction Coins on first right answer!'),
+        new SlashCommandBuilder()
+            .setName('superover')
+            .setDescription('Play an instant 1-over-per-side Super Over thriller between any two IPL teams!')
+            .addStringOption((o) => o.setName('home').setDescription('Home team').setRequired(true).addChoices(...TEAM_CHOICES))
+            .addStringOption((o) => o.setName('away').setDescription('Away team').setRequired(true).addChoices(...TEAM_CHOICES))
+            .addStringOption((o) => o
+            .setName('pitch')
+            .setDescription('Optional pitch condition')
+            .setRequired(false)
+            .addChoices({ name: 'Flat Batting Highway', value: 'FLAT_HIGHWAY' }, { name: 'Pace & Bounce Deck', value: 'PACE_BOUNCE' }, { name: 'Dry Spin Turner', value: 'SPIN_TURNER' }, { name: 'Balanced Surface', value: 'BALANCED' })),
+        new SlashCommandBuilder()
+            .setName('challenge')
+            .setDescription('Challenge a rival Manager to an instant Fast-Sim Scrimmage (with optional coin wager!)')
+            .addStringOption((o) => o.setName('team').setDescription('Opponent franchise').setRequired(true).addChoices(...TEAM_CHOICES))
+            .addStringOption((o) => o.setName('wager').setDescription('Optional coin wager per side (e.g. 5k, max 50k)').setRequired(false))
+            .addStringOption((o) => o
+            .setName('pitch')
+            .setDescription('Optional pitch condition')
+            .setRequired(false)
+            .addChoices({ name: 'Flat Batting Highway', value: 'FLAT_HIGHWAY' }, { name: 'Pace & Bounce Deck', value: 'PACE_BOUNCE' }, { name: 'Dry Spin Turner', value: 'SPIN_TURNER' }, { name: 'Balanced Surface', value: 'BALANCED' })),
         new SlashCommandBuilder()
             .setName('admin')
             .setDescription('League Commissioner & Admin Controls')
@@ -551,6 +573,19 @@ export function buildSlashCommands() {
             .setDescription('Add, remove, or toggle Advisor role (default: toggle)')
             .setRequired(false)
             .addChoices({ name: 'Toggle', value: 'toggle' }, { name: 'Add @Advisor', value: 'add' }, { name: 'Remove @Advisor', value: 'remove' })))
+            .addSubcommand((sc) => sc
+            .setName('friendlyhost')
+            .setDescription('Grant or remove @Friendly Host role (lets member run Fast Friendlies without Head Admin)')
+            .addUserOption((o) => o.setName('user').setDescription('Member to toggle/set Friendly Host role').setRequired(true))
+            .addStringOption((o) => o
+            .setName('mode')
+            .setDescription('Add, remove, or toggle Friendly Host role (default: toggle)')
+            .setRequired(false)
+            .addChoices({ name: 'Toggle', value: 'toggle' }, { name: 'Add @Friendly Host', value: 'add' }, { name: 'Remove @Friendly Host', value: 'remove' })))
+            .addSubcommand((sc) => sc
+            .setName('friendlyrole')
+            .setDescription('Bind any existing server role as the Friendly Host role')
+            .addRoleOption((o) => o.setName('role').setDescription('Existing role allowed to run friendlies').setRequired(true)))
             .addSubcommand((sc) => sc
             .setName('purse')
             .setDescription('Add or deduct purse balance for a team')

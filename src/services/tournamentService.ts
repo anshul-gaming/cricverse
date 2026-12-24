@@ -3332,6 +3332,8 @@ export async function runScheduledOrFriendlyMatch(opts: {
   message: string;
   embed?: EmbedBuilder;
   sim?: SimulatedMatchResult;
+  homeTeam?: TeamInput;
+  awayTeam?: TeamInput;
   stadiumChannelId?: string | null;
 }> {
   let fixture = opts.fixtureId
@@ -3422,7 +3424,7 @@ export async function runScheduledOrFriendlyMatch(opts: {
     ? await resolveGuildFormEmojis({ guildId, client: opts.client }).catch(() => undefined)
     : undefined;
 
-  if (opts.liveMode && targetChannel) {
+  if (opts.liveMode && stage !== 'FRIENDLY' && targetChannel) {
     const activeBroadcast = hasActiveLiveBroadcast();
     if (activeBroadcast.active) {
       return {
@@ -3541,7 +3543,7 @@ export async function runScheduledOrFriendlyMatch(opts: {
 
   let finalEmbed = buildMatchResultEmbed({ matchLabel, homeTeam, awayTeam, venue, sim });
   let resultThreadId: string | null = null;
-  if (targetChannel) {
+  if (stage !== 'FRIENDLY' && targetChannel) {
     const dispatched = await dispatchFullTimeCards({
       channel: targetChannel,
       matchLabel,
@@ -3587,6 +3589,8 @@ export async function runScheduledOrFriendlyMatch(opts: {
     message: targetChannelId ? `✅ Match simulated & posted in <#${targetChannelId}>!` : '✅ Match simulated!',
     embed: finalEmbed,
     sim,
+    homeTeam,
+    awayTeam,
     stadiumChannelId: targetChannelId,
   };
 }

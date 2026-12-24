@@ -400,6 +400,81 @@ export async function toggleGuildAdvisorRole(opts) {
             `• **Team Restriction:** Blocked from taking, managing, or bidding for any franchise.`,
     };
 }
+export async function ensureFriendlyHostRole(guild, guildId) {
+    const cfg = await prisma.guildConfig.findUnique({ where: { guildId } });
+    await guild.roles.fetch().catch(() => null);
+    let role = cfg?.friendlyRoleId ? guild.roles.cache.get(cfg.friendlyRoleId) : undefined;
+    if (!role) {
+        role = guild.roles.cache.find((r) => {
+            const norm = r.name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+            return norm === 'friendly host' || norm === 'friendlyhost' || norm.includes('friendly host');
+        });
+    }
+    if (!role) {
+        role =
+            (await guild.roles
+                .create({
+                name: '🤝 Friendly Host',
+                color: '#22C55E',
+                hoist: false,
+                mentionable: false,
+                reason: 'CricVerse Friendly Host Role (can simulate fast friendly matches without Head Admin)',
+            })
+                .catch(() => null)) ?? undefined;
+    }
+    if (role && cfg?.friendlyRoleId !== role.id) {
+        await prisma.guildConfig
+            .update({
+            where: { guildId },
+            data: { friendlyRoleId: role.id },
+        })
+            .catch(() => { });
+    }
+    return role?.id || null;
+}
+export async function toggleGuildFriendlyHostRole(opts) {
+    if (opts.targetIsBot) {
+        return { success: false, message: '❌ Bots cannot be granted **🤝 Friendly Host**.' };
+    }
+    const friendlyRoleId = await ensureFriendlyHostRole(opts.guild, opts.guildId);
+    if (!friendlyRoleId) {
+        return { success: false, message: '❌ Failed to create/find **🤝 Friendly Host** role (check Manage Roles permission).' };
+    }
+    const member = await opts.guild.members.fetch(opts.targetUserId).catch(() => null);
+    if (!member) {
+        return { success: false, message: `❌ Could not find <@${opts.targetUserId}> in this server.` };
+    }
+    const hasRole = member.roles.cache.has(friendlyRoleId);
+    const mode = opts.mode || 'toggle';
+    const shouldRemove = mode === 'remove' || (mode === 'toggle' && hasRole);
+    if (shouldRemove) {
+        if (!hasRole) {
+            return { success: false, message: `ℹ️ <@${opts.targetUserId}> does not have <@&${friendlyRoleId}>.` };
+        }
+        await member.roles.remove(friendlyRoleId).catch(() => { });
+        return {
+            success: true,
+            message: `✅ Removed <@&${friendlyRoleId}> from <@${opts.targetUserId}>.`,
+        };
+    }
+    await member.roles.add(friendlyRoleId);
+    return {
+        success: true,
+        message: `🤝 <@${opts.targetUserId}> now holds <@&${friendlyRoleId}>!\n` +
+            `• They can host **Fast-Sim Friendly** matches (\`-friendly <team1> <team2>\` / \`/match friendly\`) without needing Head Admin!`,
+    };
+}
+export async function bindFriendlyHostRole(opts) {
+    await prisma.guildConfig.upsert({
+        where: { guildId: opts.guildId },
+        update: { friendlyRoleId: opts.roleId },
+        create: { guildId: opts.guildId, friendlyRoleId: opts.roleId },
+    });
+    return {
+        success: true,
+        message: `🤝 Bound <@&${opts.roleId}> (**${opts.roleName}**) as the **Friendly Host** role! Anyone with that role can now host Fast-Sim Friendlies.`,
+    };
+}
 export async function syncMemberBidderRole(guild, guildId, userId, add) {
     if (!guild || !userId)
         return false;

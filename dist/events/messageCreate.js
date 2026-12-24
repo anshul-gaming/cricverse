@@ -7,8 +7,8 @@ import { enforceOwnerAntiPingOnMessage } from '../services/antiPingService.js';
 import { GENERAL_COMMANDS_LOCKED_MSG, isAuctionHallChannel, isGeneralChannel, isGeneralCommandAttempt, isOwnerUser, } from '../utils/discordHelpers.js';
 import { logger } from '../utils/logger.js';
 import { cmdCoManagerAssign, cmdCoManagerLeave, cmdCoManagerPanel, cmdCoManagerRemove, cmdCoManagerWork, cmdForm, cmdGuide, cmdHelp, cmdIconBoard, cmdIconList, cmdIconPick, cmdIconRelease, cmdIconToggle, cmdLineupAuto, cmdLineupBuilder, cmdLineupLeadership, cmdLineupSet, cmdLineupView, cmdPlayerSearch, cmdPlayerView, cmdRegister, cmdRelease, cmdRetain, cmdRetainables, cmdRetentionsList, cmdSetup, cmdSquad, cmdTactics, cmdTeamInfo, cmdTeams, cmdTradeList, cmdTradePropose, cmdTradeRespond, } from '../handlers/leagueHandlers.js';
-import { cmdAuctionBidder, cmdAuctionCallPlayer, cmdAuctionContinue, cmdAuctionHelper, cmdAuctionNext, cmdAuctionNominate, cmdAuctionPause, cmdAuctionPick, cmdAuctionPoolMode, cmdAuctionPools, cmdAuctionRoomLock, cmdAuctionSneakPeek, cmdAuctionSold, cmdAuctionStart, cmdAuctionStatus, cmdAuctionStop, cmdAuctionTimer, cmdAuctionUnsold, cmdBid, cmdCaps, cmdFantasyLb, cmdFantasyMy, cmdFantasyPick, cmdH2H, cmdLineupLock, cmdMatchFriendly, cmdMatchScorecard, cmdMatchSim, cmdMatchSimMatchday, cmdMatchStop, cmdMatchdayDigest, cmdOdds, cmdPredictPlace, cmdPredictWallet, cmdRecords, cmdScheduleAutopilot, cmdScheduleAutoSeason, cmdScheduleBracket, cmdScheduleCalendar, cmdScheduleGenerate, cmdScheduleGroups, cmdScheduleList, cmdSchedulePlayoffs, cmdSchedulePostpone, cmdScheduleSetGroup, cmdScheduleSetTime, cmdStandings, } from '../handlers/auctionAndMatchHandlers.js';
-import { cmdAdminAdvisor, cmdAdminAntiPing, cmdAdminAssign, cmdAdminAssistant, cmdAdminAutoFillSquads, cmdAdminFormEmojis, cmdAdminLoadEftp, cmdAdminLockRetentions, cmdAdminMegaAuction, cmdAdminNewSeason, cmdAdminNewspaper, cmdAdminPostDocs, cmdAdminPostGuide, cmdAdminPostOwner, cmdAdminPurse, cmdOwnerHelp, cmdAdminRegistration, cmdAdminResetAuction, cmdAdminResetMatches, cmdAdminSack, cmdAdminSetLogo, cmdAdminStimulus, cmdAdminTradeDeadline, cmdAdminTrades, } from '../handlers/adminHandlers.js';
+import { cmdAuctionBidder, cmdAuctionCallPlayer, cmdAuctionContinue, cmdAuctionHelper, cmdAuctionNext, cmdAuctionNominate, cmdAuctionPause, cmdAuctionPick, cmdAuctionPoolMode, cmdAuctionPools, cmdAuctionRoomLock, cmdAuctionSneakPeek, cmdAuctionSold, cmdAuctionStart, cmdAuctionStatus, cmdAuctionStop, cmdAuctionTimer, cmdAuctionUnsold, cmdBid, cmdCaps, cmdChallenge, cmdDaily, cmdFantasyLb, cmdFantasyMy, cmdFantasyPick, cmdH2H, cmdLineupLock, cmdMatchFriendly, cmdMatchScorecard, cmdMatchSim, cmdMatchSimMatchday, cmdMatchStop, cmdMatchdayDigest, cmdOdds, cmdPredictLeaderboard, cmdPredictPlace, cmdPredictWallet, cmdQuiz, cmdRecords, cmdScheduleAutopilot, cmdScheduleAutoSeason, cmdScheduleBracket, cmdScheduleCalendar, cmdScheduleGenerate, cmdScheduleGroups, cmdScheduleList, cmdSchedulePlayoffs, cmdSchedulePostpone, cmdScheduleSetGroup, cmdScheduleSetTime, cmdStandings, cmdSuperOver, } from '../handlers/auctionAndMatchHandlers.js';
+import { cmdAdminAdvisor, cmdAdminAntiPing, cmdAdminAssign, cmdAdminAssistant, cmdAdminAutoFillSquads, cmdAdminFormEmojis, cmdAdminFriendlyHost, cmdAdminFriendlyRole, cmdAdminLoadEftp, cmdAdminLockRetentions, cmdAdminMegaAuction, cmdAdminNewSeason, cmdAdminNewspaper, cmdAdminPostDocs, cmdAdminPostGuide, cmdAdminPostOwner, cmdAdminPurse, cmdOwnerHelp, cmdAdminRegistration, cmdAdminResetAuction, cmdAdminResetMatches, cmdAdminSack, cmdAdminSetLogo, cmdAdminStimulus, cmdAdminTradeDeadline, cmdAdminTrades, } from '../handlers/adminHandlers.js';
 const PREFIX = '-';
 const AUCTION_CHAT_BID_REGEX = /^₹?\s*(\d+(?:\.\d+)?)\s*(?:cr|crores?|l|lakhs?)?$/i;
 function parsePostponePrefixMins(rawArg) {
@@ -740,13 +740,13 @@ export async function onMessageCreate(message) {
                         await cmdMatchFriendly(message, { home: rest[0] || '', away: rest[1] || '' });
                         return;
                     }
-                    const fast = rest.some((a) => a.toLowerCase() === 'fast');
+                    const askedLive = rest.some((a) => a.toLowerCase() === 'live');
                     const pitch = rest.find((a) => ['FLAT_HIGHWAY', 'PACE_BOUNCE', 'SPIN_TURNER', 'BALANCED'].includes(a.toUpperCase()));
                     await cmdMatchFriendly(message, {
                         home: rest[0],
                         away: rest[1],
                         pitch: pitch ? pitch.toUpperCase() : undefined,
-                        mode: fast ? 'FAST' : 'LIVE',
+                        mode: askedLive ? 'LIVE' : 'FAST',
                     });
                     return;
                 }
@@ -759,16 +759,46 @@ export async function onMessageCreate(message) {
                 return;
             }
             case 'friendly': {
-                const fast = args.some((a) => a.toLowerCase() === 'fast');
+                const askedLive = args.some((a) => a.toLowerCase() === 'live');
                 const pitch = args.find((a) => ['FLAT_HIGHWAY', 'PACE_BOUNCE', 'SPIN_TURNER', 'BALANCED'].includes(a.toUpperCase()));
                 await cmdMatchFriendly(message, {
                     home: args[0] || '',
                     away: args[1] || '',
                     pitch: pitch ? pitch.toUpperCase() : undefined,
-                    mode: fast ? 'FAST' : 'LIVE',
+                    mode: askedLive ? 'LIVE' : 'FAST',
                 });
                 return;
             }
+            case 'superover':
+            case 'so': {
+                const pitch = args.find((a) => ['FLAT_HIGHWAY', 'PACE_BOUNCE', 'SPIN_TURNER', 'BALANCED'].includes(a.toUpperCase()));
+                await cmdSuperOver(message, {
+                    home: args[0] || '',
+                    away: args[1] || '',
+                    pitch: pitch ? pitch.toUpperCase() : undefined,
+                });
+                return;
+            }
+            case 'challenge':
+            case 'scrim':
+            case 'scrimmage': {
+                const pitch = args.find((a) => ['FLAT_HIGHWAY', 'PACE_BOUNCE', 'SPIN_TURNER', 'BALANCED'].includes(a.toUpperCase()));
+                const wagerRaw = args.slice(1).find((a) => !['FLAT_HIGHWAY', 'PACE_BOUNCE', 'SPIN_TURNER', 'BALANCED'].includes(a.toUpperCase()));
+                await cmdChallenge(message, {
+                    opponent: args[0] || '',
+                    wagerRaw,
+                    pitch: pitch ? pitch.toUpperCase() : undefined,
+                });
+                return;
+            }
+            case 'daily':
+            case 'checkin':
+                await cmdDaily(message);
+                return;
+            case 'quiz':
+            case 'trivia':
+                await cmdQuiz(message);
+                return;
             case 'scorecard': {
                 const num = Number(args[0]);
                 if (!Number.isFinite(num)) {
@@ -825,16 +855,22 @@ export async function onMessageCreate(message) {
                 if (!sub || sub === 'wallet' || sub === 'bal' || sub === 'mybets') {
                     await cmdPredictWallet(message);
                 }
+                else if (sub === 'lb' || sub === 'rich' || sub === 'top') {
+                    await cmdPredictLeaderboard(message);
+                }
                 else if (/^\d+$/.test(sub) && args.length >= 3) {
                     const stake = args[args.length - 1];
                     const pick = args.slice(1, -1).join(' ');
                     await cmdPredictPlace(message, Number(sub), pick, stake);
                 }
                 else {
-                    await message.reply('Usage: `-bet <match#> <team|player> <stake>` (e.g. `-bet 1 MI 10k`) or `-bet wallet`');
+                    await message.reply('Usage: `-bet <match#> <team|player> <stake>` (e.g. `-bet 1 MI 10k`), `-bet wallet`, or `-bet lb`');
                 }
                 return;
             }
+            case 'rich':
+                await cmdPredictLeaderboard(message);
+                return;
             case 'wallet':
             case 'mybets':
                 await cmdPredictWallet(message);
@@ -887,6 +923,26 @@ export async function onMessageCreate(message) {
                         return;
                     }
                     await cmdAdminAdvisor(message, targetId, targetUser?.bot ?? false, modeArg || 'toggle');
+                }
+                else if (sub === 'friendlyhost' || sub === 'fhost') {
+                    const targetUser = message.mentions.users.first();
+                    const targetId = targetUser?.id || args[0]?.replace(/[<@!>]/g, '');
+                    const modeArg = args.find((a) => ['add', 'remove', 'toggle'].includes(a.toLowerCase()))?.toLowerCase();
+                    if (!targetId) {
+                        await message.reply('Usage: `-admin friendlyhost @user [add|remove|toggle]`');
+                        return;
+                    }
+                    await cmdAdminFriendlyHost(message, targetId, targetUser?.bot ?? false, modeArg || 'toggle');
+                }
+                else if (sub === 'friendlyrole' || sub === 'frole') {
+                    const mentionedRole = message.mentions.roles.first();
+                    const roleId = mentionedRole?.id || args[0]?.replace(/[<@&>]/g, '');
+                    const resolvedRole = roleId && message.guild ? message.guild.roles.cache.get(roleId) : undefined;
+                    if (!resolvedRole) {
+                        await message.reply('Usage: `-admin friendlyrole @Role`');
+                        return;
+                    }
+                    await cmdAdminFriendlyRole(message, resolvedRole.id, resolvedRole.name);
                 }
                 else if (sub === 'purse') {
                     if (!args[0] || !args[1]) {

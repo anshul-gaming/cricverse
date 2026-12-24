@@ -6,7 +6,7 @@ import { formatLakhs, parseCurrencyToLakhs } from '../utils/formatters.js';
 import { deferIfSlash, getSourceGuildId, getSourceUser, isOwnerUser, isStaffOrAdmin, replySource, } from '../utils/discordHelpers.js';
 import { toggleOwnerAntiPing } from '../services/antiPingService.js';
 import { adjustTeamPurse, applyEftpSeason1Retentions, applyPurseStimulusBelowThreshold, getOrCreateActiveSeason, startNewSeason, syncTeamRtmCardsForSeason, updateSeasonSettings, } from '../services/seasonService.js';
-import { assignAssistantCoach, assignTeamManager, sackTeamManager, toggleGuildAdvisorRole, } from '../services/registrationService.js';
+import { assignAssistantCoach, assignTeamManager, bindFriendlyHostRole, sackTeamManager, toggleGuildAdvisorRole, toggleGuildFriendlyHostRole, } from '../services/registrationService.js';
 import { logBulkRetentionTrackerEvent } from '../services/auctionLogService.js';
 import { resetAuctionProgressForSeason } from '../services/auctionService.js';
 import { invalidateGuildFormEmojiCache, parseFormEmojisJson, resolveCustomEmojiTokenInput, resolveGuildFormEmojis, } from '../services/formService.js';
@@ -272,6 +272,30 @@ export async function cmdAdminAdvisor(src, targetUserId, targetIsBot = false, mo
         mode,
     });
     await replySource(src, { content: res.message, ephemeral: !res.success });
+}
+export async function cmdAdminFriendlyHost(src, targetUserId, targetIsBot = false, mode = 'toggle') {
+    const state = await requireAdmin(src);
+    if (!state || !src.guild)
+        return;
+    const res = await toggleGuildFriendlyHostRole({
+        guild: src.guild,
+        guildId: state.config.guildId,
+        targetUserId,
+        targetIsBot,
+        mode,
+    });
+    await replySource(src, { content: res.message, ephemeral: !res.success });
+}
+export async function cmdAdminFriendlyRole(src, roleId, roleName) {
+    const state = await requireAdmin(src);
+    if (!state)
+        return;
+    const res = await bindFriendlyHostRole({
+        guildId: state.config.guildId,
+        roleId,
+        roleName,
+    });
+    await replySource(src, { content: res.message });
 }
 export async function cmdAdminResetAuction(src) {
     const state = await requireAdmin(src);

@@ -179,20 +179,19 @@ export async function cmdHelp(src: CommandSource): Promise<void> {
           '• `/tactics` (`-tactics`, `-tactics 1|2|3|save 1`) — **Private War Room** phase/player plans, Over 1–20 planner, **3 Saved Tactics Presets** & Impact Sub triggers *(plus Live Match `🔄 Live Impact Sub`)*',
       },
       {
-        name: '🏆 Season, Calendar, Stadiums & Official Reports',
+        name: '🏆 Season, Matchday Fun, Quiz & Predictions',
         value:
-          '• `-fixtures [1..16]` / `-fixtures mine` / `-fixtures <team>` (`/schedule list|mine`) — Matchdays & Stadium links\n' +
-          '• `/form [target]` (`-form [team|hot|cold|player]`) — **5-Arrow Form Tracker** & 5-match trend graphs\n' +
-          '• `/h2h <team1> <team2>` (`-h2h mi csk`) • `/records` (`-records`) — Club Rivalries & League Record Book\n' +
-          '• `/schedule groups` (`-groups`) • `/schedule bracket` (`-bracket`) • `-results [md]` • `#calendar`\n' +
-          '• `/schedule autopilot` (`-autopilot on 30m`) • `/match sim|sim_matchday|friendly` — *(Scorecards archived inside Match Threads!)*\n' +
-          '• `/standings` (`-pt`) • `/caps` (`-caps`) • `/match scorecard` (`-scorecard`) • `/fantasy` & `/predict`',
+          '• `-fixtures [1..16]` / `-fixtures mine` (`/schedule list|mine`) — Matchdays & Stadium links\n' +
+          '• `/superover <t1> <t2>` (`-so mi csk`) • `/challenge <team> [wager]` (`-challenge csk 5k`) — **Instant Thrillers & Manager Wager Duels!**\n' +
+          '• `/daily` (`-daily`) • `/quiz` (`-quiz`) • `/predict place|wallet|lb` (`-bet`, `-rich`) & `/fantasy` — **Daily Coins, Trivia & League Games!**\n' +
+          '• `/form [target]` (`-form`) • `/h2h <t1> <t2>` (`-h2h`) • `/records` (`-records`) • `/standings` (`-pt`) • `/caps` (`-caps`)\n' +
+          '• `/match sim|friendly` — **Official matches 7:30 PM IST**; **Fast-Sim Friendlies** open to `@🤝 Friendly Host` & Admins!',
       },
       {
         name: '⚙️ Commissioner / Admin',
         value:
-          '• `/setup` • `/admin megaauction` • `/admin loadeftp` • `/admin stimulus <bonus> [threshold]`\n' +
-          '• `/admin assign` • `/admin sack` • `/admin assistant` • `/admin advisor` • `/admin purse` • `/admin autofillsquads`',
+          '• `/setup` • `/admin megaauction` • `/admin friendlyhost @user` • `/admin friendlyrole @role`\n' +
+          '• `/admin assign` • `/admin sack` • `/admin assistant` • `/admin advisor` • `/admin purse` • `/admin stimulus`',
       }
     )
     .setFooter({ text: 'CricVerse — Where Legends Are Made!' });

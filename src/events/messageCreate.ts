@@ -73,6 +73,8 @@ import {
   cmdAuctionUnsold,
   cmdBid,
   cmdCaps,
+  cmdChallenge,
+  cmdDaily,
   cmdFantasyLb,
   cmdFantasyMy,
   cmdFantasyPick,
@@ -85,8 +87,10 @@ import {
   cmdMatchStop,
   cmdMatchdayDigest,
   cmdOdds,
+  cmdPredictLeaderboard,
   cmdPredictPlace,
   cmdPredictWallet,
+  cmdQuiz,
   cmdRecords,
   cmdScheduleAutopilot,
   cmdScheduleAutoSeason,
@@ -100,6 +104,7 @@ import {
   cmdScheduleSetGroup,
   cmdScheduleSetTime,
   cmdStandings,
+  cmdSuperOver,
 } from '../handlers/auctionAndMatchHandlers.js';
 import {
   cmdAdminAdvisor,
@@ -108,6 +113,8 @@ import {
   cmdAdminAssistant,
   cmdAdminAutoFillSquads,
   cmdAdminFormEmojis,
+  cmdAdminFriendlyHost,
+  cmdAdminFriendlyRole,
   cmdAdminLoadEftp,
   cmdAdminLockRetentions,
   cmdAdminMegaAuction,
@@ -871,7 +878,7 @@ export async function onMessageCreate(message: Message): Promise<void> {
             await cmdMatchFriendly(message, { home: rest[0] || '', away: rest[1] || '' });
             return;
           }
-          const fast = rest.some((a) => a.toLowerCase() === 'fast');
+          const askedLive = rest.some((a) => a.toLowerCase() === 'live');
           const pitch = rest.find((a) =>
             ['FLAT_HIGHWAY', 'PACE_BOUNCE', 'SPIN_TURNER', 'BALANCED'].includes(a.toUpperCase())
           ) as PitchType | undefined;
@@ -879,7 +886,7 @@ export async function onMessageCreate(message: Message): Promise<void> {
             home: rest[0],
             away: rest[1],
             pitch: pitch ? (pitch.toUpperCase() as PitchType) : undefined,
-            mode: fast ? 'FAST' : 'LIVE',
+            mode: askedLive ? 'LIVE' : 'FAST',
           });
           return;
         }
@@ -893,7 +900,7 @@ export async function onMessageCreate(message: Message): Promise<void> {
       }
 
       case 'friendly': {
-        const fast = args.some((a) => a.toLowerCase() === 'fast');
+        const askedLive = args.some((a) => a.toLowerCase() === 'live');
         const pitch = args.find((a) =>
           ['FLAT_HIGHWAY', 'PACE_BOUNCE', 'SPIN_TURNER', 'BALANCED'].includes(a.toUpperCase())
         ) as PitchType | undefined;
@@ -901,10 +908,51 @@ export async function onMessageCreate(message: Message): Promise<void> {
           home: args[0] || '',
           away: args[1] || '',
           pitch: pitch ? (pitch.toUpperCase() as PitchType) : undefined,
-          mode: fast ? 'FAST' : 'LIVE',
+          mode: askedLive ? 'LIVE' : 'FAST',
         });
         return;
       }
+
+      case 'superover':
+      case 'so': {
+        const pitch = args.find((a) =>
+          ['FLAT_HIGHWAY', 'PACE_BOUNCE', 'SPIN_TURNER', 'BALANCED'].includes(a.toUpperCase())
+        ) as PitchType | undefined;
+        await cmdSuperOver(message, {
+          home: args[0] || '',
+          away: args[1] || '',
+          pitch: pitch ? (pitch.toUpperCase() as PitchType) : undefined,
+        });
+        return;
+      }
+
+      case 'challenge':
+      case 'scrim':
+      case 'scrimmage': {
+        const pitch = args.find((a) =>
+          ['FLAT_HIGHWAY', 'PACE_BOUNCE', 'SPIN_TURNER', 'BALANCED'].includes(a.toUpperCase())
+        ) as PitchType | undefined;
+        const wagerRaw = args.slice(1).find(
+          (a) =>
+            !['FLAT_HIGHWAY', 'PACE_BOUNCE', 'SPIN_TURNER', 'BALANCED'].includes(a.toUpperCase())
+        );
+        await cmdChallenge(message, {
+          opponent: args[0] || '',
+          wagerRaw,
+          pitch: pitch ? (pitch.toUpperCase() as PitchType) : undefined,
+        });
+        return;
+      }
+
+      case 'daily':
+      case 'checkin':
+        await cmdDaily(message);
+        return;
+
+      case 'quiz':
+      case 'trivia':
+        await cmdQuiz(message);
+        return;
 
       case 'scorecard': {
         const num = Number(args[0]);
@@ -967,15 +1015,21 @@ export async function onMessageCreate(message: Message): Promise<void> {
         const sub = args[0]?.toLowerCase();
         if (!sub || sub === 'wallet' || sub === 'bal' || sub === 'mybets') {
           await cmdPredictWallet(message);
+        } else if (sub === 'lb' || sub === 'rich' || sub === 'top') {
+          await cmdPredictLeaderboard(message);
         } else if (/^\d+$/.test(sub) && args.length >= 3) {
           const stake = args[args.length - 1];
           const pick = args.slice(1, -1).join(' ');
           await cmdPredictPlace(message, Number(sub), pick, stake);
         } else {
-          await message.reply('Usage: `-bet <match#> <team|player> <stake>` (e.g. `-bet 1 MI 10k`) or `-bet wallet`');
+          await message.reply('Usage: `-bet <match#> <team|player> <stake>` (e.g. `-bet 1 MI 10k`), `-bet wallet`, or `-bet lb`');
         }
         return;
       }
+
+      case 'rich':
+        await cmdPredictLeaderboard(message);
+        return;
 
       case 'wallet':
       case 'mybets':
@@ -1027,6 +1081,28 @@ export async function onMessageCreate(message: Message): Promise<void> {
             return;
           }
           await cmdAdminAdvisor(message, targetId, targetUser?.bot ?? false, modeArg || 'toggle');
+        } else if (sub === 'friendlyhost' || sub === 'fhost') {
+          const targetUser = message.mentions.users.first();
+          const targetId = targetUser?.id || args[0]?.replace(/[<@!>]/g, '');
+          const modeArg = args.find((a) => ['add', 'remove', 'toggle'].includes(a.toLowerCase()))?.toLowerCase() as
+            | 'add'
+            | 'remove'
+            | 'toggle'
+            | undefined;
+          if (!targetId) {
+            await message.reply('Usage: `-admin friendlyhost @user [add|remove|toggle]`');
+            return;
+          }
+          await cmdAdminFriendlyHost(message, targetId, targetUser?.bot ?? false, modeArg || 'toggle');
+        } else if (sub === 'friendlyrole' || sub === 'frole') {
+          const mentionedRole = message.mentions.roles.first();
+          const roleId = mentionedRole?.id || args[0]?.replace(/[<@&>]/g, '');
+          const resolvedRole = roleId && message.guild ? message.guild.roles.cache.get(roleId) : undefined;
+          if (!resolvedRole) {
+            await message.reply('Usage: `-admin friendlyrole @Role`');
+            return;
+          }
+          await cmdAdminFriendlyRole(message, resolvedRole.id, resolvedRole.name);
         } else if (sub === 'purse') {
           if (!args[0] || !args[1]) {
             await message.reply('Usage: `-admin purse <team> <+5cr|-2cr>`');

@@ -25,6 +25,7 @@ model GuildConfig {
   bidderRoleId          String?
   advisorRoleId         String?
   staffRoleId           String?
+  friendlyRoleId        String?
   formEmojisJson        String   @default("{}")
   slashSignature        String?
   antiPingEnabled       Boolean  @default(false)
@@ -375,10 +376,14 @@ model PredictionWallet {
   id        String   @id @default(cuid())
   guildId   String
   userId    String
-  balance   BigInt   @default(100000)
-  totalWon  BigInt   @default(0)
-  totalLost BigInt   @default(0)
-  createdAt DateTime @default(now())
+  balance     BigInt    @default(100000)
+  totalWon    BigInt    @default(0)
+  totalLost   BigInt    @default(0)
+  lastDailyAt DateTime?
+  dailyStreak Int       @default(0)
+  lastQuizAt  DateTime?
+  quizCorrect Int       @default(0)
+  createdAt   DateTime  @default(now())
   updatedAt DateTime @updatedAt
 
   @@unique([guildId, userId])
