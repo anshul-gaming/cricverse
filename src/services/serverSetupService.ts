@@ -506,6 +506,15 @@ export async function syncEftpServerStructure(opts: {
     reason: 'CricVerse League Advisor Role (War Room visibility to help managers, cannot take teams)',
   });
 
+  const friendlyRole = await ensureRole(guild, {
+    name: '🤝 Friendly Host',
+    keywords: ['friendly host', 'friendlyhost'],
+    color: '#22C55E',
+    hoist: false,
+    mentionable: false,
+    reason: 'CricVerse Friendly Host Role (can host fast friendlies without Head Admin)',
+  });
+
   const staffRoles = guild.roles.cache.filter((r) =>
     ['head admin', 'admin', 'moderator', 'tournament mod'].some((k) => r.name.toLowerCase().includes(k))
   );
@@ -1041,6 +1050,7 @@ export async function syncEftpServerStructure(opts: {
       coachRoleId: coachRole?.id ?? null,
       bidderRoleId: bidderRole?.id ?? null,
       advisorRoleId: advisorRole?.id ?? null,
+      friendlyRoleId: friendlyRole?.id ?? null,
       staffRoleId: staffRoleRef?.id ?? null,
     },
   });

@@ -23,11 +23,20 @@ import {
   deferIfSlash,
   getSourceGuildId,
   getSourceUser,
+  isFriendlyHostOrAdmin,
   isHeadAdminOrOwner,
   isStaffOrAdmin,
   replySource,
   type CommandSource,
 } from '../utils/discordHelpers.js';
+import {
+  buildPredictionLeaderboardEmbed,
+  claimDailyCoins,
+  createCricketQuizPayload,
+  createFriendlyChallenge,
+  enhanceFriendlyEmbedWithTurningPoints,
+  simulateSuperOverDuel,
+} from '../services/miniGamesService.js';
 import { getOrCreateActiveSeason } from '../services/seasonService.js';
 import {
   applyAuctionRoomPermissions,
@@ -72,6 +81,7 @@ import {
 } from '../services/poolPickService.js';
 import {
   autoScheduleEverythingForSeason,
+  buildMatchResultEmbed,
   cascadePendingFixtureTimestamps,
   computeNextEveningKickoff,
   formatFixtureStageLabel,
@@ -1259,62 +1269,48 @@ export async function cmdMatchFriendly(
 ): Promise<void> {
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
-  if (!isHeadAdminOrOwner(src)) {
-    await replySource(src, { content: MATCH_LOCKED_MSG, ephemeral: true });
+  const { config, season } = await getOrCreateActiveSeason(guildId);
+  if (!isFriendlyHostOrAdmin(src, config.friendlyRoleId)) {
+    await replySource(src, {
+      content:
+        '🔒 **Friendlies are locked to Friendly Hosts & Admins!** Ask the Owner/Admin to grant you **`@🤝 Friendly Host`** (`/admin friendlyhost @you`), or challenge a rival manager directly with **`/challenge`** (`-challenge <team>`)!',
+      ephemeral: true,
+    });
     return;
   }
   if (!opts.home.trim() || !opts.away.trim()) {
-    await replySource(src, 'Usage: `-friendly <team1> <team2> [fast]` (e.g. `-friendly mi csk`)');
+    await replySource(src, 'Usage: `-friendly <team1> <team2> [flat|pace|spin|balanced]` (e.g. `-friendly mi csk`)');
     return;
   }
   await deferIfSlash(src, false);
 
-  const { season } = await getOrCreateActiveSeason(guildId);
-  const liveMode = opts.mode !== 'FAST';
-  let repliedEarly = false;
+  // Friendlies strictly run in Fast-Sim mode to keep host CPU low between official broadcasts.
   const res = await runScheduledOrFriendlyMatch({
     client: src.client,
     seasonId: season.id,
     homeCode: opts.home,
     awayCode: opts.away,
     pitchOverride: opts.pitch,
-    liveMode,
+    liveMode: false,
     channelId: src.channelId || undefined,
-    onBroadcastStarted: liveMode
-      ? async (stadiumChannelId) => {
-          repliedEarly = true;
-          await replySource(
-            src,
-            stadiumChannelId && stadiumChannelId !== src.channelId
-              ? `🎙️ **Live Friendly Ball-by-Ball Starting!** Watch live inside <#${stadiumChannelId}> *(use \`-match stop\` to halt anytime)*.`
-              : '🎙️ **Live Friendly Ball-by-Ball Broadcast Starting!**'
-          ).catch(() => {});
-        }
-      : undefined,
   });
 
-  if (!res.success || !res.embed) {
-    if (!repliedEarly) await replySource(src, res.message);
+  if (!res.success || !res.embed || !res.sim || !res.homeTeam || !res.awayTeam) {
+    await replySource(src, res.message);
     return;
   }
-  if (liveMode) {
-    if (!repliedEarly) {
-      await replySource(
-        src,
-        res.stadiumChannelId && res.stadiumChannelId !== src.channelId
-          ? `✅ Live exhibition broadcast completed inside <#${res.stadiumChannelId}>!`
-          : '✅ Live over-by-over exhibition broadcast finished!'
-      );
-    }
-  } else {
-    await replySource(src, {
-      content:
-        res.stadiumChannelId && res.stadiumChannelId !== src.channelId
-          ? `🏟️ Friendly posted in <#${res.stadiumChannelId}>`
-          : undefined,
-      embeds: [res.embed],
-    });
-  }
+
+  const upgraded = enhanceFriendlyEmbedWithTurningPoints({
+    embed: res.embed,
+    homeTeam: res.homeTeam,
+    awayTeam: res.awayTeam,
+    sim: res.sim,
+    forcedFastNote: opts.mode === 'LIVE',
+  });
+  await replySource(src, {
+    embeds: [upgraded.embed],
+    components: upgraded.components,
+  });
 }
 
 export async function cmdMatchScorecard(src: CommandSource, matchNumber: number): Promise<void> {
@@ -2544,4 +2540,92 @@ export async function cmdScheduleSetTime(
     onlyToday: opts.onlyToday,
   });
   await replySource(src, res.message);
+}
+
+export async function cmdDaily(src: CommandSource): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const user = getSourceUser(src);
+  const res = await claimDailyCoins(guildId, user.id);
+  await replySource(src, { content: res.message, ephemeral: !res.success });
+}
+
+export async function cmdQuiz(src: CommandSource): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const payload = await createCricketQuizPayload();
+  await replySource(src, payload);
+}
+
+export async function cmdPredictLeaderboard(src: CommandSource): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const embed = await buildPredictionLeaderboardEmbed(guildId);
+  await replySource(src, { embeds: [embed] });
+}
+
+export async function cmdSuperOver(
+  src: CommandSource,
+  opts: { home: string; away: string; pitch?: PitchType }
+): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const hCode = resolveTeamCode(opts.home);
+  const aCode = resolveTeamCode(opts.away);
+  if (!hCode || !aCode || hCode === aCode) {
+    await replySource(src, 'Usage: `-superover <team1> <team2> [flat|pace|spin|balanced]` (pick two distinct IPL teams!)');
+    return;
+  }
+  const { season } = await getOrCreateActiveSeason(guildId);
+  const [homeTeam, awayTeam] = await Promise.all([
+    getTeamWithSquad(season.id, hCode),
+    getTeamWithSquad(season.id, aCode),
+  ]);
+  if (!homeTeam || !awayTeam) {
+    await replySource(src, '❌ Could not find both franchises.');
+    return;
+  }
+  if (homeTeam.roster.length < 4 || awayTeam.roster.length < 4) {
+    await replySource(src, `❌ Both teams need at least 4 players to run a Super Over! (${hCode}: ${homeTeam.roster.length}, ${aCode}: ${awayTeam.roster.length})`);
+    return;
+  }
+  const payload = simulateSuperOverDuel(homeTeam as TeamInput, awayTeam as TeamInput, opts.pitch);
+  await replySource(src, payload);
+}
+
+export async function cmdChallenge(
+  src: CommandSource,
+  opts: { opponent: string; wagerRaw?: string; pitch?: PitchType }
+): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId || !src.channelId) return;
+  if (!opts.opponent.trim()) {
+    await replySource(src, 'Usage: `-challenge <opponent team> [coin wager e.g. 5k] [flat|pace|spin]`');
+    return;
+  }
+  let wagerCoins = 0;
+  if (opts.wagerRaw?.trim()) {
+    const parsed = parseCoinStake(opts.wagerRaw);
+    if (!parsed) {
+      await replySource(src, `❌ Invalid wager \`${opts.wagerRaw}\`. Example: \`5k\`, \`10000\`.`);
+      return;
+    }
+    wagerCoins = parsed;
+  }
+  const { season } = await getOrCreateActiveSeason(guildId);
+  const user = getSourceUser(src);
+  const res = await createFriendlyChallenge({
+    seasonId: season.id,
+    guildId,
+    channelId: src.channelId,
+    challengerUserId: user.id,
+    opponentArg: opts.opponent,
+    wagerCoins,
+    pitchOverride: opts.pitch,
+  });
+  if (!res.success || !res.payload) {
+    await replySource(src, { content: res.message || '❌ Failed to create challenge.', ephemeral: true });
+    return;
+  }
+  await replySource(src, res.payload);
 }

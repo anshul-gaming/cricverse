@@ -28,8 +28,10 @@ import {
 import {
   assignAssistantCoach,
   assignTeamManager,
+  bindFriendlyHostRole,
   sackTeamManager,
   toggleGuildAdvisorRole,
+  toggleGuildFriendlyHostRole,
 } from '../services/registrationService.js';
 import { logBulkRetentionTrackerEvent } from '../services/auctionLogService.js';
 import { resetAuctionProgressForSeason } from '../services/auctionService.js';
@@ -370,6 +372,39 @@ export async function cmdAdminAdvisor(
     mode,
   });
   await replySource(src, { content: res.message, ephemeral: !res.success });
+}
+
+export async function cmdAdminFriendlyHost(
+  src: CommandSource,
+  targetUserId: string,
+  targetIsBot = false,
+  mode: 'toggle' | 'add' | 'remove' = 'toggle'
+): Promise<void> {
+  const state = await requireAdmin(src);
+  if (!state || !src.guild) return;
+  const res = await toggleGuildFriendlyHostRole({
+    guild: src.guild,
+    guildId: state.config.guildId,
+    targetUserId,
+    targetIsBot,
+    mode,
+  });
+  await replySource(src, { content: res.message, ephemeral: !res.success });
+}
+
+export async function cmdAdminFriendlyRole(
+  src: CommandSource,
+  roleId: string,
+  roleName: string
+): Promise<void> {
+  const state = await requireAdmin(src);
+  if (!state) return;
+  const res = await bindFriendlyHostRole({
+    guildId: state.config.guildId,
+    roleId,
+    roleName,
+  });
+  await replySource(src, { content: res.message });
 }
 
 export async function cmdAdminResetAuction(src: CommandSource): Promise<void> {
