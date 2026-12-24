@@ -50,15 +50,18 @@ import {
   toggleManyPlayersInPool,
 } from '../services/poolPickService.js';
 import {
+  autocompleteUnownedAuctionPlayers,
   autoNominateAiUnsoldForTeam,
+  buildAdminPlayerCallPanelPayload,
   buildUnsoldNominationPanelPayload,
   buildUnsoldNominationsBoardEmbed,
   handlePoolGateButtonInteraction,
   handleRtmButtonInteraction,
-  previewAdminSoldAction,
   removeUnsoldNominationForTeam,
   settleActiveLot,
+  startNextQueuedLot,
   togglePauseAuction,
+  type AdminCallStatusFilter,
 } from '../services/auctionService.js';
 import {
   buildAuctionHelperMessagePayload,
@@ -142,6 +145,7 @@ import {
   buildMatchdaySchedulePayload,
   buildTeamFixturesPayload,
   cmdAuctionBidder,
+  cmdAuctionCallPlayer,
   cmdAuctionContinue,
   cmdAuctionHelper,
   cmdAuctionNext,
@@ -239,7 +243,7 @@ function resolveInitialSlashEphemeral(interaction: ChatInputCommandInteraction):
   if (cmd === 'auction') {
     const sub = interaction.options.getSubcommand(false);
     if (sub === 'helper' || sub === 'nominate' || sub === 'pick') return !inWarRoom;
-    return sub === 'start' || sub === 'stop' || sub === 'next' || sub === 'sold';
+    return sub === 'start' || sub === 'stop' || sub === 'next' || sub === 'player' || sub === 'sold';
   }
   if (cmd === 'trade') {
     const sub = interaction.options.getSubcommand(false);
@@ -250,6 +254,21 @@ function resolveInitialSlashEphemeral(interaction: ChatInputCommandInteraction):
 
 export async function onInteractionCreate(interaction: Interaction): Promise<void> {
   try {
+    if (interaction.isAutocomplete() && interaction.guildId) {
+      if (interaction.commandName === 'auction') {
+        const sub = interaction.options.getSubcommand(false);
+        const focused = interaction.options.getFocused(true);
+        if ((sub === 'player' || sub === 'next') && focused.name === 'player') {
+          const { season } = await getOrCreateActiveSeason(interaction.guildId);
+          const choices = await autocompleteUnownedAuctionPlayers(season.id, String(focused.value || ''));
+          await interaction.respond(choices).catch(() => {});
+          return;
+        }
+      }
+      await interaction.respond([]).catch(() => {});
+      return;
+    }
+
     if (interaction.isChatInputCommand()) {
       const chNameNorm =
         interaction.channel && 'name' in interaction.channel && typeof interaction.channel.name === 'string'
@@ -423,6 +442,8 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
               interaction.options.getString('player') || undefined,
               interaction.options.getString('set') || undefined
             );
+          } else if (sub === 'player') {
+            await cmdAuctionCallPlayer(interaction, interaction.options.getString('player') || undefined);
           } else if (sub === 'bidder') {
             await cmdAuctionBidder(
               interaction,
@@ -1107,62 +1128,49 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           return;
         }
 
-        if (action === 'sold') {
-          await interaction.deferReply({ ephemeral: true }).catch(() => {});
-          const preview = await previewAdminSoldAction(season.id, lotId);
-          if (!preview.allowed) {
-            await interaction.editReply({ content: preview.message }).catch(() => {});
-            return;
-          }
-          const confirmRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
-            new ButtonBuilder()
-              .setCustomId(`auc:sold_confirm:${preview.lotId}:${preview.bidCount}`)
-              .setLabel(`Confirm Sell ${preview.teamCode} (${formatLakhs(preview.priceLakhs)})`)
-              .setStyle(ButtonStyle.Danger)
-              .setEmoji('✅'),
-            new ButtonBuilder()
-              .setCustomId(`auc:sold_cancel:${preview.lotId}`)
-              .setLabel('Cancel')
-              .setStyle(ButtonStyle.Secondary)
-          );
-          await interaction
-            .editReply({
-              content: `⚠️ **Confirm Early Gavel Sale?**\nSell **${preview.playerName}** right now to ${preview.teamEmoji} **${preview.teamCode}** for **${formatLakhs(preview.priceLakhs)}**?\n*(Aborts automatically if a new bid arrives before confirmation.)*`,
-              components: [confirmRow],
-            })
-            .catch(() => {});
-          return;
-        }
-
-        if (action === 'sold_confirm') {
-          await interaction.deferUpdate().catch(() => {});
-          const expectedBidCount = parts[3] ? Number(parts[3]) : undefined;
-          const res = await settleActiveLot(interaction.client, season.id, lotId, 'ADMIN_SOLD', {
-            expectedBidCount: Number.isFinite(expectedBidCount) ? expectedBidCount : undefined,
-            actorUserId: interaction.user.id,
-          });
-          await interaction.editReply({ content: res.message, components: [] }).catch(() => {});
-          return;
-        }
-
-        if (action === 'sold_cancel') {
-          await interaction.update({ content: '❎ Cancelled — auction continues normally!', components: [] }).catch(() => {});
-          return;
-        }
-
-        if (action === 'unsold' || action === 'pause') {
+        if (action === 'sold' || action === 'unsold' || action === 'pause') {
           await interaction.deferReply({ ephemeral: true }).catch(() => {});
           const res =
-            action === 'unsold'
-              ? await settleActiveLot(interaction.client, season.id, lotId, 'ADMIN_UNSOLD')
+            action === 'sold'
+              ? await settleActiveLot(interaction.client, season.id, lotId, 'ADMIN_SOLD', { actorUserId: interaction.user.id })
+              : action === 'unsold'
+              ? await settleActiveLot(interaction.client, season.id, lotId, 'ADMIN_UNSOLD', { actorUserId: interaction.user.id })
               : await togglePauseAuction(interaction.client, season.id);
-          if (interaction.deferred || interaction.replied) {
-            await interaction.editReply({ content: res.message }).catch(() => {});
-          } else {
-            await interaction.reply({ content: res.message, ephemeral: true }).catch(() => {});
-          }
+          await interaction.editReply({ content: res.message }).catch(() => {});
           return;
         }
+      }
+
+      if (parts[0] === 'auccall' && interaction.guildId) {
+        const sub = parts[1];
+        const seasonId = parts[2];
+        const { config } = await getOrCreateActiveSeason(interaction.guildId);
+        if (!isStaffOrAdmin(interaction as any, config.staffRoleId)) {
+          await interaction.reply({ content: '❌ Only Admins / Auctioneers can call specific players.', ephemeral: true }).catch(() => {});
+          return;
+        }
+        if (sub === 'search') {
+          const statusFilter = (parts[3] as AdminCallStatusFilter) || 'ALL';
+          const modal = new ModalBuilder()
+            .setCustomId(`auccallmodal:search:${seasonId}:${statusFilter}`)
+            .setTitle('Search Player for Live Auction');
+          const input = new TextInputBuilder()
+            .setCustomId('player_query')
+            .setLabel('Player Name (partial match OK)')
+            .setStyle(TextInputStyle.Short)
+            .setPlaceholder('e.g. Bumrah, Yudhvir, Stokes')
+            .setRequired(true)
+            .setMaxLength(60);
+          modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input));
+          await interaction.showModal(modal);
+          return;
+        }
+        await interaction.deferUpdate().catch(() => {});
+        const statusFilter = (parts[3] as AdminCallStatusFilter) || 'ALL';
+        const page = Number(parts[4] || '0') || 0;
+        const panel = await buildAdminPlayerCallPanelPayload(seasonId, { statusFilter, page });
+        await interaction.editReply(panel).catch(() => {});
+        return;
       }
 
       if (parts[0] === 'trade' && interaction.guildId) {
@@ -1905,6 +1913,43 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         return;
       }
 
+      if (parts[0] === 'auccall' && parts[1] === 'launch' && interaction.guildId) {
+        const seasonId = parts[2];
+        const statusFilter = (parts[3] as AdminCallStatusFilter) || 'ALL';
+        const page = Number(parts[4] || '0') || 0;
+        const playerId = interaction.values[0];
+        await interaction.deferUpdate().catch(() => {});
+        const { config } = await getOrCreateActiveSeason(interaction.guildId);
+        if (!isStaffOrAdmin(interaction as any, config.staffRoleId)) {
+          await interaction.followUp({ content: '❌ Only Admins / Auctioneers can call players.', ephemeral: true }).catch(() => {});
+          return;
+        }
+        const aucState = await prisma.auctionState.findUnique({ where: { seasonId }, select: { channelId: true } });
+        const targetChannelId = aucState?.channelId || config.auctionChannelId || interaction.channelId;
+        if (!targetChannelId) return;
+        const res = await startNextQueuedLot({
+          client: interaction.client,
+          seasonId,
+          guildId: interaction.guildId,
+          channelId: targetChannelId,
+          specificPlayerId: playerId,
+          continuous: false,
+        });
+        await interaction
+          .editReply(await buildAdminPlayerCallPanelPayload(seasonId, { statusFilter, page }))
+          .catch(() => {});
+        await interaction
+          .followUp({
+            content:
+              res.success && targetChannelId !== interaction.channelId
+                ? `${res.message}\n📺 Live lot posted in <#${targetChannelId}>!`
+                : res.message,
+            ephemeral: true,
+          })
+          .catch(() => {});
+        return;
+      }
+
       if ((parts[0] === 'cmsel' || parts[0] === 'cmset') && interaction.guildId) {
         const sub = parts[1];
         const teamId = parts[2];
@@ -2416,6 +2461,24 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           await interaction.update(payload);
         } else {
           await interaction.reply({ ...payload, ephemeral: true });
+        }
+        return;
+      }
+
+      if (parts[0] === 'auccallmodal' && parts[1] === 'search') {
+        const seasonId = parts[2];
+        const statusFilter = (parts[3] as AdminCallStatusFilter) || 'ALL';
+        const { config } = await getOrCreateActiveSeason(interaction.guildId);
+        if (!isStaffOrAdmin(interaction as any, config.staffRoleId)) {
+          await interaction.reply({ content: '❌ Only Admins / Auctioneers can search this panel.', ephemeral: true }).catch(() => {});
+          return;
+        }
+        const query = interaction.fields.getTextInputValue('player_query').trim();
+        const panel = await buildAdminPlayerCallPanelPayload(seasonId, { statusFilter, page: 0, searchQuery: query });
+        if (interaction.isFromMessage()) {
+          await interaction.update(panel);
+        } else {
+          await interaction.reply({ ...panel, ephemeral: true });
         }
         return;
       }

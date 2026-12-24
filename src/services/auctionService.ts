@@ -1002,6 +1002,7 @@ export async function startNextQueuedLot(opts: {
   seasonId: string;
   guildId: string;
   channelId: string;
+  specificPlayerId?: string;
   specificPlayerQuery?: string;
   setFilter?: string;
   continuous?: boolean;
@@ -1035,10 +1036,18 @@ export async function startNextQueuedLot(opts: {
     let resolvedPoolKey: string | undefined;
     const pickedOnly = !opts.isAcceleratedUnsold && (await isSeasonPickedOnlyMode(opts.seasonId));
 
-    if (opts.specificPlayerQuery) {
-      const p = await findPlayerByQuery(opts.specificPlayerQuery);
+    if (opts.specificPlayerId || opts.specificPlayerQuery) {
+      const p = opts.specificPlayerId
+        ? await prisma.cricketPlayer.findUnique({ where: { id: opts.specificPlayerId } })
+        : await findPlayerByQuery(opts.specificPlayerQuery!);
       if (!p) {
-        return { success: false, message: `❌ Player \`${opts.specificPlayerQuery}\` not found.` };
+        return { success: false, message: `❌ Player \`${opts.specificPlayerQuery || opts.specificPlayerId}\` not found.` };
+      }
+      if (p.auctionSet === ICON_AUCTION_SET) {
+        return {
+          success: false,
+          message: `👑 **${p.name}** is a Franchise Icon Legend and cannot be placed in the regular player auction.`,
+        };
       }
       const alreadyOwned = await prisma.teamRosterPlayer.findUnique({
         where: { seasonId_playerId: { seasonId: opts.seasonId, playerId: p.id } },
@@ -1047,7 +1056,7 @@ export async function startNextQueuedLot(opts: {
       if (alreadyOwned) {
         return {
           success: false,
-          message: `❌ **${p.name}** is already on ${alreadyOwned.team.emoji} **${alreadyOwned.team.name}**.`,
+          message: `❌ **${p.name}** is already on ${alreadyOwned.team.emoji} **${alreadyOwned.team.name}** (${alreadyOwned.acquiredVia}).`,
         };
       }
       const prevMap = await resolvePreviousTeamIdMapForSeason(opts.seasonId);
@@ -1060,7 +1069,9 @@ export async function startNextQueuedLot(opts: {
           highestTeamId: null,
           previousTeamId: mappedPrevId,
           bidCount: 0,
+          endsAt: null,
           bidHistoryJson: '[]',
+          nominatedByJson: '[]',
         },
         create: {
           seasonId: opts.seasonId,
@@ -1185,8 +1196,9 @@ export async function startNextQueuedLot(opts: {
     });
 
     const loop = getOrCreateLoopState(opts.seasonId, opts.guildId, opts.channelId);
-    loop.continuous = opts.specificPlayerQuery ? false : Boolean(opts.continuous);
-    loop.isAcceleratedUnsold = opts.specificPlayerQuery ? false : Boolean(opts.isAcceleratedUnsold);
+    const isSingleCall = Boolean(opts.specificPlayerId || opts.specificPlayerQuery);
+    loop.continuous = isSingleCall ? false : Boolean(opts.continuous);
+    loop.isAcceleratedUnsold = isSingleCall ? false : Boolean(opts.isAcceleratedUnsold);
     loop.setFilter = opts.setFilter;
     loop.activePool = resolvedPoolKey;
     loop.activeLotId = nextLot.id;
@@ -1969,46 +1981,6 @@ async function createAndRegisterDecideRtmSession(
   return sess;
 }
 
-export async function previewAdminSoldAction(
-  seasonId: string,
-  lotId: string
-): Promise<
-  | { allowed: false; message: string }
-  | { allowed: true; lotId: string; playerName: string; teamCode: string; teamEmoji: string; priceLakhs: number; bidCount: number }
-> {
-  const lot = await prisma.auctionLot.findUnique({
-    where: { id: lotId },
-    include: { player: true, highestTeam: true },
-  });
-  if (!lot || (lot.status !== 'ACTIVE' && lot.status !== 'RTM_WINDOW')) {
-    return { allowed: false, message: '⚠️ This auction lot is already closed.' };
-  }
-  if (!lot.highestTeamId || !lot.highestTeam || lot.currentBidLakhs <= 0) {
-    return { allowed: false, message: '❌ Cannot sell a player with no bids yet! Use **Skip / Unsold** instead.' };
-  }
-  if (lot.status === 'ACTIVE') {
-    const history = parseBidHistory(lot.bidHistoryJson);
-    const lastBid = history[history.length - 1];
-    const lastBidMs = lastBid?.bidAtMs ?? (lot.bidCount > 0 ? lot.updatedAt.getTime() : 0);
-    if (lastBidMs > 0 && Date.now() - lastBidMs < 6_000) {
-      const waitSec = Math.max(1, Math.ceil((6_000 - (Date.now() - lastBidMs)) / 1000));
-      return {
-        allowed: false,
-        message: `⏳ **Bid Cooldown Guard!** ${lot.highestTeam.emoji} **${lot.highestTeam.code}** just bid **${formatLakhs(lot.currentBidLakhs)}** — wait **${waitSec}s** so managers can counter-bid!`,
-      };
-    }
-  }
-  return {
-    allowed: true,
-    lotId: lot.id,
-    playerName: lot.player.name,
-    teamCode: lot.highestTeam.code,
-    teamEmoji: lot.highestTeam.emoji,
-    priceLakhs: lot.currentBidLakhs,
-    bidCount: lot.bidCount,
-  };
-}
-
 export async function settleActiveLot(
   client: Client,
   seasonId: string,
@@ -2016,11 +1988,11 @@ export async function settleActiveLot(
   reason: 'TIMER' | 'ADMIN_SOLD' | 'ADMIN_UNSOLD',
   settleOpts?: { expectedVersion?: number; expectedBidCount?: number; actorUserId?: string }
 ): Promise<{ success: boolean; message: string }> {
-  // Synchronously suppress active countdown immediately when an admin gavel command arrives
+  // Synchronously cancel active countdown immediately when an admin clicks Sell/Skip
   if (reason !== 'TIMER') {
     const loop = activeSeasonLoops.get(seasonId);
     if (loop && loop.activeLotId === lotId && !activeRtmSessions.has(lotId)) {
-      if (reason === 'ADMIN_UNSOLD') clearLotTimer(seasonId);
+      clearLotTimer(seasonId);
     }
   }
 
@@ -2115,16 +2087,6 @@ export async function settleActiveLot(
           return {
             kind: 'NO_BIDS_BLOCKED' as const,
             message: '❌ Cannot sell a player with no bids yet! Use **Skip / Unsold** instead.',
-          };
-        }
-        const history = parseBidHistory(lot.bidHistoryJson);
-        const lastBid = history[history.length - 1];
-        const lastBidMs = lastBid?.bidAtMs ?? (lot.bidCount > 0 ? lot.updatedAt.getTime() : 0);
-        if (lastBidMs > 0 && Date.now() - lastBidMs < 6_000) {
-          const waitSec = Math.max(1, Math.ceil((6_000 - (Date.now() - lastBidMs)) / 1000));
-          return {
-            kind: 'NO_BIDS_BLOCKED' as const,
-            message: `⏳ **Bid Cooldown Guard!** ${lot.highestTeam?.emoji || ''} **${lot.highestTeam?.code || 'Highest bidder'}** just bid **${formatLakhs(lot.currentBidLakhs)}** — wait **${waitSec}s** so other managers can bid!`,
           };
         }
       }
@@ -3678,4 +3640,168 @@ export async function resetAuctionProgressForSeason(seasonId: string): Promise<{
     refundedBuysCount: auctionRows.length,
     queuedLotsCount,
   };
+}
+
+export async function autocompleteUnownedAuctionPlayers(seasonId: string, rawQuery: string) {
+  const q = rawQuery.trim();
+  const [lots, owned] = await Promise.all([
+    prisma.auctionLot.findMany({
+      where: {
+        seasonId,
+        status: { in: ['QUEUED', 'UNSOLD'] },
+        auctionSet: { not: ICON_AUCTION_SET },
+        ...(q ? { player: { name: { contains: q, mode: 'insensitive' } } } : {}),
+      },
+      include: { player: true },
+      orderBy: [{ player: { overallRating: 'desc' } }, { player: { name: 'asc' } }],
+      take: 35,
+    }),
+    prisma.teamRosterPlayer.findMany({
+      where: { seasonId },
+      select: { playerId: true },
+    }),
+  ]);
+  const ownedSet = new Set(owned.map((r) => r.playerId));
+  return lots
+    .filter((l) => !ownedSet.has(l.playerId))
+    .slice(0, 25)
+    .map((l) => {
+      const p = l.player;
+      const flag = p.isOverseas ? '✈️' : '🇮🇳';
+      const st = l.status === 'UNSOLD' ? 'UNSOLD' : 'QUEUED';
+      return {
+        name: `${p.name} (${flag} OVR ${p.overallRating} • ${formatLakhs(p.basePriceLakhs)} • ${st})`.slice(0, 100),
+        value: p.name.slice(0, 100),
+      };
+    });
+}
+
+export type AdminCallStatusFilter = 'ALL' | 'UNSOLD' | 'QUEUED';
+
+export async function buildAdminPlayerCallPanelPayload(
+  seasonId: string,
+  opts?: { statusFilter?: AdminCallStatusFilter; page?: number; searchQuery?: string }
+) {
+  await buildAuctionPoolForSeason(seasonId, false);
+  const statusFilter: AdminCallStatusFilter = opts?.statusFilter || 'ALL';
+  const searchQuery = opts?.searchQuery?.trim() || '';
+
+  const [allUnownedLots, owned] = await Promise.all([
+    prisma.auctionLot.findMany({
+      where: {
+        seasonId,
+        status: { in: ['QUEUED', 'UNSOLD'] },
+        auctionSet: { not: ICON_AUCTION_SET },
+        ...(searchQuery ? { player: { name: { contains: searchQuery, mode: 'insensitive' } } } : {}),
+      },
+      include: { player: true },
+      orderBy: [{ player: { overallRating: 'desc' } }, { player: { basePriceLakhs: 'desc' } }, { player: { name: 'asc' } }],
+    }),
+    prisma.teamRosterPlayer.findMany({
+      where: { seasonId },
+      select: { playerId: true },
+    }),
+  ]);
+
+  const ownedSet = new Set(owned.map((r) => r.playerId));
+  const cleanAll = allUnownedLots.filter((l) => !ownedSet.has(l.playerId));
+  const queuedCount = cleanAll.filter((l) => l.status === 'QUEUED').length;
+  const unsoldCount = cleanAll.filter((l) => l.status === 'UNSOLD').length;
+
+  const filtered = cleanAll.filter((l) => statusFilter === 'ALL' || l.status === statusFilter);
+  const pageSize = 25;
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const page = Math.max(0, Math.min(totalPages - 1, opts?.page ?? 0));
+  const pageItems = filtered.slice(page * pageSize, (page + 1) * pageSize);
+
+  const previewLines =
+    pageItems.length > 0
+      ? pageItems
+          .slice(0, 12)
+          .map((l, idx) => {
+            const p = l.player;
+            const flag = p.isOverseas ? '✈️' : '🇮🇳';
+            const badge = l.status === 'UNSOLD' ? '♻️ `UNSOLD`' : '🟢 `QUEUED`';
+            return `**${page * pageSize + idx + 1}.** ${flag} **${p.name}** (${formatPlayerRoleTag(p)} • OVR **${p.overallRating}** • Base **${formatLakhs(p.basePriceLakhs)}**) — ${badge}`;
+          })
+          .join('\n')
+      : `*No unowned players matched${searchQuery ? ` \`${searchQuery}\`` : ''}.*`;
+
+  const embed = new EmbedBuilder()
+    .setColor('#F59E0B')
+    .setTitle('📣 Call Specific Player to Auction Block (Admin)')
+    .setDescription(
+      `Pick any **Queued** or **Unsold** player below to put them straight on the live auction block inside \`#auction-hall\`!\n` +
+        `• **Filter:** \`${statusFilter}\`${searchQuery ? ` • **Search:** \`${searchQuery}\`` : ''}\n` +
+        `• **Available Unowned:** 🟢 **${queuedCount}** Queued • ♻️ **${unsoldCount}** Unsold • Page **${page + 1}/${totalPages}**\n\n` +
+        previewLines
+    )
+    .setFooter({ text: 'Tip: Quick command — /auction player name:<player> (with live autocomplete!) or -call <player>' });
+
+  const components: any[] = [];
+
+  if (pageItems.length > 0) {
+    components.push(
+      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+        new StringSelectMenuBuilder()
+          .setCustomId(`auccall:launch:${seasonId}:${statusFilter}:${page}`)
+          .setPlaceholder('🎯 Pick Player to Send Live to Auction Block Now...')
+          .addOptions(
+            pageItems.map((l) => {
+              const p = l.player;
+              const flag = p.isOverseas ? '✈️' : '🇮🇳';
+              const tag = l.status === 'UNSOLD' ? '♻️ UNSOLD' : '🟢 QUEUED';
+              return {
+                label: `${flag} ${p.name} (${formatLakhs(p.basePriceLakhs)})`.slice(0, 95),
+                value: p.id,
+                description: `${tag} • ${formatPlayerRoleTag(p)} • OVR ${p.overallRating} • ${(AUCTION_SET_LABELS[l.auctionSet] || l.auctionSet).split('—')[0].trim()}`.slice(0, 95),
+              };
+            })
+          )
+      )
+    );
+  }
+
+  components.push(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder()
+        .setCustomId(`auccall:filter:${seasonId}:ALL:0`)
+        .setLabel(`All (${cleanAll.length})`)
+        .setStyle(statusFilter === 'ALL' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+      new ButtonBuilder()
+        .setCustomId(`auccall:filter:${seasonId}:UNSOLD:0`)
+        .setLabel(`Unsold (${unsoldCount})`)
+        .setEmoji('♻️')
+        .setStyle(statusFilter === 'UNSOLD' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+      new ButtonBuilder()
+        .setCustomId(`auccall:filter:${seasonId}:QUEUED:0`)
+        .setLabel(`Queued (${queuedCount})`)
+        .setEmoji('🟢')
+        .setStyle(statusFilter === 'QUEUED' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+      new ButtonBuilder()
+        .setCustomId(`auccall:search:${seasonId}:${statusFilter}`)
+        .setLabel('Search Name')
+        .setEmoji('🔍')
+        .setStyle(ButtonStyle.Success)
+    )
+  );
+
+  if (totalPages > 1) {
+    components.push(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`auccall:page:${seasonId}:${statusFilter}:${Math.max(0, page - 1)}:prev`)
+          .setLabel('◀ Prev')
+          .setStyle(ButtonStyle.Secondary)
+          .setDisabled(page <= 0),
+        new ButtonBuilder()
+          .setCustomId(`auccall:page:${seasonId}:${statusFilter}:${Math.min(totalPages - 1, page + 1)}:next`)
+          .setLabel('Next ▶')
+          .setStyle(ButtonStyle.Secondary)
+          .setDisabled(page >= totalPages - 1)
+      )
+    );
+  }
+
+  return { embeds: [embed], components };
 }
