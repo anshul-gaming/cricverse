@@ -38,6 +38,11 @@ export interface ActiveLiveMatchEntry {
   timeoutState?: {
     homeReady: boolean;
     awayReady: boolean;
+    endsAtUnix: number;
+    reasonTitle: string;
+    subtitle: string;
+    requestedByTeamCode?: string;
+    message?: any;
     resolve: () => void;
   };
   drsState?: {
@@ -104,12 +109,21 @@ export function getActiveLiveConditionSnapshotForTeam(teamId: string) {
   return null;
 }
 
+function extractInteractionRoleIds(
+  interaction: ButtonInteraction | StringSelectMenuInteraction
+): string[] {
+  const member = interaction.member as any;
+  const cache = member?.roles?.cache;
+  return cache ? Array.from(cache.keys()) : [];
+}
+
 function isAuthorizedCoach(
   interaction: ButtonInteraction | StringSelectMenuInteraction,
   team: TeamInput
 ): boolean {
   const isAdmin = Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.Administrator));
-  return hasTeamDuty(team, interaction.user.id, 'TACTICS', { isAdmin }).allowed;
+  const memberRoleIds = extractInteractionRoleIds(interaction);
+  return hasTeamDuty(team, interaction.user.id, 'TACTICS', { isAdmin, memberRoleIds }).allowed;
 }
 
 function resolveControlledTeam(
@@ -119,12 +133,13 @@ function resolveControlledTeam(
 ): TeamInput | null {
   const { homeTeam, awayTeam, battingTeamId, bowlingTeamId } = entry.session.controlState;
   const isAdmin = Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.Administrator));
+  const memberRoleIds = extractInteractionRoleIds(interaction);
 
   if (explicitSide === homeTeam.id) return isAuthorizedCoach(interaction, homeTeam) ? homeTeam : null;
   if (explicitSide === awayTeam.id) return isAuthorizedCoach(interaction, awayTeam) ? awayTeam : null;
 
-  const ownsHome = hasTeamDuty(homeTeam, interaction.user.id, 'TACTICS').allowed;
-  const ownsAway = hasTeamDuty(awayTeam, interaction.user.id, 'TACTICS').allowed;
+  const ownsHome = hasTeamDuty(homeTeam, interaction.user.id, 'TACTICS', { memberRoleIds }).allowed;
+  const ownsAway = hasTeamDuty(awayTeam, interaction.user.id, 'TACTICS', { memberRoleIds }).allowed;
   if (ownsHome && !ownsAway) return homeTeam;
   if (ownsAway && !ownsHome) return awayTeam;
 
@@ -332,44 +347,50 @@ export function buildOverQuickActionRows(matchRunId: string): ActionRowBuilder<B
   return [mainRow, impactRow];
 }
 
-export async function runStrategicTimeoutPause(opts: {
-  channel: TextBasedChannel & { send: Function };
+function buildTimeoutPauseDisplay(opts: {
   entry: ActiveLiveMatchEntry;
   reasonTitle: string;
   subtitle: string;
-  waitMs: number;
-}): Promise<void> {
-  const { channel, entry, reasonTitle, subtitle, waitMs } = opts;
-  const { session } = entry;
-  const { matchRunId, homeTeam, awayTeam, overridesByTeamId, inningsNum, currentOver } = session.controlState;
+  endsAtUnix: number;
+  homeReady: boolean;
+  awayReady: boolean;
+  requestedByTeamCode?: string;
+}) {
+  const { matchRunId, homeTeam, awayTeam, overridesByTeamId, inningsNum, currentOver } =
+    opts.entry.session.controlState;
   const homeOv = overridesByTeamId.get(homeTeam.id)!;
   const awayOv = overridesByTeamId.get(awayTeam.id)!;
+  const readyStatus =
+    `${homeTeam.code}: ${opts.homeReady ? '✅ Ready' : '⏳ Reviewing'} • ${awayTeam.code}: ${opts.awayReady ? '✅ Ready' : '⏳ Reviewing'}`;
 
   const huddleEmbed = new EmbedBuilder()
     .setColor('#F59E0B')
-    .setTitle(`⏱️ ${reasonTitle}`)
+    .setTitle(`⏱️ ${opts.reasonTitle}`)
     .setDescription(
       [
-        subtitle,
+        opts.subtitle,
         '',
         `**Innings ${inningsNum} • After Over ${currentOver}** — Coaches may tweak **2D Field**, **Bowling Line**, **Batting Tempo**, or **Bowling Plan** below!`,
         `• **${homeTeam.code}:** Field \`${FIELD_PRESET_MAP[homeOv.fieldSetting].shortTag}\` • Line \`${BOWLING_LINE_MAP[homeOv.bowlingLine || 'MIXED_CHANNEL'].shortTag}\` • Bat \`${homeOv.batAggression || 'DEFAULT'}\``,
         `• **${awayTeam.code}:** Field \`${FIELD_PRESET_MAP[awayOv.fieldSetting].shortTag}\` • Line \`${BOWLING_LINE_MAP[awayOv.bowlingLine || 'MIXED_CHANNEL'].shortTag}\` • Bat \`${awayOv.batAggression || 'DEFAULT'}\``,
-        `⏳ *Resumes automatically in ${Math.round(waitMs / 1000)}s or immediately when Captains click Ready!*`,
+        `• **Status:** ${readyStatus}${opts.requestedByTeamCode ? ` *(Requested by **${opts.requestedByTeamCode}**)*` : ''}`,
+        `⏳ Resumes <t:${opts.endsAtUnix}:R> — or immediately when **both Coaches click Ready**!`,
       ].join('\n')
     );
 
   const readyRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`lmt:${matchRunId}:${homeTeam.id}:ready`)
-      .setLabel(`${homeTeam.code} Coach Ready`)
+      .setLabel(opts.homeReady ? `${homeTeam.code} Ready ✓` : `${homeTeam.code} Coach Ready`)
       .setEmoji('✅')
-      .setStyle(ButtonStyle.Success),
+      .setStyle(ButtonStyle.Success)
+      .setDisabled(opts.homeReady),
     new ButtonBuilder()
       .setCustomId(`lmt:${matchRunId}:${awayTeam.id}:ready`)
-      .setLabel(`${awayTeam.code} Coach Ready`)
+      .setLabel(opts.awayReady ? `${awayTeam.code} Ready ✓` : `${awayTeam.code} Coach Ready`)
       .setEmoji('✅')
-      .setStyle(ButtonStyle.Success),
+      .setStyle(ButtonStyle.Success)
+      .setDisabled(opts.awayReady),
     new ButtonBuilder()
       .setCustomId(`lmt:${matchRunId}:SHARED:forceresume`)
       .setLabel('Resume Immediately')
@@ -377,9 +398,33 @@ export async function runStrategicTimeoutPause(opts: {
       .setStyle(ButtonStyle.Secondary)
   );
 
+  return { embed: huddleEmbed, readyRow };
+}
+
+export async function runStrategicTimeoutPause(opts: {
+  channel: TextBasedChannel & { send: Function };
+  entry: ActiveLiveMatchEntry;
+  reasonTitle: string;
+  subtitle: string;
+  waitMs: number;
+  requestedByTeamCode?: string;
+}): Promise<void> {
+  const { channel, entry, reasonTitle, subtitle, waitMs, requestedByTeamCode } = opts;
+  const { matchRunId } = entry.session.controlState;
+  const endsAtUnix = Math.floor((Date.now() + waitMs) / 1000);
+  const { embed, readyRow } = buildTimeoutPauseDisplay({
+    entry,
+    reasonTitle,
+    subtitle,
+    endsAtUnix,
+    homeReady: false,
+    awayReady: false,
+    requestedByTeamCode,
+  });
+
   const selectRows = buildSharedTacticalSelectRows(matchRunId);
   const timeoutMsg = await channel
-    .send({ embeds: [huddleEmbed], components: [readyRow, ...selectRows] })
+    .send({ embeds: [embed], components: [readyRow, ...selectRows] })
     .catch(() => null);
 
   await new Promise<void>((resolve) => {
@@ -391,6 +436,11 @@ export async function runStrategicTimeoutPause(opts: {
     entry.timeoutState = {
       homeReady: false,
       awayReady: false,
+      endsAtUnix,
+      reasonTitle,
+      subtitle,
+      requestedByTeamCode,
+      message: timeoutMsg,
       resolve: () => {
         clearTimeout(timer);
         entry.timeoutState = undefined;
@@ -689,17 +739,33 @@ export async function handleLiveMatchInteraction(
       });
       return true;
     }
-    if (scopeSide === ctrl.homeTeam.id) entry.timeoutState.homeReady = true;
-    else entry.timeoutState.awayReady = true;
+    const ts = entry.timeoutState;
+    if (scopeSide === ctrl.homeTeam.id) ts.homeReady = true;
+    else ts.awayReady = true;
     await interaction.reply({ content: `✅ **${targetTeam.code}** marked Ready!`, flags: MessageFlags.Ephemeral });
-    if (entry.timeoutState.homeReady && entry.timeoutState.awayReady) {
-      entry.timeoutState.resolve();
+    if (ts.homeReady && ts.awayReady) {
+      ts.resolve();
+    } else if (ts.message && 'edit' in ts.message) {
+      const updated = buildTimeoutPauseDisplay({
+        entry,
+        reasonTitle: ts.reasonTitle,
+        subtitle: ts.subtitle,
+        endsAtUnix: ts.endsAtUnix,
+        homeReady: ts.homeReady,
+        awayReady: ts.awayReady,
+        requestedByTeamCode: ts.requestedByTeamCode,
+      });
+      const selectRows = buildSharedTacticalSelectRows(ctrl.matchRunId);
+      await ts.message.edit({ embeds: [updated.embed], components: [updated.readyRow, ...selectRows] }).catch(() => {});
     }
     return true;
   }
 
   if (action === 'forceresume' && entry.timeoutState) {
-    const isAdmin = Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.Administrator));
+    const isAdmin =
+      Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) ||
+      Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) ||
+      Boolean(interaction.guild?.ownerId && interaction.guild.ownerId === interaction.user.id);
     if (!isAdmin) {
       await interaction.reply({
         content: '❌ Both teams must click Ready, or an Admin can Force Resume.',
@@ -741,15 +807,32 @@ export async function handleLiveMatchInteraction(
       await interaction.reply({ content: '❌ Only an active Franchise Coach / Admin can call Strategic Timeout.', flags: MessageFlags.Ephemeral });
       return true;
     }
+    if (entry.timeoutState) {
+      await interaction.reply({
+        content: '⏱️ You are already in a Strategic Timeout right now — use the tactical menus above, then click Ready!',
+        flags: MessageFlags.Ephemeral,
+      });
+      return true;
+    }
     const ov = ctrl.overridesByTeamId.get(team.id);
     if (!ov || ov.timeoutsLeft <= 0) {
       await interaction.reply({ content: `⚠️ **${team.code}** has already used their manual Strategic Timeout!`, flags: MessageFlags.Ephemeral });
       return true;
     }
+    if (ctrl.timeoutRequestedByCode) {
+      await interaction.reply({
+        content:
+          ctrl.timeoutRequestedByCode === team.code
+            ? `⏱️ **${team.code}** already requested a Strategic Timeout — match will pause right after this over!`
+            : `⏱️ **${ctrl.timeoutRequestedByCode}** already queued a Strategic Timeout at the end of this over — your timeout wasn't spent!`,
+        flags: MessageFlags.Ephemeral,
+      });
+      return true;
+    }
     ov.timeoutsLeft--;
     ctrl.timeoutRequestedByCode = team.code;
     await interaction.reply({
-      content: `⏱️ **${team.code} requested a Strategic Timeout!** Match will pause right after this over concludes.`,
+      content: `⏱️ **${team.code} requested a Strategic Timeout (1.5 min)!** Match will pause right after this over concludes.`,
     });
     return true;
   }

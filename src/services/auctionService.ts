@@ -79,6 +79,7 @@ interface SeasonAuctionLoopState {
   setFilter?: string;
   activePool?: string;
   activeLotId?: string;
+  isAcceleratedUnsold?: boolean;
   startedByUserId?: string;
   biddersSynced?: boolean;
   running: boolean;
@@ -323,6 +324,15 @@ export async function buildAuctionPoolForSeason(seasonId: string, includeUnsold 
       auctionSet: ICON_AUCTION_SET,
       status: { in: ['QUEUED', 'UNSOLD'] },
     },
+  });
+  // Clear stale pick-board shortlists on any already-finished (SOLD/UNSOLD) lots
+  await prisma.auctionLot.updateMany({
+    where: {
+      seasonId,
+      status: { in: ['SOLD', 'UNSOLD'] },
+      nominatedByJson: { not: '[]' },
+    },
+    data: { nominatedByJson: '[]' },
   });
 
   const prevTeamIdByPlayerId = await resolvePreviousTeamIdMapForSeason(seasonId);
@@ -938,7 +948,7 @@ async function maybeScheduleNextContinuousLot(client: Client, seasonId: string) 
 
   const activePool = loop.activePool || loop.setFilter;
   if (activePool) {
-    const pickedOnly = await isSeasonPickedOnlyMode(seasonId);
+    const pickedOnly = !loop.isAcceleratedUnsold && (await isSeasonPickedOnlyMode(seasonId));
     const remainingInPool = await prisma.auctionLot.count({
       where: {
         seasonId,
@@ -977,6 +987,7 @@ async function maybeScheduleNextContinuousLot(client: Client, seasonId: string) 
       continuous: true,
       announcePool: false,
       startedByUserId: latestLoop.startedByUserId || st?.startedByUserId || undefined,
+      isAcceleratedUnsold: latestLoop.isAcceleratedUnsold,
     });
     if (!res.success && ch && 'send' in ch) {
       latestLoop.continuous = false;
@@ -1078,6 +1089,11 @@ export async function startNextQueuedLot(opts: {
     if (!nextLot || !resolvedPoolKey) {
       const requestedLabel = opts.setFilter ? AUCTION_SET_LABELS[resolveAuctionSetKey(opts.setFilter) || opts.setFilter] || opts.setFilter : null;
       if (pickedOnly) {
+        await prisma.auctionState.upsert({
+          where: { seasonId: opts.seasonId },
+          update: { status: 'PAUSED', currentLotId: null },
+          create: { seasonId: opts.seasonId, guildId: opts.guildId, status: 'PAUSED' },
+        });
         return {
           success: false,
           message: requestedLabel
@@ -1170,6 +1186,7 @@ export async function startNextQueuedLot(opts: {
 
     const loop = getOrCreateLoopState(opts.seasonId, opts.guildId, opts.channelId);
     loop.continuous = opts.specificPlayerQuery ? false : Boolean(opts.continuous);
+    loop.isAcceleratedUnsold = opts.specificPlayerQuery ? false : Boolean(opts.isAcceleratedUnsold);
     loop.setFilter = opts.setFilter;
     loop.activePool = resolvedPoolKey;
     loop.activeLotId = nextLot.id;
@@ -1557,6 +1574,7 @@ async function commitLotSaleInTx(
       currentBidLakhs: opts.finalPriceLakhs,
       soldAt: new Date(),
       endsAt: null,
+      nominatedByJson: '[]',
     },
   });
   if (soldGuard.count !== 1) {
@@ -2033,7 +2051,7 @@ export async function settleActiveLot(
       await prisma.$transaction(async (tx) => {
         await tx.auctionLot.updateMany({
           where: { id: lotId, status: 'RTM_WINDOW' },
-          data: { status: 'UNSOLD', endsAt: null },
+          data: { status: 'UNSOLD', endsAt: null, nominatedByJson: '[]' },
         });
         await tx.auctionState.updateMany({
           where: { seasonId },
@@ -2115,7 +2133,7 @@ export async function settleActiveLot(
       if (forceUnsold) {
         const unsoldUpd = await tx.auctionLot.updateMany({
           where: { id: lot.id, status: 'ACTIVE', bidCount: lot.bidCount },
-          data: { status: 'UNSOLD', endsAt: null },
+          data: { status: 'UNSOLD', endsAt: null, nominatedByJson: '[]' },
         });
         if (unsoldUpd.count !== 1) {
           return { kind: 'CLOSED' as const, message: '⚠️ Lot state changed — retry.' };
@@ -3480,7 +3498,7 @@ export async function launchNominatedUnsoldReauction(opts: {
     };
   }
 
-  const nextPool = await findNextQueuedPool(opts.seasonId);
+  const nextPool = await findNextQueuedPool(opts.seasonId, undefined, false);
   if (!nextPool) {
     return { ok: false, requeuedCount: 0, nominatedMode, message: 'ℹ️ No queued pools ready.' };
   }
