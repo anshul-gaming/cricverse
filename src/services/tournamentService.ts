@@ -2023,6 +2023,8 @@ export async function runLiveInteractiveMatch(opts: {
         const ppEndOver = getPowerplayOversCount(ctrl.maxOversPerSide);
         const deathPrepOver = Math.max(ppEndOver + 4, ctrl.maxOversPerSide - 6);
         if (manualReq || over === ppEndOver || over === deathPrepOver) {
+          const isCaptainTimeout = Boolean(manualReq);
+          const effectiveWaitMs = isCaptainTimeout ? Math.max(timeoutWaitMs, 90_000) : timeoutWaitMs;
           const title = manualReq
             ? `COACH STRATEGIC TIMEOUT (${manualReq})`
             : over === ppEndOver
@@ -2036,11 +2038,13 @@ export async function runLiveInteractiveMatch(opts: {
             subtitle: rt.targetRuns !== null
               ? `${scoreHeader} • Need **${Math.max(0, rt.targetRuns - rt.totalRuns)}** off **${Math.max(1, ctrl.maxOversPerSide * 6 - rt.legalBalls)} balls**`
               : scoreHeader,
-            waitMs: timeoutWaitMs,
+            waitMs: effectiveWaitMs,
+            requestedByTeamCode: manualReq || undefined,
           });
         }
       }
 
+      ctrl.timeoutRequestedByCode = null;
       if (lastOverMsg && 'edit' in lastOverMsg) {
         await lastOverMsg.edit({ components: [] }).catch(() => {});
       }

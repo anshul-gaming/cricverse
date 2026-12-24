@@ -78,7 +78,7 @@ export async function pickOrTogglePlayerInPool(opts) {
             message: `❌ **${player.name}** cannot be edited right now (lot status: \`${lot.status}\`).`,
         };
     }
-    const currentTeamIds = parseNominatedTeamIds(lot.nominatedByJson);
+    const currentTeamIds = lot.status === 'UNSOLD' ? [] : parseNominatedTeamIds(lot.nominatedByJson);
     const hasMine = currentTeamIds.includes(opts.teamId);
     const actionMode = opts.mode || 'add';
     let nextIds;
@@ -145,7 +145,8 @@ export async function toggleManyPlayersInPool(opts) {
     let addedCount = 0;
     let removedCount = 0;
     for (const lot of lots) {
-        const ids = parseNominatedTeamIds(lot.nominatedByJson);
+        const isUnsoldLot = lot.status === 'UNSOLD';
+        const ids = isUnsoldLot ? [] : parseNominatedTeamIds(lot.nominatedByJson);
         const hasMine = ids.includes(opts.teamId);
         const nextIds = hasMine ? ids.filter((id) => id !== opts.teamId) : [...ids, opts.teamId];
         if (hasMine)
@@ -156,7 +157,7 @@ export async function toggleManyPlayersInPool(opts) {
             where: { id: lot.id },
             data: {
                 nominatedByJson: JSON.stringify(nextIds),
-                ...(!hasMine && lot.status === 'UNSOLD'
+                ...(isUnsoldLot
                     ? {
                         status: 'QUEUED',
                         currentBidLakhs: 0,
@@ -199,7 +200,7 @@ export async function buildPoolShortlistBoardEmbed(seasonId) {
         prisma.auctionLot.findMany({
             where: {
                 seasonId,
-                status: { in: ['QUEUED', 'UNSOLD'] },
+                status: 'QUEUED',
                 nominatedByJson: { not: '[]' },
             },
             include: { player: true },
@@ -282,9 +283,9 @@ export async function buildPoolPickerPanelPayload(seasonId, teamId, opts) {
     const totalPages = Math.max(1, Math.ceil(poolLots.length / MAX_POOL_PICK_PAGE_SIZE));
     const page = Math.max(0, Math.min(totalPages - 1, opts?.page ?? 0));
     const pageLots = poolLots.slice(page * MAX_POOL_PICK_PAGE_SIZE, (page + 1) * MAX_POOL_PICK_PAGE_SIZE);
-    const pickedInPool = poolLots.filter((l) => parseNominatedTeamIds(l.nominatedByJson).length > 0);
-    const myPickedInPool = poolLots.filter((l) => parseNominatedTeamIds(l.nominatedByJson).includes(teamId));
-    const totalPickedGlobal = allLots.filter((l) => parseNominatedTeamIds(l.nominatedByJson).length > 0).length;
+    const pickedInPool = poolLots.filter((l) => l.status === 'QUEUED' && parseNominatedTeamIds(l.nominatedByJson).length > 0);
+    const myPickedInPool = poolLots.filter((l) => l.status === 'QUEUED' && parseNominatedTeamIds(l.nominatedByJson).includes(teamId));
+    const totalPickedGlobal = allLots.filter((l) => l.status === 'QUEUED' && parseNominatedTeamIds(l.nominatedByJson).length > 0).length;
     const pickedSummary = pickedInPool.length > 0
         ? pickedInPool
             .slice(0, 15)
@@ -311,7 +312,7 @@ export async function buildPoolPickerPanelPayload(seasonId, teamId, opts) {
             .setPlaceholder('📂 Switch Auction Pool')
             .addOptions(availableSets.slice(0, 25).map((k) => {
             const list = bySet.get(k) || [];
-            const pickedCnt = list.filter((l) => parseNominatedTeamIds(l.nominatedByJson).length > 0).length;
+            const pickedCnt = list.filter((l) => l.status === 'QUEUED' && parseNominatedTeamIds(l.nominatedByJson).length > 0).length;
             return {
                 label: (AUCTION_SET_LABELS[k] || k).slice(0, 95),
                 value: k,
@@ -327,13 +328,14 @@ export async function buildPoolPickerPanelPayload(seasonId, teamId, opts) {
             .setMinValues(1)
             .setMaxValues(Math.min(25, pageLots.length))
             .addOptions(pageLots.map((l) => {
-            const ids = parseNominatedTeamIds(l.nominatedByJson);
+            const isUnsoldLot = l.status === 'UNSOLD';
+            const ids = isUnsoldLot ? [] : parseNominatedTeamIds(l.nominatedByJson);
             const mine = ids.includes(teamId);
-            const prefix = mine ? '✅ ' : ids.length > 0 ? '🎯 ' : '';
+            const prefix = isUnsoldLot ? '♻️ ' : mine ? '✅ ' : ids.length > 0 ? '🎯 ' : '';
             return {
                 label: `${prefix}${l.player.name} (${formatLakhs(l.basePriceLakhs)})`.slice(0, 95),
                 value: l.playerId,
-                description: `${l.player.isOverseas ? '✈️ OS' : '🇮🇳 IND'} • ${formatPlayerRoleTag(l.player)} • OVR ${l.player.overallRating}${ids.length > 0 ? ` • ${ids.length} pick${ids.length === 1 ? '' : 's'}` : ''}`.slice(0, 95),
+                description: `${l.player.isOverseas ? '✈️ OS' : '🇮🇳 IND'} • ${formatPlayerRoleTag(l.player)} • OVR ${l.player.overallRating}${isUnsoldLot ? ' • UNSOLD (pick to re-add)' : ids.length > 0 ? ` • ${ids.length} pick${ids.length === 1 ? '' : 's'}` : ''}`.slice(0, 95),
             };
         }))));
     }
