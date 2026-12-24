@@ -109,13 +109,16 @@ import {
   buildAutoPlayingXi,
   getOverPhaseKey,
   getTeamWithSquad,
+  loadTacticsPreset,
   parseJsonIdList,
   parseTeamTactics,
   resolveAuthorizedTeam,
   resolvePlannedOverTactics,
   resolveTeamXiAndSubs,
+  saveTacticsPreset,
   setPlayingXiFromIds,
   setPlayingXiFromNames,
+  TACTICS_PRESET_SLOTS,
   type BatterIntentOption,
   type BatterTempoOption,
   type BowlerPlanOption,
@@ -125,6 +128,8 @@ import {
   type PhaseBattingAggression,
   type PhaseBowlingPlan,
   type SituationalImpactPlan,
+  type TacticsPresetSlot,
+  type TacticsPresetSlotKey,
   type TeamTacticsConfig,
 } from '../services/squadService.js';
 
@@ -171,7 +176,7 @@ export async function cmdHelp(src: CommandSource): Promise<void> {
           '• `/comanager [assign|work|remove|leave]` (`-comanager`) — Appoint Co-Managers & distribute Auction, Retentions, Lineup & Tactics duties!\n' +
           '• `/lineup builder` / `/lineup order` (`-lineup edit`, `-lineup order`) — **Click-and-Pick XI Builder & Drag Batting Order** *(no typing lists!)*\n' +
           '• `/lineup view|auto` (`-lineup`) — Broadcast XI PNG graphic & Auto-Optimal XI *(max 4 Overseas + 5th Impact Sub)*\n' +
-          '• `/tactics` (`-tactics`) — **Private War Room** phase/player plans, Over 1–20 planner, **Bat/Bowl-First Impact Sub triggers** *(plus Live Match `🔄 Live Impact Sub`)*',
+          '• `/tactics` (`-tactics`, `-tactics 1|2|3|save 1`) — **Private War Room** phase/player plans, Over 1–20 planner, **3 Saved Tactics Presets** & Impact Sub triggers *(plus Live Match `🔄 Live Impact Sub`)*',
       },
       {
         name: '🏆 Season, Calendar, Stadiums & Official Reports',
@@ -1481,7 +1486,7 @@ export async function cmdLineupLeadership(
   await replySource(src, { content: res.message, ephemeral: isPrivate });
 }
 
-export type TacticsTabKey = 'MAIN' | 'PHASE' | 'BATTERS' | 'BOWLERS' | 'MATCHUPS' | 'OVERS' | 'CONDITION' | 'IMPACT';
+export type TacticsTabKey = 'MAIN' | 'PHASE' | 'BATTERS' | 'BOWLERS' | 'MATCHUPS' | 'OVERS' | 'CONDITION' | 'IMPACT' | 'PRESETS';
 export type TacticsPhaseTab = 'PP' | 'MID' | 'DEATH';
 
 export interface BuildTacticsOptions {
@@ -1492,6 +1497,7 @@ export interface BuildTacticsOptions {
   matchupTarget?: string;
   overBowlerId?: string;
   impactScenario?: ImpactScenarioKey;
+  presetSlot?: TacticsPresetSlot;
 }
 
 const BATTING_TEMPO_OPTIONS: Array<{ label: string; value: PhaseBattingAggression; emoji: string; desc: string }> = [
@@ -2471,9 +2477,118 @@ export async function buildTacticsMessagePayload(teamId: string, opts: BuildTact
   const bowlerPlanCount = Object.keys(t.bowlerPlans).length;
   const matchupPlanCount = Object.keys(t.matchupPlans).length;
   const scheduledOversCount = Object.keys(t.overBowlerPlan).length;
+  const savedPresetsCount = TACTICS_PRESET_SLOTS.filter((s) =>
+    Boolean(t.savedPresets?.[String(s) as TacticsPresetSlotKey])
+  ).length;
+  const activePreset =
+    t.activePresetSlot && t.savedPresets?.[String(t.activePresetSlot) as TacticsPresetSlotKey]
+      ? t.savedPresets[String(t.activePresetSlot) as TacticsPresetSlotKey]!
+      : null;
 
   const impactShortLabel =
     t.impactSubMode === 'BAT_DEEP' ? 'Bat Deep' : t.impactSubMode === 'EXTRA_BOWLER' ? 'Extra Bowler' : 'Smart Auto';
+
+  if (tab === 'PRESETS') {
+    const selectedSlot: TacticsPresetSlot = opts.presetSlot || t.activePresetSlot || 1;
+    const selectedKey = String(selectedSlot) as TacticsPresetSlotKey;
+    const selectedPreset = t.savedPresets?.[selectedKey];
+
+    const slotSummaries = TACTICS_PRESET_SLOTS.map((slot) => {
+      const preset = t.savedPresets?.[String(slot) as TacticsPresetSlotKey];
+      const pointer = slot === selectedSlot ? '👉 ' : '';
+      const activeBadge = t.activePresetSlot === slot ? ' ✅ **[ACTIVE]**' : '';
+      if (!preset) {
+        return `${pointer}**Slot #${slot}** — *Empty Slot*${activeBadge}\n┗ Configure your Overview / Batters / Bowlers / Overs / Impact tabs, then click **💾 Save Current to #${slot}**!`;
+      }
+      const s = preset.snapshot;
+      const batN = Object.keys(s.batterPlans || {}).length;
+      const bwlN = Object.keys(s.bowlerPlans || {}).length;
+      const ovN = Object.keys(s.overBowlerPlan || {}).length;
+      const muN = Object.keys(s.matchupPlans || {}).length;
+      const savedDay = preset.savedAt && !preset.savedAt.startsWith('1970-') ? preset.savedAt.slice(0, 10) : 'Saved';
+      return (
+        `${pointer}💾 **Slot #${slot}: ${preset.name}**${activeBadge}\n` +
+        `┗ Bat \`${s.powerplayBat}/${s.middleBat}/${s.deathBat}\` • Fields \`${FIELD_PRESET_MAP[s.powerplayField].shortTag}/${FIELD_PRESET_MAP[s.middleField].shortTag}/${FIELD_PRESET_MAP[s.deathField].shortTag}\` • ` +
+        `**${batN}** Bat • **${bwlN}** Bwl • **${ovN}**/20 Ov • **${muN}** MU • *${savedDay}*`
+      );
+    });
+
+    const embed = new EmbedBuilder()
+      .setColor(team.colorHex as `#${string}`)
+      .setTitle(`💾 Saved Tactics Presets (3 Slots) — ${team.emoji} ${team.code}`)
+      .setDescription(
+        `Save up to **3 complete matchday blueprints** (Phases, 2D Fields, Batter Instructions, Bowler Plans, Overs 1–20, Matchups & Impact Sub) and **pick 1 in a single click** before any league game or friendly!\n` +
+          `• **Current Editing Target:** **Slot #${selectedSlot}**${selectedPreset ? ` (**${selectedPreset.name}**)` : ' (*Empty*)'}\n` +
+          `• **Active For Matches:** ${activePreset ? `✅ **Slot #${activePreset.slot} — ${activePreset.name}**` : '🛠️ Custom Live Plan'}\n\n` +
+          `**Your 3 Tactics Slots (${savedPresetsCount}/3 Used):**\n` +
+          slotSummaries.join('\n\n')
+      )
+      .setFooter({ text: 'Tip: Quick-switch anytime with "-tactics 1", "-tactics 2", or "-tactics 3" in your War Room!' });
+
+    const rowSlotSelect = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId(`tacsel:preset:${team.id}`)
+        .setPlaceholder(`Select Slot to Manage (Slot #${selectedSlot})`)
+        .addOptions(
+          TACTICS_PRESET_SLOTS.map((slot) => {
+            const p = t.savedPresets?.[String(slot) as TacticsPresetSlotKey];
+            const isActive = t.activePresetSlot === slot;
+            const desc = p
+              ? `${isActive ? 'ACTIVE • ' : ''}${Object.keys(p.snapshot.batterPlans || {}).length} bat, ${Object.keys(p.snapshot.bowlerPlans || {}).length} bwl, ${Object.keys(p.snapshot.overBowlerPlan || {}).length}/20 ov`
+              : 'Empty slot — click Save Current to store your current build here';
+            return {
+              label: `Slot #${slot}: ${p ? p.name : 'Empty Slot'}${isActive ? ' ✅' : ''}`.slice(0, 95),
+              value: String(slot),
+              description: desc.slice(0, 95),
+              default: slot === selectedSlot,
+            };
+          })
+        )
+    );
+
+    const rowQuickLoad = new ActionRowBuilder<ButtonBuilder>().addComponents(
+      ...TACTICS_PRESET_SLOTS.map((slot, idx) => {
+        const p = t.savedPresets?.[String(slot) as TacticsPresetSlotKey];
+        const numEmoji = ['1️⃣', '2️⃣', '3️⃣'][idx];
+        const isActive = t.activePresetSlot === slot;
+        const labelText = p ? `${p.name}${isActive ? ' ✓' : ''}` : `Empty #${slot}`;
+        return new ButtonBuilder()
+          .setCustomId(`tacbtn:quick_load_preset:${team.id}:${slot}`)
+          .setLabel(labelText.slice(0, 42))
+          .setEmoji(numEmoji)
+          .setStyle(isActive ? ButtonStyle.Success : p ? ButtonStyle.Primary : ButtonStyle.Secondary)
+          .setDisabled(!p);
+      })
+    );
+
+    const rowPresetActions = new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder()
+        .setCustomId(`tacbtn:load_preset:${team.id}:${selectedSlot}`)
+        .setLabel(`Activate #${selectedSlot}`)
+        .setEmoji('✅')
+        .setStyle(ButtonStyle.Success)
+        .setDisabled(!selectedPreset),
+      new ButtonBuilder()
+        .setCustomId(`tacbtn:save_preset:${team.id}:${selectedSlot}`)
+        .setLabel(`Save Current to #${selectedSlot}`)
+        .setEmoji('💾')
+        .setStyle(ButtonStyle.Primary),
+      new ButtonBuilder()
+        .setCustomId(`tacbtn:rename_preset:${team.id}:${selectedSlot}`)
+        .setLabel(`Rename #${selectedSlot}`)
+        .setEmoji('✏️')
+        .setStyle(ButtonStyle.Secondary)
+        .setDisabled(!selectedPreset),
+      new ButtonBuilder()
+        .setCustomId(`tacbtn:delete_preset:${team.id}:${selectedSlot}`)
+        .setLabel(`Clear #${selectedSlot}`)
+        .setEmoji('🗑️')
+        .setStyle(ButtonStyle.Danger)
+        .setDisabled(!selectedPreset)
+    );
+
+    return { embeds: [embed], components: [rowSlotSelect, rowQuickLoad, rowPresetActions, navRow] };
+  }
 
   if (tab === 'IMPACT') {
     const scenario: ImpactScenarioKey = opts.impactScenario || 'BAT_FIRST';
@@ -2639,7 +2754,8 @@ export async function buildTacticsMessagePayload(teamId: string, opts: BuildTact
     .setTitle(`🧠 Tactical Control Room — ${team.emoji} ${team.name}`)
     .setDescription(
       `Your pre-match tactics run **automatically even when you are offline** — and during live matches you can override **on-the-spot** or click **📋 Follow Pre-Plan** anytime!\n` +
-        `• **Team Form:** ${formDisplay} • **Record:** ${team.won}W-${team.lost}L (${team.points} pts)`
+        `• **Team Form:** ${formDisplay} • **Record:** ${team.won}W-${team.lost}L (${team.points} pts)\n` +
+        `• **Saved Preset:** ${activePreset ? `💾 **Slot #${activePreset.slot} — ${activePreset.name}**` : '🛠️ **Custom Build**'} (${savedPresetsCount}/3 slots used)`
     )
     .addFields(
       {
@@ -2665,6 +2781,7 @@ export async function buildTacticsMessagePayload(teamId: string, opts: BuildTact
   const rowMainActions = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder().setCustomId(`tacnav:PHASE:${team.id}`).setLabel('Phase Fields & Bowl').setEmoji('🗺️').setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId(`tacnav:IMPACT:${team.id}`).setLabel(`Impact Plans (${impactShortLabel})`).setEmoji('🔄').setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(`tacnav:PRESETS:${team.id}`).setLabel(`Presets (${savedPresetsCount}/3)`).setEmoji('💾').setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId(`tacnav:CONDITION:${team.id}`).setLabel('Form & Fitness').setEmoji('🩺').setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId(`tacbtn:reset_defaults:${team.id}`).setLabel('Smart Defaults').setEmoji('♻️').setStyle(ButtonStyle.Danger)
   );
@@ -2676,7 +2793,7 @@ export async function buildTacticsMessagePayload(teamId: string, opts: BuildTact
   return { embeds: [embed], components: [rowMainActions, rowBatPP, rowBatMid, rowBatDeath, navRow] };
 }
 
-export async function cmdTactics(src: CommandSource): Promise<void> {
+export async function cmdTactics(src: CommandSource, args: string[] = []): Promise<void> {
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
   await deferIfSlash(src, !src.channel || !('name' in src.channel) || !src.channel.name?.toLowerCase().includes('war-room'));
@@ -2702,6 +2819,37 @@ export async function cmdTactics(src: CommandSource): Promise<void> {
       src,
       `🔒 Tactics are private! Please open <#${team.officeChannelId}> or use slash \`/tactics\` to keep your plans hidden from rivals.`
     );
+    return;
+  }
+
+  const cleanArgs = args.map((a) => a.trim()).filter(Boolean);
+  const first = cleanArgs[0]?.toLowerCase();
+  if (first === 'presets' || first === 'preset' || first === 'slots') {
+    const second = cleanArgs[1];
+    if (second && /^[123]$/.test(second)) {
+      const slot = Number(second) as TacticsPresetSlot;
+      const res = await loadTacticsPreset(team.id, slot);
+      const payload = await buildTacticsMessagePayload(team.id, { tab: 'PRESETS', presetSlot: slot });
+      await replySource(src, { content: res.message, ...payload, ephemeral: outsideWarRoom });
+      return;
+    }
+    const payload = await buildTacticsMessagePayload(team.id, { tab: 'PRESETS' });
+    await replySource(src, { ...payload, ephemeral: outsideWarRoom });
+    return;
+  }
+  if (first && /^[123]$/.test(first)) {
+    const slot = Number(first) as TacticsPresetSlot;
+    const res = await loadTacticsPreset(team.id, slot);
+    const payload = await buildTacticsMessagePayload(team.id, { tab: res.success ? 'MAIN' : 'PRESETS', presetSlot: slot });
+    await replySource(src, { content: res.message, ...payload, ephemeral: outsideWarRoom });
+    return;
+  }
+  if (first === 'save' && cleanArgs[1] && /^[123]$/.test(cleanArgs[1])) {
+    const slot = Number(cleanArgs[1]) as TacticsPresetSlot;
+    const customName = cleanArgs.slice(2).join(' ').trim() || undefined;
+    const res = await saveTacticsPreset(team.id, slot, customName);
+    const payload = await buildTacticsMessagePayload(team.id, { tab: 'PRESETS', presetSlot: slot });
+    await replySource(src, { content: res.message, ...payload, ephemeral: outsideWarRoom });
     return;
   }
 

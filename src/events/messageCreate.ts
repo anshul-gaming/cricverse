@@ -688,7 +688,7 @@ export async function onMessageCreate(message: Message): Promise<void> {
         return;
 
       case 'tactics':
-        await cmdTactics(message);
+        await cmdTactics(message, args);
         return;
 
       case 'schedule': {

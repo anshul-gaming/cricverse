@@ -72,12 +72,16 @@ import {
   assignTeamLeadershipRole,
   autoConfigurePlayingXi,
   buildAutoPlayingXi,
+  deleteTacticsPreset,
+  loadTacticsPreset,
   parseJsonIdList,
   parseTeamTactics,
+  renameTacticsPreset,
   reorderPlayingXiPlayer,
   resetTeamTacticsToDefault,
   resolveAuthorizedTeam,
   resolvePlannedOverTactics,
+  saveTacticsPreset,
   setBatterTacticalPlan,
   setBowlerTacticalPlan,
   setImpactSubsFromIds,
@@ -88,6 +92,8 @@ import {
   updateTeamTactics,
   type ImpactScenarioKey,
   type ImpactSubTriggerMode,
+  type TacticsPresetSlot,
+  type TacticsPresetSlotKey,
 } from '../services/squadService.js';
 import {
   buildCoManagerPanelPayload,
@@ -1506,6 +1512,26 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
       if ((parts[0] === 'tacnav' || parts[0] === 'tacphase' || parts[0] === 'tacimpact_tab' || parts[0] === 'tacbtn') && interaction.guildId) {
         const sub = parts[1];
         const teamId = parts[2];
+        if (parts[0] === 'tacbtn' && sub === 'rename_preset') {
+          const team = await authorizeTacticsInteraction(interaction, teamId);
+          if (!team) return;
+          const slotNum = Math.min(3, Math.max(1, Number(parts[3]) || 1)) as TacticsPresetSlot;
+          const t = parseTeamTactics(team.tacticsJson);
+          const curName = t.savedPresets?.[String(slotNum) as TacticsPresetSlotKey]?.name || `Tactic Build #${slotNum}`;
+          const modal = new ModalBuilder()
+            .setCustomId(`tacmodal:rename_preset:${teamId}:${slotNum}`)
+            .setTitle(`Rename Preset Slot #${slotNum} (${team.code})`);
+          const input = new TextInputBuilder()
+            .setCustomId('preset_name')
+            .setLabel('Preset Name (e.g. Spin Choke, Flat Chase)')
+            .setStyle(TextInputStyle.Short)
+            .setValue(curName.slice(0, 32))
+            .setRequired(true)
+            .setMaxLength(32);
+          modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input));
+          await interaction.showModal(modal);
+          return;
+        }
         if (sub === 'preview_phase' || sub === 'preview_bowler') {
           await interaction.deferReply({ ephemeral: true }).catch(() => {});
         } else {
@@ -1541,9 +1567,22 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           await resetTeamTacticsToDefault(teamId);
           await interaction.editReply(await buildTacticsMessagePayload(teamId, { tab: 'PHASE', phase: 'PP' }));
           await interaction.followUp({
-            content: '♻️ Tactics reset to **Smart IPL Defaults** (auto PP Attack, Spin In-Out, Death Spread + Auto-Captain)!',
+            content: '♻️ Active tactics reset to **Smart IPL Defaults** (auto PP Attack, Spin In-Out, Death Spread + Auto-Captain)! *Your saved presets remain intact.*',
             ephemeral: true,
           }).catch(() => {});
+          return;
+        }
+
+        if (sub === 'save_preset' || sub === 'load_preset' || sub === 'quick_load_preset' || sub === 'delete_preset') {
+          const slotNum = Math.min(3, Math.max(1, Number(parts[3]) || 1)) as TacticsPresetSlot;
+          const res =
+            sub === 'save_preset'
+              ? await saveTacticsPreset(teamId, slotNum)
+              : sub === 'delete_preset'
+              ? await deleteTacticsPreset(teamId, slotNum)
+              : await loadTacticsPreset(teamId, slotNum);
+          await interaction.editReply(await buildTacticsMessagePayload(teamId, { tab: 'PRESETS', presetSlot: slotNum }));
+          await interaction.followUp({ content: res.message, ephemeral: true }).catch(() => {});
           return;
         }
 
@@ -2142,6 +2181,8 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
               ? await buildTacticsMessagePayload(teamId, { tab: 'BOWLERS', bowlerTarget: val })
               : kind === 'matchup'
               ? await buildTacticsMessagePayload(teamId, { tab: 'MATCHUPS', matchupTarget: val })
+              : kind === 'preset'
+              ? await buildTacticsMessagePayload(teamId, { tab: 'PRESETS', presetSlot: Math.min(3, Math.max(1, Number(val) || 1)) as TacticsPresetSlot })
               : await buildTacticsMessagePayload(teamId, { tab: 'OVERS', overBowlerId: val });
           await interaction.editReply(payload);
           return;
@@ -2375,6 +2416,26 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           await interaction.update(payload);
         } else {
           await interaction.reply({ ...payload, ephemeral: true });
+        }
+        return;
+      }
+
+      if (parts[0] === 'tacmodal' && parts[1] === 'rename_preset') {
+        const teamId = parts[2];
+        const slotNum = Math.min(3, Math.max(1, Number(parts[3]) || 1)) as TacticsPresetSlot;
+        const team = await authorizeTacticsInteraction(interaction, teamId);
+        if (!team) return;
+
+        const newName = interaction.fields.getTextInputValue('preset_name').trim();
+        const res = await renameTacticsPreset(teamId, slotNum, newName);
+        const payload = await buildTacticsMessagePayload(teamId, { tab: 'PRESETS', presetSlot: slotNum });
+        if (interaction.isFromMessage()) {
+          await interaction.update(payload);
+        } else {
+          await interaction.reply({ ...payload, ephemeral: true });
+        }
+        if (!res.success) {
+          await interaction.followUp({ content: res.message, ephemeral: true }).catch(() => {});
         }
         return;
       }

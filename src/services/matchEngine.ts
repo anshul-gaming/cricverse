@@ -234,6 +234,51 @@ export function resolveLineup(team: TeamInput): {
   };
 }
 
+function getFutureReservedOversCount(
+  overBowlerPlan: Record<string, string> | undefined,
+  bowlerId: string,
+  fromOverExclusive: number,
+  maxOversPerSide: number
+): number {
+  let cnt = 0;
+  for (let ov = fromOverExclusive + 1; ov <= maxOversPerSide; ov++) {
+    if (overBowlerPlan?.[String(ov)] === bowlerId) cnt++;
+  }
+  return cnt;
+}
+
+function getPlannedBowlerIds(
+  overBowlerPlan: Record<string, string> | undefined,
+  minOver = 1,
+  maxOver = 20
+): Set<string> {
+  const out = new Set<string>();
+  if (!overBowlerPlan) return out;
+  for (let ov = Math.max(1, minOver); ov <= maxOver; ov++) {
+    const pid = overBowlerPlan[String(ov)];
+    if (pid) out.add(pid);
+  }
+  return out;
+}
+
+function canUseMatchupBowler(
+  bowlerId: string,
+  bowlingSquad: CricketPlayer[],
+  ballsByBowler: Map<string, number>,
+  lastBowlerId: string | null,
+  overNumber: number,
+  maxOversPerSide: number,
+  overBowlerPlan?: Record<string, string>
+): boolean {
+  if (!bowlingSquad.some((p) => p.id === bowlerId)) return false;
+  if (bowlerId === lastBowlerId) return false;
+  if (overBowlerPlan?.[String(overNumber + 1)] === bowlerId) return false;
+  const maxOversPerBowler = Math.max(1, Math.ceil(maxOversPerSide / 5));
+  const usedOvers = Math.floor((ballsByBowler.get(bowlerId) ?? 0) / 6);
+  const reserved = getFutureReservedOversCount(overBowlerPlan, bowlerId, overNumber, maxOversPerSide);
+  return usedOvers + reserved < maxOversPerBowler;
+}
+
 function chooseBowlerForOver(
   bowlers: CricketPlayer[],
   ballsBowledById: Map<string, number>,
@@ -243,37 +288,38 @@ function chooseBowlerForOver(
   tactics: TeamTacticsConfig,
   maxOversPerSide = 20,
   preferredBowlerId?: string | null,
-  conditionsMap?: Map<string, PlayerConditionEffect>
+  conditionsMap?: Map<string, PlayerConditionEffect>,
+  fullBowlingSquad?: CricketPlayer[]
 ): CricketPlayer {
   const maxOversPerBowler = Math.max(1, Math.ceil(maxOversPerSide / 5));
   const maxBallsPerBowler = maxOversPerBowler * 6;
+  const lookupPool = fullBowlingSquad && fullBowlingSquad.length > 0 ? fullBowlingSquad : bowlers;
   if (preferredBowlerId) {
-    const manual = bowlers.find(
+    const manual = lookupPool.find(
       (b) => b.id === preferredBowlerId && b.id !== lastBowlerId && (ballsBowledById.get(b.id) ?? 0) < maxBallsPerBowler
     );
     if (manual) return manual;
   }
 
   const nextOverReservedId = tactics.overBowlerPlan?.[String(overNumber + 1)] || null;
-  const futureReservedCount = (bowlerId: string) => {
-    let cnt = 0;
-    for (let ov = overNumber + 1; ov <= maxOversPerSide; ov++) {
-      if (tactics.overBowlerPlan?.[String(ov)] === bowlerId) cnt++;
-    }
-    return cnt;
-  };
+  const autoBasePool = bowlers.some(
+    (b) => (ballsBowledById.get(b.id) ?? 0) < maxBallsPerBowler && b.id !== lastBowlerId
+  )
+    ? bowlers
+    : lookupPool;
 
-  const eligible = bowlers.filter(
+  const eligible = autoBasePool.filter(
     (b) => (ballsBowledById.get(b.id) ?? 0) < maxBallsPerBowler && b.id !== lastBowlerId
   );
   const reserveAwareEligible = eligible.filter((b) => {
     const usedOvers = Math.floor((ballsBowledById.get(b.id) ?? 0) / 6);
-    const hasFreeOver = usedOvers + futureReservedCount(b.id) < maxOversPerBowler;
-    return hasFreeOver && b.id !== nextOverReservedId;
+    const reserved = getFutureReservedOversCount(tactics.overBowlerPlan, b.id, overNumber, maxOversPerSide);
+    return usedOvers + reserved < maxOversPerBowler && b.id !== nextOverReservedId;
   });
   const reserveQuotaOnlyEligible = eligible.filter((b) => {
     const usedOvers = Math.floor((ballsBowledById.get(b.id) ?? 0) / 6);
-    return usedOvers + futureReservedCount(b.id) < maxOversPerBowler;
+    const reserved = getFutureReservedOversCount(tactics.overBowlerPlan, b.id, overNumber, maxOversPerSide);
+    return usedOvers + reserved < maxOversPerBowler;
   });
   const pool =
     reserveAwareEligible.length > 0
@@ -896,10 +942,15 @@ export function applyImpactSubstitutionNow(
     }
 
     if (!subOut && unusedSlots.length > 0) {
+      const reservedBowlIds = getPlannedBowlerIds(
+        setup.tactics.overBowlerPlan,
+        1,
+        session.controlState.maxOversPerSide
+      );
       const sorted = [...unusedSlots].sort((a, b) => {
         if (!rt.isSecondInnings && !opts.subInPlayerId) {
-          const aProtect = a.player.bowlingOvr >= 60 ? 1 : 0;
-          const bProtect = b.player.bowlingOvr >= 60 ? 1 : 0;
+          const aProtect = a.player.bowlingOvr >= 60 || reservedBowlIds.has(a.player.id) ? 1 : 0;
+          const bProtect = b.player.bowlingOvr >= 60 || reservedBowlIds.has(b.player.id) ? 1 : 0;
           if (aProtect !== bProtect) return aProtect - bProtect;
         }
         return a.player.battingOvr - b.player.battingOvr;
@@ -924,10 +975,21 @@ export function applyImpactSubstitutionNow(
     }
 
     if (!subOut) {
+      const nextOverNum = Math.floor(rt.legalBalls / 6) + 1;
+      const reservedBowlIds = getPlannedBowlerIds(
+        setup.tactics.overBowlerPlan,
+        nextOverNum,
+        session.controlState.maxOversPerSide
+      );
       const nonKeepers = rt.bowlingSquad
         .map((p, idx) => ({ idx, p }))
         .filter(({ p }) => p.id !== setup.keeper?.id)
-        .sort((a, b) => a.p.bowlingOvr - b.p.bowlingOvr || a.p.overallRating - b.p.overallRating);
+        .sort((a, b) => {
+          const aRes = reservedBowlIds.has(a.p.id) ? 1 : 0;
+          const bRes = reservedBowlIds.has(b.p.id) ? 1 : 0;
+          if (aRes !== bRes) return aRes - bRes;
+          return a.p.bowlingOvr - b.p.bowlingOvr || a.p.overallRating - b.p.overallRating;
+        });
       const chosen = nonKeepers[0] || { idx: rt.bowlingSquad.length - 1, p: rt.bowlingSquad[rt.bowlingSquad.length - 1] };
       replaceSlot = chosen.idx;
       subOut = chosen.p;
@@ -1122,8 +1184,13 @@ export function createInningsRuntime(
       });
     } else if (!bowlPlan.enabled && bowlSetup.subs.length > 0) {
       const currentBowlers = rt.bowlingSquad.filter((p) => p.bowlingOvr >= 60).length;
+      const reservedBowlIds = getPlannedBowlerIds(
+        bowlSetup.tactics.overBowlerPlan,
+        1,
+        session.controlState.maxOversPerSide
+      );
       const replaceTarget = [...rt.bowlingSquad]
-        .filter((p) => p.id !== bowlSetup.keeper?.id && p.bowlingOvr < 55)
+        .filter((p) => p.id !== bowlSetup.keeper?.id && p.bowlingOvr < 55 && !reservedBowlIds.has(p.id))
         .sort((a, b) => a.bowlingOvr - b.bowlingOvr)[0];
       const bestSubBowler = replaceTarget
         ? [...bowlSetup.subs]
@@ -1233,9 +1300,22 @@ export function prepareOverRuntime(
   const matchupTriggerBatter =
     (creaseStriker && rt.bowlSetup.tactics.matchupPlans?.[creaseStriker.id]?.preferredBowlerId ? creaseStriker : null) ||
     (creaseNonStriker && rt.bowlSetup.tactics.matchupPlans?.[creaseNonStriker.id]?.preferredBowlerId ? creaseNonStriker : null);
-  const matchupBowlerId = matchupTriggerBatter
+  const matchupCandidateId = matchupTriggerBatter
     ? rt.bowlSetup.tactics.matchupPlans?.[matchupTriggerBatter.id]?.preferredBowlerId || null
     : null;
+  const matchupBowlerId =
+    matchupCandidateId &&
+    canUseMatchupBowler(
+      matchupCandidateId,
+      rt.bowlingSquad,
+      rt.ballsByBowler,
+      rt.lastBowlerId,
+      over,
+      session.controlState.maxOversPerSide,
+      rt.bowlSetup.tactics.overBowlerPlan
+    )
+      ? matchupCandidateId
+      : null;
   const preferredId = livePickedId || plannedOverBowlerId || matchupBowlerId;
 
   const effTactics = { ...rt.bowlSetup.tactics };
@@ -1254,7 +1334,8 @@ export function prepareOverRuntime(
     effTactics,
     session.controlState.maxOversPerSide,
     preferredId,
-    session.controlState.conditionsByPlayerId
+    session.controlState.conditionsByPlayerId,
+    rt.bowlingSquad
   );
   rt.lastBowlerId = bowler.id;
 
