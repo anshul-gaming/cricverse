@@ -2,6 +2,7 @@ import { EmbedBuilder, type Client } from 'discord.js';
 import { prisma } from '../database/prisma.js';
 import { logger } from '../utils/logger.js';
 import { autoConfigurePlayingXi, parseJsonIdList } from './squadService.js';
+import { hasActiveLiveBroadcast } from './liveMatchConsole.js';
 import {
   cascadePendingFixtureTimestamps,
   computeNextEveningKickoff,
@@ -199,7 +200,7 @@ export async function runAutopilotTickForClient(client: Client): Promise<void> {
       if (remainingMs > 0) continue;
 
       // Global serial matchday guard to keep WispByte well within 35% CPU / 512MB RAM
-      if (activeSeasonMatchLocks.size > 0) continue;
+      if (activeSeasonMatchLocks.size > 0 || hasActiveLiveBroadcast().active) continue;
 
       activeSeasonMatchLocks.add(season.id);
       try {

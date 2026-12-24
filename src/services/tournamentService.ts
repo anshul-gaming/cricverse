@@ -26,6 +26,7 @@ import { computeDlsRevisedTarget, getPowerplayOversCount, rollDrsDecisionOutcome
 import {
   buildOverQuickActionRows,
   buildPlayerConditionsEmbed,
+  hasActiveLiveBroadcast,
   isLiveMatchAborted,
   postLiveManagerConsole,
   registerActiveLiveMatch,
@@ -1429,12 +1430,12 @@ async function renderOverHighlightGif(opts: {
   );
   if (selected.length === 0) return null;
 
-  // Preserve chronological order while capping to 3 clips per over (keeps gifenc CPU light on low-CPU hosts)
-  if (selected.length > 3) {
+  // Preserve chronological order while capping to 2 clips per over (keeps gifenc CPU/RAM light on WispByte)
+  if (selected.length > 2) {
     const scorePriority = (ev: BallEvent) =>
       ev.isWicket ? 4 : ev.token === '6' ? 3 : ev.token === '4' ? 2 : 1;
     const keepSet = new Set(
-      [...selected].sort((a, b) => scorePriority(b) - scorePriority(a)).slice(0, 3)
+      [...selected].sort((a, b) => scorePriority(b) - scorePriority(a)).slice(0, 2)
     );
     selected = selected.filter((b) => keepSet.has(b));
   }
@@ -1677,68 +1678,74 @@ export async function runLiveInteractiveMatch(opts: {
   const entry = registerActiveLiveMatch(session, channel.id);
 
   try {
-    // Step 1: Broadcast IRL-style Playing XI & Impact Bench showcase cards sequentially to halve peak canvas/portrait RAM
+    // Step 1: Broadcast Playing XI cards one-by-one and release each PNG buffer right away to keep WispByte RSS low
     const homeResolved = resolveLineup(homeTeam);
     const awayResolved = resolveLineup(awayTeam);
     const homeFormMap = new Map(homeTeam.roster.map((r) => [r.playerId, clampFormTier(r.formTier)]));
     const awayFormMap = new Map(awayTeam.roster.map((r) => [r.playerId, clampFormTier(r.formTier)]));
-    const homeXiPng = await renderTeamLineupShowcaseCard({
-      code: homeTeam.code,
-      name: homeTeam.name,
-      colorHex: homeTeam.colorHex,
-      logoUrl: homeTeam.logoUrl,
-      subtitle: `VS ${awayTeam.code} • ${venue} • AVG OVR ${session.homeAvgOvr}`,
-      badgeText: `${homeTeam.code} PLAYING XI`,
-      xi: mapPlayersToLineupCard(homeResolved.xi, {
-        captainId: homeResolved.captain?.id ?? homeTeam.captainPlayerId,
-        viceCaptainId: homeTeam.viceCaptainPlayerId,
-        keeperId: homeResolved.keeper?.id ?? homeTeam.wicketkeeperPlayerId,
-        formTierByPlayerId: homeFormMap,
-      }),
-      subs: mapPlayersToLineupCard(homeResolved.subs, { formTierByPlayerId: homeFormMap }),
-    }).catch(() => null);
-    const awayXiPng = await renderTeamLineupShowcaseCard({
-      code: awayTeam.code,
-      name: awayTeam.name,
-      colorHex: awayTeam.colorHex,
-      logoUrl: awayTeam.logoUrl,
-      subtitle: `AT ${venue} • VS ${homeTeam.code} • AVG OVR ${session.awayAvgOvr}`,
-      badgeText: `${awayTeam.code} PLAYING XI`,
-      xi: mapPlayersToLineupCard(awayResolved.xi, {
-        captainId: awayResolved.captain?.id ?? awayTeam.captainPlayerId,
-        viceCaptainId: awayTeam.viceCaptainPlayerId,
-        keeperId: awayResolved.keeper?.id ?? awayTeam.wicketkeeperPlayerId,
-        formTierByPlayerId: awayFormMap,
-      }),
-      subs: mapPlayersToLineupCard(awayResolved.subs, { formTierByPlayerId: awayFormMap }),
-    }).catch(() => null);
-
-    const xiEmbeds: EmbedBuilder[] = [];
-    const xiFiles: AttachmentBuilder[] = [];
-    if (homeXiPng) {
-      const att = new AttachmentBuilder(homeXiPng, { name: `${homeTeam.code.toLowerCase()}_playing_xi.png` });
-      xiFiles.push(att);
-      xiEmbeds.push(
-        new EmbedBuilder()
-          .setColor(homeTeam.colorHex as `#${string}`)
-          .setTitle(`${homeTeam.emoji} ${homeTeam.name} — Official Matchday Playing XI`)
-          .setImage(`attachment://${homeTeam.code.toLowerCase()}_playing_xi.png`)
-      );
+    {
+      const homeXiPng = await renderTeamLineupShowcaseCard({
+        code: homeTeam.code,
+        name: homeTeam.name,
+        colorHex: homeTeam.colorHex,
+        logoUrl: homeTeam.logoUrl,
+        subtitle: `VS ${awayTeam.code} • ${venue} • AVG OVR ${session.homeAvgOvr}`,
+        badgeText: `${homeTeam.code} PLAYING XI`,
+        xi: mapPlayersToLineupCard(homeResolved.xi, {
+          captainId: homeResolved.captain?.id ?? homeTeam.captainPlayerId,
+          viceCaptainId: homeTeam.viceCaptainPlayerId,
+          keeperId: homeResolved.keeper?.id ?? homeTeam.wicketkeeperPlayerId,
+          formTierByPlayerId: homeFormMap,
+        }),
+        subs: mapPlayersToLineupCard(homeResolved.subs, { formTierByPlayerId: homeFormMap }),
+      }).catch(() => null);
+      if (homeXiPng) {
+        const homeFile = `${homeTeam.code.toLowerCase()}_playing_xi.png`;
+        await channel
+          .send({
+            embeds: [
+              new EmbedBuilder()
+                .setColor(homeTeam.colorHex as `#${string}`)
+                .setTitle(`${homeTeam.emoji} ${homeTeam.name} — Official Matchday Playing XI`)
+                .setImage(`attachment://${homeFile}`),
+            ],
+            files: [new AttachmentBuilder(homeXiPng, { name: homeFile })],
+          })
+          .catch(() => {});
+      }
     }
-    if (awayXiPng) {
-      const att = new AttachmentBuilder(awayXiPng, { name: `${awayTeam.code.toLowerCase()}_playing_xi.png` });
-      xiFiles.push(att);
-      xiEmbeds.push(
-        new EmbedBuilder()
-          .setColor(awayTeam.colorHex as `#${string}`)
-          .setTitle(`${awayTeam.emoji} ${awayTeam.name} — Official Matchday Playing XI`)
-          .setImage(`attachment://${awayTeam.code.toLowerCase()}_playing_xi.png`)
-      );
+    {
+      const awayXiPng = await renderTeamLineupShowcaseCard({
+        code: awayTeam.code,
+        name: awayTeam.name,
+        colorHex: awayTeam.colorHex,
+        logoUrl: awayTeam.logoUrl,
+        subtitle: `AT ${venue} • VS ${homeTeam.code} • AVG OVR ${session.awayAvgOvr}`,
+        badgeText: `${awayTeam.code} PLAYING XI`,
+        xi: mapPlayersToLineupCard(awayResolved.xi, {
+          captainId: awayResolved.captain?.id ?? awayTeam.captainPlayerId,
+          viceCaptainId: awayTeam.viceCaptainPlayerId,
+          keeperId: awayResolved.keeper?.id ?? awayTeam.wicketkeeperPlayerId,
+          formTierByPlayerId: awayFormMap,
+        }),
+        subs: mapPlayersToLineupCard(awayResolved.subs, { formTierByPlayerId: awayFormMap }),
+      }).catch(() => null);
+      if (awayXiPng) {
+        const awayFile = `${awayTeam.code.toLowerCase()}_playing_xi.png`;
+        await channel
+          .send({
+            embeds: [
+              new EmbedBuilder()
+                .setColor(awayTeam.colorHex as `#${string}`)
+                .setTitle(`${awayTeam.emoji} ${awayTeam.name} — Official Matchday Playing XI`)
+                .setImage(`attachment://${awayFile}`),
+            ],
+            files: [new AttachmentBuilder(awayXiPng, { name: awayFile })],
+          })
+          .catch(() => {});
+      }
     }
-    if (xiEmbeds.length > 0) {
-      await channel.send({ embeds: xiEmbeds, files: xiFiles }).catch(() => {});
-      await sleep(Math.min(1800, overDelay + 500));
-    }
+    await sleep(Math.min(1600, overDelay + 400));
 
     // Step 2: Broadcast Pitch Report, Weather, 5-Tier Matchday Conditions & COIN TOSS
     const ctrl = session.controlState;
@@ -3315,6 +3322,7 @@ export async function runScheduledOrFriendlyMatch(opts: {
   liveMode: boolean;
   skipCalendarSync?: boolean;
   channelId?: string;
+  onBroadcastStarted?: (stadiumChannelId: string | null) => Promise<void> | void;
 }): Promise<{
   success: boolean;
   message: string;
@@ -3411,6 +3419,19 @@ export async function runScheduledOrFriendlyMatch(opts: {
     : undefined;
 
   if (opts.liveMode && targetChannel) {
+    const activeBroadcast = hasActiveLiveBroadcast();
+    if (activeBroadcast.active) {
+      return {
+        success: false,
+        message:
+          `⚠️ A live ball-by-ball match is already broadcasting in ${activeBroadcast.channelId ? `<#${activeBroadcast.channelId}>` : 'a stadium channel'}! ` +
+          `Wait for it to finish, run \`fast\` mode, or use \`-match stop\` first.`,
+        stadiumChannelId: targetChannelId,
+      };
+    }
+
+    await opts.onBroadcastStarted?.(targetChannelId);
+
     await targetChannel
       .send({
         content: `🏟️ **MATCHDAY LIVE AT ${venue.toUpperCase()}!** — ${kickoffMentions}`,
