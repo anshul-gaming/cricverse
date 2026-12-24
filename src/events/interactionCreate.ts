@@ -1577,6 +1577,57 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         return;
       }
 
+      if (parts[0] === 'annpub' && interaction.guildId) {
+        const sub = parts[1];
+        const { config } = await getOrCreateActiveSeason(interaction.guildId);
+        const allowed =
+          isOwnerUser(interaction.guild, interaction.user.id) ||
+          isStaffOrAdmin(interaction as any, config.staffRoleId);
+        if (!allowed) {
+          await interaction.reply({
+            content: '❌ Only the **Owner / Admin** can approve or reject announcements.',
+            ephemeral: true,
+          }).catch(() => {});
+          return;
+        }
+        await interaction.deferUpdate().catch(() => {});
+        const previewEmbed = interaction.message.embeds[0];
+        if (sub === 'reject') {
+          await interaction
+            .editReply({
+              content: '❎ **Announcement Rejected** — cancelled, nothing was posted.',
+              ...(previewEmbed ? { embeds: [EmbedBuilder.from(previewEmbed)] } : {}),
+              components: [],
+            })
+            .catch(() => {});
+          return;
+        }
+        const targetChId = parts[2] || config.announcementChannelId;
+        const coachRoleId = parts[3] || config.coachRoleId;
+        if (!targetChId || !previewEmbed) {
+          await interaction.followUp({ content: '❌ Missing announcement channel or preview embed.', ephemeral: true }).catch(() => {});
+          return;
+        }
+        const targetCh = await interaction.client.channels.fetch(targetChId).catch(() => null);
+        if (!targetCh || !('send' in targetCh)) {
+          await interaction.followUp({ content: `❌ Could not access <#${targetChId}>.`, ephemeral: true }).catch(() => {});
+          return;
+        }
+        const pingContent = coachRoleId && coachRoleId !== 'none' ? `<@&${coachRoleId}>` : undefined;
+        await (targetCh as any).send({
+          ...(pingContent ? { content: pingContent, allowedMentions: { roles: [coachRoleId] } } : {}),
+          embeds: [EmbedBuilder.from(previewEmbed)],
+        });
+        await interaction
+          .editReply({
+            content: `✅ **Approved & Posted** to <#${targetChId}>!`,
+            embeds: [EmbedBuilder.from(previewEmbed)],
+            components: [],
+          })
+          .catch(() => {});
+        return;
+      }
+
       if (parts[0] === 'schedbtn' && interaction.guildId) {
         const sub = parts[1];
         const seasonId = parts[2];
