@@ -1,7 +1,7 @@
 import { EmbedBuilder } from 'discord.js';
 import { prisma } from '../database/prisma.js';
 import { ICON_AUCTION_SET, ICON_PICK_FEE_LAKHS, PRISMA_INTERACTIVE_TX_OPTS, computeMaxSafeSpendLakhs } from '../config/constants.js';
-import { IPL_FRANCHISES, resolveTeamCode } from '../config/teams.js';
+import { ALL_FRANCHISES, formatLeagueOriginFlag, getLeagueDefinition, getLeagueForTeamCode, isPlayerOverseasForLeague, resolveTeamCode, } from '../config/teams.js';
 import { ICON_DEFINITION_BY_SLUG, ICON_LIST_BY_TEAM, } from '../data/playersIcons.js';
 import { formatLakhs, formatPlayerRoleTag } from '../utils/formatters.js';
 import { ensurePlayerCatalogSeeded } from './playerService.js';
@@ -80,11 +80,12 @@ export async function pickFranchiseIcon(opts) {
         if (effectiveRoster.length >= season.maxSquadSize) {
             return { success: false, message: `❌ ${team.code} squad is already at max size (${season.maxSquadSize}).` };
         }
-        const overseasNow = effectiveRoster.filter((r) => r.player.isOverseas).length;
-        if (dbPlayer.isOverseas && overseasNow >= season.maxOverseasSquad) {
+        const league = getLeagueDefinition(season.leagueCode || getLeagueForTeamCode(team.code).code);
+        const overseasNow = effectiveRoster.filter((r) => isPlayerOverseasForLeague(r.player.country, league.code)).length;
+        if (isPlayerOverseasForLeague(dbPlayer.country, league.code) && overseasNow >= season.maxOverseasSquad) {
             return {
                 success: false,
-                message: `❌ Overseas limit reached (**${overseasNow}/${season.maxOverseasSquad}**). Pick an Indian Icon Legend instead!`,
+                message: `❌ Overseas limit reached (**${overseasNow}/${season.maxOverseasSquad}**). Pick a ${league.homeCountry} Icon Legend instead!`,
             };
         }
         const freshTeam = await tx.franchiseTeam.findUniqueOrThrow({ where: { id: team.id } });
@@ -203,20 +204,26 @@ export async function buildIconListEmbed(seasonId, teamCodeInput) {
     ]);
     const pickedByTeamCode = new Map(iconRows.map((r) => [r.team.code, r.player]));
     const statusTag = season?.iconPicksEnabled ? '🟢 OPEN (1 Icon per Franchise • Equal 91–92 OVR)' : '🔴 LOCKED (/icon toggle)';
+    const activeLeague = getLeagueDefinition(season?.leagueCode || 'IPL');
     if (teamCodeInput) {
         const code = resolveTeamCode(teamCodeInput) || teamCodeInput.trim().toUpperCase();
-        const franchise = IPL_FRANCHISES.find((f) => f.code === code);
+        const franchise = ALL_FRANCHISES.find((f) => f.code === code);
         const list = getTeamIconOptions(code);
         if (!franchise || list.length === 0) {
             return new EmbedBuilder()
                 .setColor('#EF4444')
-                .setTitle('❌ Franchise Not Found')
-                .setDescription(`Unknown IPL team \`${teamCodeInput}\`.`);
+                .setTitle('❌ Franchise Icon List Not Found')
+                .setDescription(`No configured Icon Legend list for \`${teamCodeInput}\`.`);
         }
+        const teamLeague = getLeagueForTeamCode(code);
         const picked = pickedByTeamCode.get(code);
         const blocks = list.map((def, i) => {
             const p = def.player;
             const isPicked = picked?.slug === p.slug;
+            const originFlag = formatLeagueOriginFlag(p.country, teamLeague.code);
+            const originText = isPlayerOverseasForLeague(p.country, teamLeague.code)
+                ? `✈️ ${p.country}`
+                : `${originFlag} ${p.country}`;
             const coreStats = p.primaryRole === 'WICKETKEEPER'
                 ? `BAT **${p.battingOvr}** | WK **${p.keepingOvr}** | FLD **${p.fieldingOvr}** | TMP **${p.temperament}**`
                 : p.primaryRole === 'BOWLER'
@@ -224,7 +231,7 @@ export async function buildIconListEmbed(seasonId, teamCodeInput) {
                     : p.primaryRole === 'ALL_ROUNDER'
                         ? `BAT **${p.battingOvr}** | BWL **${p.bowlingOvr}** | FLD **${p.fieldingOvr}** | TMP **${p.temperament}**`
                         : `BAT **${p.battingOvr}** (Pace ${p.batVsPace}/Spin ${p.batVsSpin}/Pwr ${p.batPower}) | FLD **${p.fieldingOvr}** | TMP **${p.temperament}**`;
-            return (`**${i + 1}. ${p.name}** ${isPicked ? '✅ **[PICKED]**' : ''} (${p.isOverseas ? `✈️ ${p.country}` : '🇮🇳 India'} • ${formatPlayerRoleTag(p)})\n` +
+            return (`**${i + 1}. ${p.name}** ${isPicked ? '✅ **[PICKED]**' : ''} (${originText} • ${formatPlayerRoleTag(p)})\n` +
                 `┗ **OVR ${p.overallRating}/100** • ${coreStats}\n` +
                 `┗ *${def.eraNote}${def.exclusiveNote ? ` • ${def.exclusiveNote}` : ''}*`);
         });
@@ -232,24 +239,24 @@ export async function buildIconListEmbed(seasonId, teamCodeInput) {
             .setColor(franchise.colorHex)
             .setTitle(`👑 ${franchise.emoji} ${franchise.name} — Icon Legend List`)
             .setDescription(`**Icon Window:** ${statusTag}\n` +
-            `**Fee:** ${ICON_PICK_FEE_LAKHS === 0 ? '₹0 Free Franchise Icon (does NOT use 5 retention slots!)' : formatLakhs(ICON_PICK_FEE_LAKHS)}\n` +
+            `**Fee:** ${ICON_PICK_FEE_LAKHS === 0 ? '₹0 Free Franchise Icon (does NOT use retention slots!)' : formatLakhs(ICON_PICK_FEE_LAKHS)}\n` +
             `**Draft Status:** ${picked ? `✅ Drafted **${picked.name}** (OVR ${picked.overallRating})` : '⏳ Not picked yet'}\n\n` +
             blocks.join('\n\n'))
             .setFooter({ text: `Pick/swap with /icon change player:<name> • Inspect card with /player view <name>` });
     }
     const embed = new EmbedBuilder()
-        .setColor('#F59E0B')
-        .setTitle(`👑 CricVerse Franchise Icon Lists (${IPL_FRANCHISES.length} Franchises • 91–92 OVR)`)
+        .setColor(activeLeague.colorHex)
+        .setTitle(`👑 ${activeLeague.shortName} Franchise Icon Lists (${activeLeague.teams.length} Franchises • 91–92 OVR)`)
         .setDescription(`**Status:** ${statusTag}\n` +
-        `Every franchise can draft **1 Legend** from its career history (*all 48 Icons excluded from regular auction pools*).\n` +
+        `Every franchise can draft **1 Legend** from its history (*all Icons excluded from regular auction pools*).\n` +
         `Run \`/icon list team:<code>\` for detailed 0–100 ratings or \`/icon change player:<name>\` to pick/swap yours!`);
-    for (const f of IPL_FRANCHISES) {
+    for (const f of activeLeague.teams) {
         const defs = getTeamIconOptions(f.code);
         const picked = pickedByTeamCode.get(f.code);
         const val = defs
             .map((d) => {
             const p = d.player;
-            const flag = p.isOverseas ? '✈️' : '🇮🇳';
+            const flag = formatLeagueOriginFlag(p.country, activeLeague.code);
             const mark = picked?.slug === p.slug ? ' ✅' : '';
             return `${flag} **${p.name}**${mark} (${p.overallRating})`;
         })
@@ -260,7 +267,7 @@ export async function buildIconListEmbed(seasonId, teamCodeInput) {
             inline: true,
         });
     }
-    embed.setFooter({ text: 'All 48 Franchise Icons balanced between 91–92 OVR • View board: /icon board' });
+    embed.setFooter({ text: 'All Franchise Icons balanced between 91–92 OVR • View board: /icon board' });
     return embed;
 }
 export async function buildIconBoardEmbed(seasonId) {
@@ -272,6 +279,7 @@ export async function buildIconBoardEmbed(seasonId) {
             include: { player: true },
         }),
     ]);
+    const league = getLeagueDefinition(season?.leagueCode || 'IPL');
     const byTeamId = new Map(iconRows.map((r) => [r.teamId, r]));
     const lines = teams.map((t) => {
         const picked = byTeamId.get(t.id);
@@ -279,8 +287,9 @@ export async function buildIconBoardEmbed(seasonId) {
             return `${t.emoji} **${t.code}:** *Not drafted yet* (\`/icon list team:${t.code}\`)`;
         }
         const def = ICON_DEFINITION_BY_SLUG.get(picked.player.slug);
+        const flag = formatLeagueOriginFlag(picked.player.country, league.code);
         return (`${t.emoji} **${t.code}:** 👑 **${picked.player.name}** ` +
-            `(${picked.player.isOverseas ? '✈️' : '🇮🇳'} ${formatPlayerRoleTag(picked.player)} • OVR **${picked.player.overallRating}**)` +
+            `(${flag} ${formatPlayerRoleTag(picked.player)} • OVR **${picked.player.overallRating}**)` +
             (def ? ` — *${def.eraNote}*` : ''));
     });
     return new EmbedBuilder()

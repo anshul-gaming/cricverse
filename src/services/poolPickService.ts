@@ -12,6 +12,8 @@ import {
   ICON_AUCTION_SET,
   resolveAuctionSetKey,
 } from '../config/constants.js';
+import { isPlayerEligibleForLeague } from '../config/leagueEligibility.js';
+import { formatLeagueOriginFlag, getLeagueDefinition } from '../config/teams.js';
 import { formatLakhs, formatPlayerRoleTag } from '../utils/formatters.js';
 import { findPlayerByQuery } from './playerService.js';
 
@@ -76,6 +78,19 @@ export async function pickOrTogglePlayerInPool(opts: {
     return {
       success: false,
       message: `👑 **${player.name}** is a Franchise Icon Legend and cannot be picked into regular auction pools.`,
+    };
+  }
+
+  const seasonMeta = await prisma.leagueSeason.findUnique({
+    where: { id: opts.seasonId },
+    select: { leagueCode: true },
+  });
+  const leagueCode = (seasonMeta as any)?.leagueCode || 'IPL';
+  if (!isPlayerEligibleForLeague(player, leagueCode)) {
+    const lg = getLeagueDefinition(leagueCode);
+    return {
+      success: false,
+      message: `🚫 **${player.name}** (${player.country}) is not part of the **${lg.shortName}** auction pool!`,
     };
   }
 
@@ -249,7 +264,8 @@ export async function clearMyPoolPicks(
 }
 
 export async function buildPoolShortlistBoardEmbed(seasonId: string): Promise<EmbedBuilder> {
-  const [pickedLots, pickedOnlyMode, teams] = await Promise.all([
+  const [seasonMeta, rawPickedLots, pickedOnlyMode, teams] = await Promise.all([
+    prisma.leagueSeason.findUnique({ where: { id: seasonId }, select: { leagueCode: true } }),
     prisma.auctionLot.findMany({
       where: {
         seasonId,
@@ -263,6 +279,8 @@ export async function buildPoolShortlistBoardEmbed(seasonId: string): Promise<Em
     prisma.franchiseTeam.findMany({ where: { seasonId }, select: { id: true, code: true, emoji: true } }),
   ]);
 
+  const leagueCode = (seasonMeta as any)?.leagueCode || 'IPL';
+  const pickedLots = rawPickedLots.filter((l) => isPlayerEligibleForLeague(l.player, leagueCode));
   const teamMap = new Map(teams.map((t) => [t.id, `${t.emoji}${t.code}`]));
   const byPool = new Map<string, string[]>();
 
@@ -271,7 +289,8 @@ export async function buildPoolShortlistBoardEmbed(seasonId: string): Promise<Em
     if (teamIds.length === 0) continue;
     const pickers = teamIds.map((id) => teamMap.get(id) || 'Team').slice(0, 3).join(',');
     const extra = teamIds.length > 3 ? `+${teamIds.length - 3}` : '';
-    const line = `• **${lot.player.name}** (${lot.player.isOverseas ? '✈️' : '🇮🇳'} ${lot.player.overallRating} • ${formatLakhs(lot.basePriceLakhs)}) [${pickers}${extra}]`;
+    const flag = formatLeagueOriginFlag(lot.player.country, leagueCode);
+    const line = `• **${lot.player.name}** (${flag} ${lot.player.overallRating} • ${formatLakhs(lot.basePriceLakhs)}) [${pickers}${extra}]`;
     const list = byPool.get(lot.auctionSet) || [];
     list.push(line);
     byPool.set(lot.auctionSet, list);
@@ -319,7 +338,8 @@ export async function buildPoolPickerPanelPayload(
   teamId: string,
   opts?: { setKey?: string; page?: number }
 ) {
-  const [team, aucState, allLots] = await Promise.all([
+  const [seasonMeta, team, aucState, rawLots] = await Promise.all([
+    prisma.leagueSeason.findUnique({ where: { id: seasonId }, select: { leagueCode: true } }),
     prisma.franchiseTeam.findUniqueOrThrow({ where: { id: teamId } }),
     prisma.auctionState.findUnique({ where: { seasonId } }),
     prisma.auctionLot.findMany({
@@ -328,6 +348,9 @@ export async function buildPoolPickerPanelPayload(
       orderBy: [{ player: { overallRating: 'desc' } }, { player: { basePriceLakhs: 'desc' } }, { player: { name: 'asc' } }],
     }),
   ]);
+
+  const leagueCode = (seasonMeta as any)?.leagueCode || 'IPL';
+  const allLots = rawLots.filter((l) => isPlayerEligibleForLeague(l.player, leagueCode));
 
   const bySet = new Map<string, typeof allLots>();
   for (const lot of allLots) {

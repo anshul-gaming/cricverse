@@ -13,6 +13,7 @@ import {
   type CoreRetentionBucket,
 } from '../config/constants.js';
 import { resolveTeamCode } from '../config/teams.js';
+import { getPlayerPreviousTeamCodeForLeague, isPlayerEligibleForLeague } from '../config/leagueEligibility.js';
 import { formatLakhs } from '../utils/formatters.js';
 import { findPlayerByQuery } from './playerService.js';
 import { hasTeamDuty, resolveUserTeam } from './registrationService.js';
@@ -23,9 +24,10 @@ export async function getEligiblePreviousSeasonPlayers(
   teamCode: string
 ): Promise<{ players: CricketPlayer[]; sourceLabel: string }> {
   const season = await prisma.leagueSeason.findUnique({ where: { id: seasonId } });
+  const leagueCode = (season as any)?.leagueCode || 'IPL';
   if (season && season.seasonNumber > 1) {
     const prevSeason = await prisma.leagueSeason.findFirst({
-      where: { guildId: season.guildId, seasonNumber: season.seasonNumber - 1 },
+      where: { guildId: season.guildId, leagueCode, seasonNumber: season.seasonNumber - 1 },
     });
     if (prevSeason) {
       const prevTeam = await prisma.franchiseTeam.findUnique({
@@ -47,29 +49,35 @@ export async function getEligiblePreviousSeasonPlayers(
     }
   }
 
-  const players = await prisma.cricketPlayer.findMany({
-    where: isNoRtmExpansionTeam(teamCode)
-      ? { defaultTeamCode: null, auctionSet: { not: ICON_AUCTION_SET } }
-      : { defaultTeamCode: teamCode, auctionSet: { not: ICON_AUCTION_SET } },
+  const allNonIcons = await prisma.cricketPlayer.findMany({
+    where: { auctionSet: { not: ICON_AUCTION_SET } },
     orderBy: [{ overallRating: 'desc' }, { name: 'asc' }],
+  });
+  const isExpansion = isNoRtmExpansionTeam(teamCode);
+  const players = allNonIcons.filter((p) => {
+    if (!isPlayerEligibleForLeague(p, leagueCode)) return false;
+    const assigned = getPlayerPreviousTeamCodeForLeague(p, leagueCode);
+    return isExpansion ? assigned === null : assigned === teamCode;
   });
   return {
     players,
-    sourceLabel: isNoRtmExpansionTeam(teamCode)
+    sourceLabel: isExpansion
       ? 'Unassigned Auction Pool (Expansion Picks • No RTMs)'
-      : `Previous IPL Season ${teamCode} Squad`,
+      : `Previous ${leagueCode} ${teamCode} Squad`,
   };
 }
 
 export async function findPlayerPreviousTeamCode(
   seasonId: string,
   playerId: string,
-  defaultTeamCode: string | null
+  defaultTeamCode: string | null,
+  playerSlug?: string
 ): Promise<string | null> {
   const season = await prisma.leagueSeason.findUnique({ where: { id: seasonId } });
+  const leagueCode = (season as any)?.leagueCode || 'IPL';
   if (season && season.seasonNumber > 1) {
     const prevSeason = await prisma.leagueSeason.findFirst({
-      where: { guildId: season.guildId, seasonNumber: season.seasonNumber - 1 },
+      where: { guildId: season.guildId, leagueCode, seasonNumber: season.seasonNumber - 1 },
     });
     if (prevSeason) {
       const prevRow = await prisma.teamRosterPlayer.findUnique({
@@ -79,7 +87,14 @@ export async function findPlayerPreviousTeamCode(
       if (prevRow) return prevRow.team.code;
     }
   }
-  return defaultTeamCode;
+  if (playerSlug) {
+    return getPlayerPreviousTeamCodeForLeague({ slug: playerSlug, defaultTeamCode }, leagueCode);
+  }
+  const dbPlayer = await prisma.cricketPlayer.findUnique({
+    where: { id: playerId },
+    select: { slug: true, defaultTeamCode: true },
+  });
+  return dbPlayer ? getPlayerPreviousTeamCodeForLeague(dbPlayer, leagueCode) : defaultTeamCode;
 }
 
 export async function retainPlayerForTeam(opts: {
@@ -150,7 +165,7 @@ export async function retainPlayerForTeam(opts: {
     };
   }
 
-  const prevCode = await findPlayerPreviousTeamCode(season.id, player.id, player.defaultTeamCode);
+  const prevCode = await findPlayerPreviousTeamCode(season.id, player.id, player.defaultTeamCode, player.slug);
   const isExpansionTeam = isNoRtmExpansionTeam(team.code);
   const allowedByExpansionPool = isExpansionTeam && prevCode === null;
   if (prevCode !== team.code && !allowedByExpansionPool) {
@@ -190,13 +205,14 @@ export async function retainPlayerForTeam(opts: {
       };
     }
 
-    // Strict IRL IPL bucket check: 3 Capped Indians + 1 Foreigner + 1 Uncapped Indian = 5 slots
-    const bucket = classifyCoreRetentionBucket(player);
+    // Strict IRL retention bucket check
+    const leagueCode = (season as any).leagueCode || 'IPL';
+    const bucket = classifyCoreRetentionBucket(player, leagueCode);
     let cappedIndCount = 0;
     let overseasCount = 0;
     let uncappedIndCount = 0;
     for (const r of retainedList) {
-      const b = classifyCoreRetentionBucket(r.player);
+      const b = classifyCoreRetentionBucket(r.player, leagueCode);
       if (b === 'CAPPED_IND') cappedIndCount++;
       else if (b === 'OVERSEAS') overseasCount++;
       else uncappedIndCount++;
@@ -431,14 +447,15 @@ export function computeTeamRtmAvailabilityFromRoster(opts: {
   rtmCardsLeft: number;
   rtmEnabled: boolean;
   maxOverseasRetentions: number;
-  roster: Array<{ acquiredVia: string; player: { isOverseas: boolean; isUncapped: boolean } }>;
+  leagueCode?: string | null;
+  roster: Array<{ acquiredVia: string; player: { isOverseas: boolean; isUncapped: boolean; country?: string | null } }>;
 }): TeamRtmSlotAvailability {
   const core = opts.roster.filter((r) => r.acquiredVia === 'RETENTION' || r.acquiredVia === 'RTM');
   let cappedIndUsed = 0;
   let overseasUsed = 0;
   let uncappedIndUsed = 0;
   for (const r of core) {
-    const b = classifyCoreRetentionBucket(r.player);
+    const b = classifyCoreRetentionBucket(r.player, opts.leagueCode);
     if (b === 'CAPPED_IND') cappedIndUsed++;
     else if (b === 'OVERSEAS') overseasUsed++;
     else uncappedIndUsed++;

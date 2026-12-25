@@ -22,7 +22,7 @@ import { renderFieldSettingMap } from '../renderers/cricketGifRenderer.js';
 import { assignBowlerToOvers, assignTeamLeadershipRole, autoConfigurePlayingXi, buildAutoPlayingXi, deleteTacticsPreset, loadTacticsPreset, parseJsonIdList, parseTeamTactics, renameTacticsPreset, reorderPlayingXiPlayer, resetTeamTacticsToDefault, resolveAuthorizedTeam, resolvePlannedOverTactics, saveTacticsPreset, setBatterTacticalPlan, setBowlerTacticalPlan, setImpactSubsFromIds, setOppositionMatchupPlan, setPlayingXiFromIds, setSituationalImpactPlan, swapPlayingXiPlayers, updateTeamTactics, } from '../services/squadService.js';
 import { cancelFacilitySession, hydrateRosterWithBoosts, startMedicalSession, startTrainingSession, } from '../services/facilityService.js';
 import { buildCoManagerPanelPayload, buildLineupBuilderPayload, buildLineupCardPayload, buildMedicalRoomPayload, buildTacticsMessagePayload, buildTrainingRoomPayload, cmdCoManagerAdvisor, cmdCoManagerAssign, cmdCoManagerLeave, cmdCoManagerPanel, cmdCoManagerRemove, cmdCoManagerWork, cmdForm, cmdGuide, cmdHelp, cmdIconBoard, cmdIconList, cmdIconPick, cmdIconRelease, cmdIconToggle, cmdLeagueAutoUnlock, cmdLeagueList, cmdLeagueSetup, cmdLeagueSwitch, cmdLeagueUnlock, cmdLineupAuto, cmdLineupBuilder, cmdLineupLeadership, cmdLineupSet, cmdLineupView, cmdMedicalRoom, cmdPlayerSearch, cmdPlayerView, cmdRegister, cmdRelease, cmdRetain, cmdRetainables, cmdRetentionsList, cmdSetup, cmdSquad, cmdStaffDirectory, cmdTactics, cmdTrainingRoom, cmdAnalyzer, cmdTeamInfo, cmdTeams, cmdTradeList, cmdTradePropose, cmdTradeRespond, computeBalancedOverBowlerPlan, } from '../handlers/leagueHandlers.js';
-import { buildMatchdaySchedulePayload, buildTeamFixturesPayload, cmdAuctionBidder, cmdAuctionCallPlayer, cmdAuctionContinue, cmdAuctionHelper, cmdAuctionNext, cmdAuctionNominate, cmdAuctionPause, cmdAuctionPick, cmdAuctionPoolMode, cmdAuctionPools, cmdAuctionRoomLock, cmdAuctionSneakPeek, cmdAuctionSold, cmdAuctionStart, cmdAuctionStatus, cmdAuctionStop, cmdAuctionTimer, cmdAuctionUnsold, cmdBid, cmdCaps, cmdFantasyLb, cmdFantasyMy, cmdFantasyPick, cmdH2H, cmdLineupLock, cmdMatchFriendly, cmdMatchScorecard, cmdMatchSim, cmdMatchSimMatchday, cmdMatchStop, cmdMatchdayDigest, cmdOdds, cmdPredictLeaderboard, cmdPredictPlace, cmdPredictWallet, cmdQuiz, cmdRecords, cmdScheduleAutopilot, cmdScheduleAutoSeason, cmdScheduleBracket, cmdScheduleCalendar, cmdScheduleGenerate, cmdScheduleGroups, cmdScheduleList, cmdSchedulePlayoffs, cmdSchedulePostpone, cmdScheduleSetGroup, cmdScheduleSetTime, cmdStandings, cmdSuperOver, cmdChallenge, cmdDaily, } from '../handlers/auctionAndMatchHandlers.js';
+import { buildMatchdaySchedulePayload, buildTeamFixturesPayload, cmdAuctionBidder, cmdAuctionCallPlayer, cmdAuctionContinue, cmdAuctionHelper, cmdAuctionNext, cmdAuctionNominate, cmdAuctionPause, cmdAuctionPick, cmdAuctionPoolMode, cmdAuctionPools, cmdAuctionRoomLock, cmdAuctionRtm, cmdAuctionSneakPeek, cmdAuctionSold, cmdAuctionStart, cmdAuctionStatus, cmdAuctionStop, cmdAuctionTimer, cmdAuctionUnsold, cmdBid, cmdCaps, cmdFantasyLb, cmdFantasyMy, cmdFantasyPick, cmdH2H, cmdLineupLock, cmdMatchFriendly, cmdMatchScorecard, cmdMatchSim, cmdMatchSimMatchday, cmdMatchStop, cmdMatchdayDigest, cmdOdds, cmdPredictLeaderboard, cmdPredictPlace, cmdPredictWallet, cmdQuiz, cmdRecords, cmdScheduleAutopilot, cmdScheduleAutoSeason, cmdScheduleBracket, cmdScheduleCalendar, cmdScheduleGenerate, cmdScheduleGroups, cmdScheduleList, cmdSchedulePlayoffs, cmdSchedulePostpone, cmdScheduleSetGroup, cmdScheduleSetTime, cmdStandings, cmdSuperOver, cmdChallenge, cmdDaily, } from '../handlers/auctionAndMatchHandlers.js';
 import { cmdAdminAdvisor, cmdAdminAntiPing, cmdAdminAssign, cmdAdminAssistant, cmdAdminAuctioneer, cmdAdminAuctioneerRole, cmdAdminAutoFillSquads, cmdAdminFormEmojis, cmdAdminFriendlyHost, cmdAdminFriendlyRole, cmdAdminLoadEftp, cmdAdminLockRetentions, cmdAdminMegaAuction, cmdAdminNewSeason, cmdAdminNewspaper, cmdAdminPostDocs, cmdAdminPostGuide, cmdAdminPostOwner, cmdAdminPurse, cmdOwnerHelp, cmdAdminRegistration, cmdAdminResetAuction, cmdAdminResetMatches, cmdAdminSack, cmdAdminSetLogo, cmdAdminStimulus, cmdAdminTradeDeadline, cmdAdminTrades, } from '../handlers/adminHandlers.js';
 function resolveInitialSlashEphemeral(interaction) {
     const cmd = interaction.commandName;
@@ -191,7 +191,8 @@ export async function onInteractionCreate(interaction) {
                         select: { staffRoleId: true, auctioneerRoleId: true },
                     });
                     const allowAuctioneerInHall = interaction.commandName === 'auction' &&
-                        isAuctioneerOrAdmin(interaction, cfgPerm?.staffRoleId, cfgPerm?.auctioneerRoleId);
+                        (interaction.options.getSubcommand(false) === 'rtm' ||
+                            isAuctioneerOrAdmin(interaction, cfgPerm?.staffRoleId, cfgPerm?.auctioneerRoleId));
                     if (!allowAuctioneerInHall) {
                         await interaction
                             .editReply({
@@ -295,6 +296,7 @@ export async function onInteractionCreate(interaction) {
                             role: interaction.options.getString('role') || undefined,
                             origin: interaction.options.getString('origin') || undefined,
                             set: interaction.options.getString('set') || undefined,
+                            league: interaction.options.getString('league') || undefined,
                         });
                     }
                     return;
@@ -356,6 +358,9 @@ export async function onInteractionCreate(interaction) {
                     }
                     else if (sub === 'sneakpeek') {
                         await cmdAuctionSneakPeek(interaction, interaction.options.getString('set') || undefined);
+                    }
+                    else if (sub === 'rtm') {
+                        await cmdAuctionRtm(interaction, interaction.options.getString('action', true), interaction.options.getString('league') || undefined);
                     }
                     else if (sub === 'pools') {
                         await cmdAuctionPools(interaction, interaction.options.getString('pool') || undefined);

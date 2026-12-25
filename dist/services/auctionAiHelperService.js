@@ -1,6 +1,7 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, StringSelectMenuBuilder, } from 'discord.js';
 import { prisma } from '../database/prisma.js';
 import { AUCTION_SET_LABELS, DEFAULT_MIN_RESERVE_PER_EMPTY_SLOT_LAKHS, ICON_AUCTION_SET, computeMaxSafeSpendLakhs, isNoRtmExpansionTeam, } from '../config/constants.js';
+import { isPlayerEligibleForLeague } from '../config/leagueEligibility.js';
 import { formatLakhs, formatPlayerRoleTag } from '../utils/formatters.js';
 export async function analyzeTeamAuctionState(seasonId, teamId) {
     const [season, team, rosterRows] = await Promise.all([
@@ -219,7 +220,8 @@ export function evaluatePlayerFitForTeam(analysis, player, currentLotBidLakhs = 
     };
 }
 export async function getSmartCandidatePoolPlayers(seasonId, teamCode, opts) {
-    const [ownedRows, activeOrQueued, unsoldLots] = await Promise.all([
+    const [seasonMeta, ownedRows, activeOrQueued, unsoldLots] = await Promise.all([
+        prisma.leagueSeason.findUnique({ where: { id: seasonId }, select: { leagueCode: true } }),
         prisma.teamRosterPlayer.findMany({ where: { seasonId }, select: { playerId: true } }),
         prisma.auctionLot.findMany({
             where: { seasonId, status: { in: ['QUEUED', 'ACTIVE'] } },
@@ -230,20 +232,25 @@ export async function getSmartCandidatePoolPlayers(seasonId, teamCode, opts) {
             include: { player: true },
         }),
     ]);
+    const leagueCode = seasonMeta?.leagueCode || 'IPL';
     const ownedSet = new Set(ownedRows.map((r) => r.playerId));
     if (opts?.onlyUnsold) {
         const filtered = unsoldLots
-            .filter((l) => !ownedSet.has(l.playerId) && (!opts.maxBasePriceLakhs || l.player.basePriceLakhs <= opts.maxBasePriceLakhs))
+            .filter((l) => !ownedSet.has(l.playerId) &&
+            isPlayerEligibleForLeague(l.player, leagueCode) &&
+            (!opts.maxBasePriceLakhs || l.player.basePriceLakhs <= opts.maxBasePriceLakhs))
             .map((l) => ({ player: l.player, auctionSet: l.auctionSet, status: 'UNSOLD' }));
         return { sourceLabel: 'Unsold Pool', items: filtered };
     }
     if (activeOrQueued.length > 0) {
         const filtered = activeOrQueued
-            .filter((l) => !ownedSet.has(l.playerId) && (!opts?.maxBasePriceLakhs || l.player.basePriceLakhs <= opts.maxBasePriceLakhs))
+            .filter((l) => !ownedSet.has(l.playerId) &&
+            isPlayerEligibleForLeague(l.player, leagueCode) &&
+            (!opts?.maxBasePriceLakhs || l.player.basePriceLakhs <= opts.maxBasePriceLakhs))
             .map((l) => ({ player: l.player, auctionSet: l.auctionSet, status: l.status }));
         return { sourceLabel: 'Upcoming Auction Pools', items: filtered };
     }
-    const allUnowned = await prisma.cricketPlayer.findMany({
+    const allUnownedRaw = await prisma.cricketPlayer.findMany({
         where: {
             id: { notIn: Array.from(ownedSet) },
             auctionSet: { not: ICON_AUCTION_SET },
@@ -251,6 +258,7 @@ export async function getSmartCandidatePoolPlayers(seasonId, teamCode, opts) {
         },
         orderBy: [{ overallRating: 'desc' }],
     });
+    const allUnowned = allUnownedRaw.filter((p) => isPlayerEligibleForLeague(p, leagueCode));
     // Pre-auction: expansion teams (KTK / RPS) draft from Unassigned Pools
     const isExpansion = isNoRtmExpansionTeam(teamCode);
     return {

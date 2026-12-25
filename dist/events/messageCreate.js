@@ -1,13 +1,13 @@
 import { resolveAuctionSetKey } from '../config/constants.js';
 import { FRANCHISE_MAP } from '../config/teams.js';
 import { prisma } from '../database/prisma.js';
-import { beginPendingAuctionBid, getPendingSeasonIdForChannel, placeAuctionBid, } from '../services/auctionService.js';
+import { beginPendingAuctionBid, getActiveRtmSessionForChannel, getPendingSeasonIdForChannel, handleRtmTextResponse, placeAuctionBid, } from '../services/auctionService.js';
 import { handleCricVerseGitPull, handleCricVerseGitPullBack } from '../services/gitService.js';
 import { enforceOwnerAntiPingOnMessage } from '../services/antiPingService.js';
 import { GENERAL_COMMANDS_LOCKED_MSG, isAuctionHallChannel, isAuctioneerOrAdmin, isGeneralChannel, isGeneralCommandAttempt, isOwnerUser, } from '../utils/discordHelpers.js';
 import { logger } from '../utils/logger.js';
 import { cmdCoManagerAdvisor, cmdCoManagerAssign, cmdCoManagerLeave, cmdCoManagerPanel, cmdCoManagerRemove, cmdCoManagerWork, cmdForm, cmdGuide, cmdHelp, cmdIconBoard, cmdIconList, cmdIconPick, cmdIconRelease, cmdIconToggle, cmdLeagueAutoUnlock, cmdLeagueList, cmdLeagueSetup, cmdLeagueSwitch, cmdLeagueUnlock, cmdLineupAuto, cmdLineupBuilder, cmdLineupLeadership, cmdLineupSet, cmdLineupView, cmdMedicalRoom, cmdPlayerSearch, cmdPlayerView, cmdRegister, cmdRelease, cmdRetain, cmdRetainables, cmdRetentionsList, cmdSetup, cmdSquad, cmdStaffDirectory, cmdTactics, cmdAnalyzer, parseAnalyzerPrefixArgs, parseTrainingPrefixArgs, cmdTeamInfo, cmdTeams, cmdTradeList, cmdTradePropose, cmdTradeRespond, cmdTrainingRoom, } from '../handlers/leagueHandlers.js';
-import { cmdAuctionBidder, cmdAuctionCallPlayer, cmdAuctionContinue, cmdAuctionHelper, cmdAuctionNext, cmdAuctionNominate, cmdAuctionPause, cmdAuctionPick, cmdAuctionPoolMode, cmdAuctionPools, cmdAuctionRoomLock, cmdAuctionSneakPeek, cmdAuctionSold, cmdAuctionStart, cmdAuctionStatus, cmdAuctionStop, cmdAuctionTimer, cmdAuctionUnsold, cmdBid, cmdCaps, cmdChallenge, cmdDaily, cmdFantasyLb, cmdFantasyMy, cmdFantasyPick, cmdH2H, cmdLineupLock, cmdMatchFriendly, cmdMatchScorecard, cmdMatchSim, cmdMatchSimMatchday, cmdMatchStop, cmdMatchdayDigest, cmdOdds, cmdPredictLeaderboard, cmdPredictPlace, cmdPredictWallet, cmdQuiz, cmdRecords, cmdScheduleAutopilot, cmdScheduleAutoSeason, cmdScheduleBracket, cmdScheduleCalendar, cmdScheduleGenerate, cmdScheduleGroups, cmdScheduleList, cmdSchedulePlayoffs, cmdSchedulePostpone, cmdScheduleSetGroup, cmdScheduleSetTime, cmdStandings, cmdSuperOver, } from '../handlers/auctionAndMatchHandlers.js';
+import { cmdAuctionBidder, cmdAuctionCallPlayer, cmdAuctionContinue, cmdAuctionHelper, cmdAuctionNext, cmdAuctionNominate, cmdAuctionPause, cmdAuctionPick, cmdAuctionPoolMode, cmdAuctionPools, cmdAuctionRoomLock, cmdAuctionRtm, cmdAuctionSneakPeek, cmdAuctionSold, cmdAuctionStart, cmdAuctionStatus, cmdAuctionStop, cmdAuctionTimer, cmdAuctionUnsold, cmdBid, cmdCaps, cmdChallenge, cmdDaily, cmdFantasyLb, cmdFantasyMy, cmdFantasyPick, cmdH2H, cmdLineupLock, cmdMatchFriendly, cmdMatchScorecard, cmdMatchSim, cmdMatchSimMatchday, cmdMatchStop, cmdMatchdayDigest, cmdOdds, cmdPredictLeaderboard, cmdPredictPlace, cmdPredictWallet, cmdQuiz, cmdRecords, cmdScheduleAutopilot, cmdScheduleAutoSeason, cmdScheduleBracket, cmdScheduleCalendar, cmdScheduleGenerate, cmdScheduleGroups, cmdScheduleList, cmdSchedulePlayoffs, cmdSchedulePostpone, cmdScheduleSetGroup, cmdScheduleSetTime, cmdStandings, cmdSuperOver, } from '../handlers/auctionAndMatchHandlers.js';
 import { cmdAdminAdvisor, cmdAdminAdvisorAllow, cmdAdminAntiPing, cmdAdminAssign, cmdAdminAssistant, cmdAdminAuctioneer, cmdAdminAuctioneerRole, cmdAdminAutoFillSquads, cmdAdminFormEmojis, cmdAdminFriendlyHost, cmdAdminFriendlyRole, cmdAdminLoadEftp, cmdAdminLockRetentions, cmdAdminMegaAuction, cmdAdminNewSeason, cmdAdminNewspaper, cmdAdminPostDocs, cmdAdminPostGuide, cmdAdminPostOwner, cmdAdminPurse, cmdOwnerHelp, cmdAdminRegistration, cmdAdminResetAuction, cmdAdminResetMatches, cmdAdminSack, cmdAdminSetLogo, cmdAdminStimulus, cmdAdminTradeDeadline, cmdAdminTrades, } from '../handlers/adminHandlers.js';
 const PREFIX = '-';
 const AUCTION_CHAT_BID_REGEX = /^₹?\s*(\d+(?:\.\d+)?)\s*(?:cr|crores?|l|lakhs?)?$/i;
@@ -49,6 +49,41 @@ async function tryHandleAuctionChatBid(message, content) {
     if (!content || message.attachments.size > 0 || message.stickers.size > 0) {
         return 'NOT_A_BID';
     }
+    const memberRoleIds = message.member ? Array.from(message.member.roles.cache.keys()) : [];
+    if (getActiveRtmSessionForChannel(message.channelId)) {
+        const rtmOutcome = await handleRtmTextResponse({
+            client: message.client,
+            channelId: message.channelId,
+            userId: message.author.id,
+            isAdmin: false,
+            memberRoleIds,
+            text: content,
+        });
+        if (rtmOutcome === 'ACCEPTED') {
+            await message.react('🪪').catch(() => { });
+            return 'ACCEPTED';
+        }
+        if (rtmOutcome === 'REJECTED') {
+            return 'REJECTED';
+        }
+    }
+    else if (/^(?:yes|y|rtm|use|match|no|n|pass|decline|hold|stay|keep|\+\d)/i.test(content)) {
+        const rtmOutcome = await handleRtmTextResponse({
+            client: message.client,
+            channelId: message.channelId,
+            userId: message.author.id,
+            isAdmin: false,
+            memberRoleIds,
+            text: content,
+        });
+        if (rtmOutcome === 'ACCEPTED') {
+            await message.react('🪪').catch(() => { });
+            return 'ACCEPTED';
+        }
+        if (rtmOutcome === 'REJECTED') {
+            return 'REJECTED';
+        }
+    }
     if (!AUCTION_CHAT_BID_REGEX.test(content)) {
         return 'NOT_A_BID';
     }
@@ -66,7 +101,6 @@ async function tryHandleAuctionChatBid(message, content) {
             seasonId = activeLot.seasonId;
             releasePending = beginPendingAuctionBid(seasonId);
         }
-        const memberRoleIds = message.member ? Array.from(message.member.roles.cache.keys()) : [];
         const res = await placeAuctionBid({
             client: message.client,
             seasonId,
@@ -116,20 +150,35 @@ export async function onMessageCreate(message) {
                 return;
         }
         else {
-            const hallCmd = content.slice(PREFIX.length).trim().split(/\s+/)[0]?.toLowerCase() || '';
+            const hallParts = content.slice(PREFIX.length).trim().split(/\s+/);
+            const hallCmd = hallParts[0]?.toLowerCase() || '';
+            const isRtmWrite = hallCmd === 'rtm' || (hallCmd === 'auction' && hallParts[1]?.toLowerCase() === 'rtm');
             const isAuctionControlCmd = [
                 'auction',
                 'call',
                 'auctionplayer',
                 'bid',
+                'sold',
+                'unsold',
+                'pause',
+                'continue',
+                'resume',
+                'next',
+                'nextpool',
+                'halt',
+                'reauction',
+                'poolmode',
             ].includes(hallCmd);
-            if (isAuctionControlCmd) {
+            if (isRtmWrite) {
+                // Authorized RTM bidder check is enforced inside handleRtmWriteCommand
+            }
+            else if (isAuctionControlCmd) {
                 const cfg = await prisma.guildConfig.findUnique({
                     where: { guildId: message.guild.id },
                     select: { staffRoleId: true, auctioneerRoleId: true },
                 });
                 if (isAuctioneerOrAdmin(message, cfg?.staffRoleId, cfg?.auctioneerRoleId)) {
-                    // Auctioneers / Admins may run -auction / -call directly inside auction halls
+                    // Auctioneers / Admins may run auction write fallbacks directly inside auction halls
                 }
                 else {
                     await message.delete().catch(() => { });
@@ -505,11 +554,57 @@ export async function onMessageCreate(message) {
                 else if (sub === 'pools' || sub === 'pool') {
                     await cmdAuctionPools(message, args.join(' ') || undefined);
                 }
+                else if (sub === 'rtm') {
+                    await cmdAuctionRtm(message, args.join(' ') || undefined);
+                }
+                else if (sub === 'nextpool') {
+                    await cmdAuctionContinue(message, args.join(' ') || undefined);
+                }
+                else if (sub === 'halt') {
+                    await cmdAuctionStop(message);
+                }
+                else if (sub === 'reauction') {
+                    await cmdAuctionUnsold(message, args[0] || 'nominated');
+                }
                 else {
                     await cmdAuctionStatus(message);
                 }
                 return;
             }
+            case 'rtm':
+                await cmdAuctionRtm(message, args.join(' ') || undefined);
+                return;
+            case 'sold':
+                await cmdAuctionSold(message);
+                return;
+            case 'unsold':
+                await cmdAuctionUnsold(message, args[0] || undefined);
+                return;
+            case 'pause':
+                await cmdAuctionPause(message);
+                return;
+            case 'continue':
+            case 'resume':
+            case 'nextpool':
+                await cmdAuctionContinue(message, args.join(' ') || undefined);
+                return;
+            case 'next': {
+                const rawNext = args.join(' ').trim();
+                const asSet = rawNext ? resolveAuctionSetKey(rawNext) : null;
+                if (asSet) {
+                    await cmdAuctionNext(message, undefined, asSet);
+                }
+                else {
+                    await cmdAuctionNext(message, rawNext || undefined);
+                }
+                return;
+            }
+            case 'halt':
+                await cmdAuctionStop(message);
+                return;
+            case 'reauction':
+                await cmdAuctionUnsold(message, args[0] || 'nominated');
+                return;
             case 'call':
             case 'auctionplayer':
                 await cmdAuctionCallPlayer(message, args.join(' ') || undefined);

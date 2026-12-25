@@ -1,3 +1,4 @@
+import { isPlayerOverseasForLeague } from './teams.js';
 export const DEFAULT_TOTAL_PURSE_LAKHS = 9000; // ₹90.00 Cr
 export const DEFAULT_MAX_RETENTIONS = 5; // 3 Capped Indians + 1 Overseas + 1 Uncapped Indian (or unused slots -> RTM)
 export const DEFAULT_MAX_CAPPED_INDIAN_RETENTIONS = 3;
@@ -24,8 +25,11 @@ export const EXPANSION_POOL_RETENTION_TEAMS = new Set(['KTK', 'RPS']);
 export function isNoRtmExpansionTeam(teamCode) {
     return Boolean(teamCode && EXPANSION_POOL_RETENTION_TEAMS.has(teamCode.trim().toUpperCase()));
 }
-export function classifyCoreRetentionBucket(player) {
-    if (player.isOverseas)
+export function classifyCoreRetentionBucket(player, leagueCode) {
+    const overseas = player.country
+        ? isPlayerOverseasForLeague(player.country, leagueCode || 'IPL')
+        : player.isOverseas;
+    if (overseas)
         return 'OVERSEAS';
     if (player.isUncapped)
         return 'UNCAPPED_IND';

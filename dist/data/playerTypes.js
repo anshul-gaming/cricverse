@@ -69,6 +69,8 @@ export function definePlayer(input) {
         isUncapped: Boolean(input.isUncapped),
         age: input.age,
         defaultTeamCode: input.defaultTeamCode ?? null,
+        leagueCodes: input.leagueCodes,
+        leagueTeams: input.leagueTeams,
         auctionSet: input.auctionSet,
         basePriceLakhs: input.basePriceLakhs,
         primaryRole: input.primaryRole,

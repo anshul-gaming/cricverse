@@ -12,7 +12,7 @@ import { findPlayerByQuery } from '../services/playerService.js';
 import { computeTeamRtmAvailabilityFromRoster } from '../services/retentionService.js';
 import { getTeamWithSquad, resolveAuthorizedTeam } from '../services/squadService.js';
 import { buildAuctionHelperMessagePayload, } from '../services/auctionAiHelperService.js';
-import { autoNominateAiUnsoldForTeam, buildAdminPlayerCallPanelPayload, buildAuctionPoolForSeason, buildUnsoldNominationPanelPayload, buildUnsoldNominationsBoardEmbed, continueAuction, getAuctionPoolDetail, getAuctionPoolsOverview, getAuctionSetSneakPeek, launchNominatedUnsoldReauction, nominateUnsoldPlayerForTeam, placeAuctionBid, removeUnsoldNominationForTeam, settleActiveLot, startNextQueuedLot, stopAuctionMidRun, togglePauseAuction, } from '../services/auctionService.js';
+import { autoNominateAiUnsoldForTeam, buildAdminPlayerCallPanelPayload, buildAuctionPoolForSeason, buildUnsoldNominationPanelPayload, buildUnsoldNominationsBoardEmbed, continueAuction, getAuctionPoolDetail, getAuctionPoolsOverview, getAuctionSetSneakPeek, handleRtmWriteCommand, launchNominatedUnsoldReauction, nominateUnsoldPlayerForTeam, placeAuctionBid, removeUnsoldNominationForTeam, settleActiveLot, startNextQueuedLot, stopAuctionMidRun, togglePauseAuction, } from '../services/auctionService.js';
 import { buildPoolPickerPanelPayload, buildPoolShortlistBoardEmbed, clearMyPoolPicks, isSeasonPickedOnlyMode, pickOrTogglePlayerInPool, setSeasonPickedOnlyMode, } from '../services/poolPickService.js';
 import { autoScheduleEverythingForSeason, cascadePendingFixtureTimestamps, computeNextEveningKickoff, formatFixtureStageLabel, generatePlayoffsForSeason, generateSeasonSchedule, getGroupedStandings, getSeasonLeaderboards, getSeasonPlayoffBracketSnapshot, parseIstClock, postponeSeasonSchedule, publishSeasonCalendarToChannel, resolveActiveMatchday, runScheduledOrFriendlyMatch, setSeasonFirstMatchTime, } from '../services/tournamentService.js';
 import { renderIplFixturesOrResultsCard, renderIplPlayoffBracketCard, renderIplTableCard, } from '../renderers/tableAndFixturesRenderer.js';
@@ -323,6 +323,31 @@ export async function cmdAuctionStatus(src, leagueArg) {
         .addFields({ name: 'State', value: `**${state?.status || 'IDLE'}** • Timer: **${state?.autoTimerSeconds || 25}s**`, inline: true }, { name: 'Pool Counts', value: `Queued: **${queuedCount}** • Sold: **${soldCount}** • Unsold: **${unsoldCount}**`, inline: true }, { name: 'Active Lot', value: activeText }, { name: '💰 Team Purses', value: purseLines });
     await replySource(src, { embeds: [embed] });
 }
+export async function cmdAuctionRtm(src, actionArg, leagueArg) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId)
+        return;
+    const user = getSourceUser(src);
+    const roleIds = extractMemberRoleIds(src);
+    const { config, season } = await resolveLeagueSeasonForContext({
+        guildId,
+        channelId: src.channelId,
+        teamOrLeagueInput: leagueArg,
+        userId: user.id,
+        memberRoleIds: roleIds,
+        preferUserTeam: !leagueArg,
+    });
+    const admin = isAuctioneerOrAdmin(src, config.staffRoleId, config.auctioneerRoleId);
+    const res = await handleRtmWriteCommand({
+        client: src.client,
+        seasonId: season.id,
+        userId: user.id,
+        isAdmin: admin,
+        memberRoleIds: roleIds,
+        actionArg,
+    });
+    await replySource(src, { content: res.message, ephemeral: !res.success });
+}
 export async function cmdAuctionPause(src, leagueArg) {
     const guildId = getSourceGuildId(src);
     if (!guildId)
@@ -458,7 +483,20 @@ export async function cmdAuctionHelper(src, playerQuery, teamArg) {
     await deferIfSlash(src, outsideWarRoom);
     let playerFocus = null;
     let initialTab = 'OVERVIEW';
-    if (playerQuery?.trim()) {
+    const tabRaw = playerQuery?.trim().toLowerCase();
+    if (tabRaw === 'overview' || tabRaw === 'gaps' || tabRaw === 'budget') {
+        initialTab = 'OVERVIEW';
+    }
+    else if (tabRaw === 'targets' || tabRaw === 'target') {
+        initialTab = 'TARGETS';
+    }
+    else if (tabRaw === 'bargains' || tabRaw === 'steals' || tabRaw === 'cheap') {
+        initialTab = 'BARGAINS';
+    }
+    else if (tabRaw === 'active' || tabRaw === 'lot' || tabRaw === 'current') {
+        initialTab = 'ACTIVE_LOT';
+    }
+    else if (playerQuery?.trim()) {
         playerFocus = await findPlayerByQuery(playerQuery.trim());
         if (!playerFocus) {
             await replySource(src, {
@@ -1533,7 +1571,7 @@ export async function cmdAuctionPools(src, poolArg, leagueArg) {
     const unsoldLines = [];
     for (const item of detail.items) {
         const p = item.player;
-        const flag = p.isOverseas ? '✈️' : '🇮🇳';
+        const flag = formatLeagueOriginFlag(p.country, season.leagueCode);
         const tag = `${roleShort[p.primaryRole] || p.primaryRole} • ${p.overallRating}`;
         const pickMark = item.isPicked ? ' 🎯' : '';
         if (item.roster?.acquiredVia === 'RETENTION') {

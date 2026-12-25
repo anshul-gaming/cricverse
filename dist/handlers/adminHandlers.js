@@ -1,7 +1,8 @@
 import { EmbedBuilder } from 'discord.js';
 import { prisma } from '../database/prisma.js';
 import { AKASH_CHOPRA_MEGA_AUCTION_TAKE, DEFAULT_MIN_RESERVE_PER_EMPTY_SLOT_LAKHS, } from '../config/constants.js';
-import { resolveTeamCode } from '../config/teams.js';
+import { isPlayerEligibleForLeague } from '../config/leagueEligibility.js';
+import { isPlayerOverseasForLeague, resolveTeamCode } from '../config/teams.js';
 import { formatLakhs, parseCurrencyToLakhs } from '../utils/formatters.js';
 import { deferIfSlash, getSourceGuildId, getSourceUser, isAuctioneerOrAdmin, isOwnerUser, isStaffOrAdmin, replySource, } from '../utils/discordHelpers.js';
 import { toggleOwnerAntiPing } from '../services/antiPingService.js';
@@ -218,18 +219,19 @@ export async function cmdAdminAutoFillSquads(src) {
         select: { playerId: true },
     });
     const takenIds = new Set(owned.map((o) => o.playerId));
+    const leagueCode = state.season.leagueCode || 'IPL';
     const pool = await prisma.cricketPlayer.findMany({
         orderBy: [{ overallRating: 'desc' }],
     });
-    const available = pool.filter((p) => !takenIds.has(p.id));
+    const available = pool.filter((p) => !takenIds.has(p.id) && isPlayerEligibleForLeague(p, leagueCode));
     let addedTotal = 0;
     for (const team of teams) {
         let currCount = team.roster.length;
-        let currOs = team.roster.filter((r) => r.player.isOverseas).length;
+        let currOs = team.roster.filter((r) => isPlayerOverseasForLeague(r.player.country, leagueCode)).length;
         let remPurse = team.totalPurseLakhs - team.spentLakhs;
         while (currCount < state.season.minSquadSize) {
             const idx = available.findIndex((p) => {
-                if (p.isOverseas && currOs >= state.season.maxOverseasSquad)
+                if (isPlayerOverseasForLeague(p.country, leagueCode) && currOs >= state.season.maxOverseasSquad)
                     return false;
                 const price = Math.min(p.basePriceLakhs, Math.max(DEFAULT_MIN_RESERVE_PER_EMPTY_SLOT_LAKHS, remPurse));
                 return remPurse >= price;
@@ -252,7 +254,7 @@ export async function cmdAdminAutoFillSquads(src) {
                 data: { spentLakhs: { increment: price } },
             });
             currCount++;
-            if (picked.isOverseas)
+            if (isPlayerOverseasForLeague(picked.country, leagueCode))
                 currOs++;
             remPurse -= price;
             addedTotal++;

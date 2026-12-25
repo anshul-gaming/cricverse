@@ -161,7 +161,8 @@ export function buildSlashCommands() {
             .setDescription('Indian or Overseas')
             .setRequired(false)
             .addChoices({ name: 'Indian', value: 'INDIAN' }, { name: 'Overseas', value: 'OVERSEAS' }))
-            .addStringOption((o) => o.setName('set').setDescription('Auction set').setRequired(false).addChoices(...SET_CHOICES))),
+            .addStringOption((o) => o.setName('set').setDescription('Auction set').setRequired(false).addChoices(...SET_CHOICES))
+            .addStringOption((o) => o.setName('league').setDescription('Filter by league pool').setRequired(false).addChoices(...LEAGUE_CHOICES))),
         new SlashCommandBuilder()
             .setName('auction')
             .setDescription('Manage and view the live IPL Mega Auction')
@@ -259,6 +260,14 @@ export function buildSlashCommands() {
             .setName('sneakpeek')
             .setDescription('Preview 5 random upcoming players in the auction queue')
             .addStringOption((o) => o.setName('set').setDescription('Filter by auction set').setRequired(false).addChoices(...SET_CHOICES)))
+            .addSubcommand((sc) => sc
+            .setName('rtm')
+            .setDescription('Write fallback for RTM window (or simply reply yes / no / hold / +1cr in auction chat)')
+            .addStringOption((o) => o
+            .setName('action')
+            .setDescription('yes (use/match), no (pass), hold, +50l, +1cr, +2cr, or custom amount')
+            .setRequired(true))
+            .addStringOption((o) => o.setName('league').setDescription('Optional league override').setRequired(false).addChoices(...LEAGUE_CHOICES)))
             .addSubcommand((sc) => sc
             .setName('pools')
             .setDescription('View all IPL Auction Pools or inspect every player inside one pool')

@@ -23,6 +23,8 @@ export interface PlayerSeedInput {
   isUncapped?: boolean;
   age: number;
   defaultTeamCode?: string;
+  leagueCodes?: readonly string[];
+  leagueTeams?: Record<string, string>;
   auctionSet: string;
   basePriceLakhs: number;
   primaryRole: PrimaryRole;
@@ -56,6 +58,8 @@ export interface SeededPlayer {
   isUncapped: boolean;
   age: number;
   defaultTeamCode: string | null;
+  leagueCodes?: readonly string[];
+  leagueTeams?: Record<string, string>;
   auctionSet: string;
   basePriceLakhs: number;
   primaryRole: PrimaryRole;
@@ -160,6 +164,8 @@ export function definePlayer(input: PlayerSeedInput): SeededPlayer {
     isUncapped: Boolean(input.isUncapped),
     age: input.age,
     defaultTeamCode: input.defaultTeamCode ?? null,
+    leagueCodes: input.leagueCodes,
+    leagueTeams: input.leagueTeams,
     auctionSet: input.auctionSet,
     basePriceLakhs: input.basePriceLakhs,
     primaryRole: input.primaryRole,
