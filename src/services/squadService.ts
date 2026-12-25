@@ -7,6 +7,7 @@ import {
   resolveTeamCode,
 } from '../config/teams.js';
 import { findPlayerByQuery } from './playerService.js';
+import { hydrateRosterWithBoosts } from './facilityService.js';
 import { hasTeamDuty, resolveUserTeam, type CoManagerDuty } from './registrationService.js';
 import type { CricketPlayer, FranchiseTeam, TeamRosterPlayer } from '../../generated/prisma/client/client.js';
 import {
@@ -570,7 +571,7 @@ export function buildAutoPlayingXi(
 }
 
 export async function getTeamWithSquad(seasonId: string, teamCode: string) {
-  return await prisma.franchiseTeam.findUnique({
+  const team = await prisma.franchiseTeam.findUnique({
     where: { seasonId_code: { seasonId, code: teamCode } },
     include: {
       roster: {
@@ -579,6 +580,8 @@ export async function getTeamWithSquad(seasonId: string, teamCode: string) {
       },
     },
   });
+  if (!team) return null;
+  return { ...team, roster: hydrateRosterWithBoosts(team.roster) };
 }
 
 export async function resolveAuthorizedTeam(
@@ -618,7 +621,7 @@ export async function resolveAuthorizedTeam(
     if (roomTeam) {
       const roomAuth = hasTeamDuty(roomTeam, userId, requiredDuty, { isAdmin, memberRoleIds, isAdvisor });
       if (roomAuth.allowed) {
-        return { team: roomTeam };
+        return { team: { ...roomTeam, roster: hydrateRosterWithBoosts(roomTeam.roster) } };
       }
       // If an Advisor ran a Lineup/Tactics command inside a War Room without permission, show clear Advisor permission hint
       if (isAdvisor && (requiredDuty === 'LINEUP' || requiredDuty === 'TACTICS')) {

@@ -3,6 +3,7 @@ import { LEAGUE_CATALOG } from '../config/teams.js';
 import { prisma } from '../database/prisma.js';
 import { logger } from '../utils/logger.js';
 import { autoConfigurePlayingXi, parseJsonIdList } from './squadService.js';
+import { flushCompletedFacilityNotifications } from './facilityService.js';
 import { hasActiveLiveBroadcast } from './liveMatchConsole.js';
 import {
   cascadePendingFixtureTimestamps,
@@ -61,6 +62,8 @@ export async function runAutopilotTickForClient(client: Client): Promise<void> {
   if (tickRunning) return;
   tickRunning = true;
   try {
+    await flushCompletedFacilityNotifications(client).catch(() => {});
+
     const enabledSeasonsRaw = await prisma.leagueSeason.findMany({
       where: { autoPilotEnabled: true, status: { not: 'COMPLETED' } },
       select: {

@@ -89,6 +89,7 @@ model LeagueSeason {
   fantasyEntries        FantasyEntry[]
   predictions           MatchPrediction[]
   trades                PlayerTrade[]
+  facilitySessions      FacilitySession[]
   createdAt             DateTime             @default(now())
   updatedAt             DateTime             @updatedAt
 
@@ -139,6 +140,7 @@ model CricketPlayer {
   auctionLots       AuctionLot[]
   unsoldNominations UnsoldNomination[]
   seasonStats       SeasonPlayerStat[]
+  facilitySessions  FacilitySession[]
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
 
@@ -200,6 +202,7 @@ model FranchiseTeam {
   playerStats          SeasonPlayerStat[]
   proposedTrades       PlayerTrade[]      @relation("TradeProposerTeam")
   receivedTrades       PlayerTrade[]      @relation("TradeTargetTeam")
+  facilitySessions     FacilitySession[]
   createdAt            DateTime           @default(now())
   updatedAt            DateTime           @updatedAt
 
@@ -237,11 +240,13 @@ model TeamRosterPlayer {
   acquiredVia    String // RETENTION | ICON | AUCTION | RTM | ADMIN
   priceLakhs     Int
   retentionSlot  Int?
-  formTier       Int           @default(3) // 1=SLUMP(↓), 2=COLD(↘), 3=STEADY(→), 4=GOOD(↗), 5=PEAK(↑)
-  formScore      Float         @default(0)
-  recentFormJson String        @default("[]")
-  fatigueLoad    Int           @default(0)
-  createdAt      DateTime      @default(now())
+  formTier            Int               @default(3) // 1=SLUMP(↓), 2=COLD(↘), 3=STEADY(→), 4=GOOD(↗), 5=PEAK(↑)
+  formScore           Float             @default(0)
+  recentFormJson      String            @default("[]")
+  fatigueLoad         Int               @default(0)
+  statBoostsJson      String            @default("{}")
+  trainingTotalBoosts Int               @default(0)
+  createdAt           DateTime          @default(now())
 
   @@unique([seasonId, playerId])
   @@index([teamId, acquiredVia])
@@ -462,4 +467,25 @@ model PlayerTrade {
 
   @@index([seasonId, status])
   @@index([guildId, status])
+}
+
+model FacilitySession {
+  id           String        @id @default(cuid())
+  seasonId     String
+  season       LeagueSeason  @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  teamId       String
+  team         FranchiseTeam @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  playerId     String
+  player       CricketPlayer @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  facilityType String        // TRAINING | MEDICAL
+  targetStat   String?       // e.g. batPower, paceDeath, spinControl, etc.
+  status       String        @default("ACTIVE") // ACTIVE | COMPLETED | CANCELLED
+  startedAt    DateTime      @default(now())
+  completesAt  DateTime
+  notified     Boolean       @default(false)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([teamId, facilityType, status])
+  @@index([status, completesAt])
 }

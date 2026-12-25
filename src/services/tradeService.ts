@@ -789,9 +789,17 @@ export async function respondToPlayerTrade(opts: {
       },
     });
 
-    // Auto-expire any other PENDING trade touching the players just moved
+    // Auto-expire any other PENDING trade & cancel active Training/Medical sessions on moved players
     const movedPlayerIds = [...propLeaving, ...targLeaving];
     if (movedPlayerIds.length > 0) {
+      await tx.facilitySession.updateMany({
+        where: {
+          seasonId: trade.seasonId,
+          playerId: { in: movedPlayerIds },
+          status: 'ACTIVE',
+        },
+        data: { status: 'CANCELLED' },
+      });
       const otherPending = await tx.playerTrade.findMany({
         where: {
           seasonId: trade.seasonId,
