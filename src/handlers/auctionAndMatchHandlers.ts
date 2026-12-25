@@ -69,6 +69,7 @@ import {
   getAuctionPoolDetail,
   getAuctionPoolsOverview,
   getAuctionSetSneakPeek,
+  handleRtmWriteCommand,
   launchNominatedUnsoldReauction,
   nominateUnsoldPlayerForTeam,
   placeAuctionBid,
@@ -483,6 +484,35 @@ export async function cmdAuctionStatus(src: CommandSource, leagueArg?: string): 
   await replySource(src, { embeds: [embed] });
 }
 
+export async function cmdAuctionRtm(
+  src: CommandSource,
+  actionArg?: string,
+  leagueArg?: string
+): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const user = getSourceUser(src);
+  const roleIds = extractMemberRoleIds(src);
+  const { config, season } = await resolveLeagueSeasonForContext({
+    guildId,
+    channelId: src.channelId,
+    teamOrLeagueInput: leagueArg,
+    userId: user.id,
+    memberRoleIds: roleIds,
+    preferUserTeam: !leagueArg,
+  });
+  const admin = isAuctioneerOrAdmin(src, config.staffRoleId, config.auctioneerRoleId);
+  const res = await handleRtmWriteCommand({
+    client: src.client,
+    seasonId: season.id,
+    userId: user.id,
+    isAdmin: admin,
+    memberRoleIds: roleIds,
+    actionArg,
+  });
+  await replySource(src, { content: res.message, ephemeral: !res.success });
+}
+
 export async function cmdAuctionPause(src: CommandSource, leagueArg?: string): Promise<void> {
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
@@ -638,7 +668,16 @@ export async function cmdAuctionHelper(
 
   let playerFocus = null;
   let initialTab: AuctionHelperTab = 'OVERVIEW';
-  if (playerQuery?.trim()) {
+  const tabRaw = playerQuery?.trim().toLowerCase();
+  if (tabRaw === 'overview' || tabRaw === 'gaps' || tabRaw === 'budget') {
+    initialTab = 'OVERVIEW';
+  } else if (tabRaw === 'targets' || tabRaw === 'target') {
+    initialTab = 'TARGETS';
+  } else if (tabRaw === 'bargains' || tabRaw === 'steals' || tabRaw === 'cheap') {
+    initialTab = 'BARGAINS';
+  } else if (tabRaw === 'active' || tabRaw === 'lot' || tabRaw === 'current') {
+    initialTab = 'ACTIVE_LOT';
+  } else if (playerQuery?.trim()) {
     playerFocus = await findPlayerByQuery(playerQuery.trim());
     if (!playerFocus) {
       await replySource(src, {
@@ -1976,7 +2015,7 @@ export async function cmdAuctionPools(
 
   for (const item of detail.items) {
     const p = item.player;
-    const flag = p.isOverseas ? '✈️' : '🇮🇳';
+    const flag = formatLeagueOriginFlag(p.country, season.leagueCode);
     const tag = `${roleShort[p.primaryRole] || p.primaryRole} • ${p.overallRating}`;
     const pickMark = item.isPicked ? ' 🎯' : '';
     if (item.roster?.acquiredVia === 'RETENTION') {

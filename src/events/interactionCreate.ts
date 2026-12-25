@@ -193,6 +193,7 @@ import {
   cmdAuctionPoolMode,
   cmdAuctionPools,
   cmdAuctionRoomLock,
+  cmdAuctionRtm,
   cmdAuctionSneakPeek,
   cmdAuctionSold,
   cmdAuctionStart,
@@ -454,7 +455,8 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           });
           const allowAuctioneerInHall =
             interaction.commandName === 'auction' &&
-            isAuctioneerOrAdmin(interaction, cfgPerm?.staffRoleId, cfgPerm?.auctioneerRoleId);
+            (interaction.options.getSubcommand(false) === 'rtm' ||
+              isAuctioneerOrAdmin(interaction, cfgPerm?.staffRoleId, cfgPerm?.auctioneerRoleId));
           if (!allowAuctioneerInHall) {
             await interaction
               .editReply({
@@ -571,6 +573,7 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
               role: interaction.options.getString('role') || undefined,
               origin: (interaction.options.getString('origin') as 'INDIAN' | 'OVERSEAS' | null) || undefined,
               set: interaction.options.getString('set') || undefined,
+              league: interaction.options.getString('league') || undefined,
             });
           }
           return;
@@ -646,6 +649,12 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
             await cmdAuctionTimer(interaction, interaction.options.getInteger('seconds', true));
           } else if (sub === 'sneakpeek') {
             await cmdAuctionSneakPeek(interaction, interaction.options.getString('set') || undefined);
+          } else if (sub === 'rtm') {
+            await cmdAuctionRtm(
+              interaction,
+              interaction.options.getString('action', true),
+              interaction.options.getString('league') || undefined
+            );
           } else if (sub === 'pools') {
             await cmdAuctionPools(interaction, interaction.options.getString('pool') || undefined);
           }

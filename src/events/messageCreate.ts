@@ -4,7 +4,9 @@ import { FRANCHISE_MAP, type PitchType } from '../config/teams.js';
 import { prisma } from '../database/prisma.js';
 import {
   beginPendingAuctionBid,
+  getActiveRtmSessionForChannel,
   getPendingSeasonIdForChannel,
+  handleRtmTextResponse,
   placeAuctionBid,
 } from '../services/auctionService.js';
 import { handleCricVerseGitPull, handleCricVerseGitPullBack } from '../services/gitService.js';
@@ -77,6 +79,7 @@ import {
   cmdAuctionPoolMode,
   cmdAuctionPools,
   cmdAuctionRoomLock,
+  cmdAuctionRtm,
   cmdAuctionSneakPeek,
   cmdAuctionSold,
   cmdAuctionStart,
@@ -198,6 +201,42 @@ async function tryHandleAuctionChatBid(
   if (!content || message.attachments.size > 0 || message.stickers.size > 0) {
     return 'NOT_A_BID';
   }
+
+  const memberRoleIds = message.member ? Array.from(message.member.roles.cache.keys()) : [];
+  if (getActiveRtmSessionForChannel(message.channelId)) {
+    const rtmOutcome = await handleRtmTextResponse({
+      client: message.client,
+      channelId: message.channelId,
+      userId: message.author.id,
+      isAdmin: false,
+      memberRoleIds,
+      text: content,
+    });
+    if (rtmOutcome === 'ACCEPTED') {
+      await message.react('🪪').catch(() => {});
+      return 'ACCEPTED';
+    }
+    if (rtmOutcome === 'REJECTED') {
+      return 'REJECTED';
+    }
+  } else if (/^(?:yes|y|rtm|use|match|no|n|pass|decline|hold|stay|keep|\+\d)/i.test(content)) {
+    const rtmOutcome = await handleRtmTextResponse({
+      client: message.client,
+      channelId: message.channelId,
+      userId: message.author.id,
+      isAdmin: false,
+      memberRoleIds,
+      text: content,
+    });
+    if (rtmOutcome === 'ACCEPTED') {
+      await message.react('🪪').catch(() => {});
+      return 'ACCEPTED';
+    }
+    if (rtmOutcome === 'REJECTED') {
+      return 'REJECTED';
+    }
+  }
+
   if (!AUCTION_CHAT_BID_REGEX.test(content)) {
     return 'NOT_A_BID';
   }
@@ -218,7 +257,6 @@ async function tryHandleAuctionChatBid(
       releasePending = beginPendingAuctionBid(seasonId);
     }
 
-    const memberRoleIds = message.member ? Array.from(message.member.roles.cache.keys()) : [];
     const res = await placeAuctionBid({
       client: message.client,
       seasonId,
@@ -270,20 +308,35 @@ export async function onMessageCreate(message: Message): Promise<void> {
       const outcome = await tryHandleAuctionChatBid(message, content);
       if (outcome === 'ACCEPTED') return;
     } else {
-      const hallCmd = content.slice(PREFIX.length).trim().split(/\s+/)[0]?.toLowerCase() || '';
+      const hallParts = content.slice(PREFIX.length).trim().split(/\s+/);
+      const hallCmd = hallParts[0]?.toLowerCase() || '';
+      const isRtmWrite =
+        hallCmd === 'rtm' || (hallCmd === 'auction' && hallParts[1]?.toLowerCase() === 'rtm');
       const isAuctionControlCmd = [
         'auction',
         'call',
         'auctionplayer',
         'bid',
+        'sold',
+        'unsold',
+        'pause',
+        'continue',
+        'resume',
+        'next',
+        'nextpool',
+        'halt',
+        'reauction',
+        'poolmode',
       ].includes(hallCmd);
-      if (isAuctionControlCmd) {
+      if (isRtmWrite) {
+        // Authorized RTM bidder check is enforced inside handleRtmWriteCommand
+      } else if (isAuctionControlCmd) {
         const cfg = await prisma.guildConfig.findUnique({
           where: { guildId: message.guild.id },
           select: { staffRoleId: true, auctioneerRoleId: true },
         });
         if (isAuctioneerOrAdmin(message, cfg?.staffRoleId, cfg?.auctioneerRoleId)) {
-          // Auctioneers / Admins may run -auction / -call directly inside auction halls
+          // Auctioneers / Admins may run auction write fallbacks directly inside auction halls
         } else {
           await message.delete().catch(() => {});
           return;
@@ -648,11 +701,60 @@ export async function onMessageCreate(message: Message): Promise<void> {
           await cmdAuctionSneakPeek(message, args.join(' ') || undefined);
         } else if (sub === 'pools' || sub === 'pool') {
           await cmdAuctionPools(message, args.join(' ') || undefined);
+        } else if (sub === 'rtm') {
+          await cmdAuctionRtm(message, args.join(' ') || undefined);
+        } else if (sub === 'nextpool') {
+          await cmdAuctionContinue(message, args.join(' ') || undefined);
+        } else if (sub === 'halt') {
+          await cmdAuctionStop(message);
+        } else if (sub === 'reauction') {
+          await cmdAuctionUnsold(message, args[0] || 'nominated');
         } else {
           await cmdAuctionStatus(message);
         }
         return;
       }
+
+      case 'rtm':
+        await cmdAuctionRtm(message, args.join(' ') || undefined);
+        return;
+
+      case 'sold':
+        await cmdAuctionSold(message);
+        return;
+
+      case 'unsold':
+        await cmdAuctionUnsold(message, args[0] || undefined);
+        return;
+
+      case 'pause':
+        await cmdAuctionPause(message);
+        return;
+
+      case 'continue':
+      case 'resume':
+      case 'nextpool':
+        await cmdAuctionContinue(message, args.join(' ') || undefined);
+        return;
+
+      case 'next': {
+        const rawNext = args.join(' ').trim();
+        const asSet = rawNext ? resolveAuctionSetKey(rawNext) : null;
+        if (asSet) {
+          await cmdAuctionNext(message, undefined, asSet);
+        } else {
+          await cmdAuctionNext(message, rawNext || undefined);
+        }
+        return;
+      }
+
+      case 'halt':
+        await cmdAuctionStop(message);
+        return;
+
+      case 'reauction':
+        await cmdAuctionUnsold(message, args[0] || 'nominated');
+        return;
 
       case 'call':
       case 'auctionplayer':

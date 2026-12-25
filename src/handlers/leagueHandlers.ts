@@ -212,12 +212,13 @@ export async function cmdHelp(src: CommandSource): Promise<void> {
       {
         name: '🔨 Live Mega Auction (IPL Pools, AI Helper & Unsold Picks)',
         value:
-          '• `/pools [pool]` (`-pools [m1|ba1|fa1]`) — Browse all 18 IPL Auction Pools & live player counts\n' +
-          '• `/auction helper [player]` (`-aihelper [player]`) — **Smart AI Strategist:** squad gaps, ₹20L/slot reserve cap & bid verdicts!\n' +
-          '• `/auction nominate [player]` (`-nominate`) — Nominate up to **5 Unsold players** per team for post-pool Re-Auction\n' +
-          '• `/auction start [pool]` / `/auction stop` / `/auction next [player|pool]` / `/auction player [name]` (`-call [name]`)\n' +
-          '• **Only `@🔨 Auction Bidder` bids:** Simply type a number (`2`, `4.5`, `50l`, `20l`, `150`) in `#auction-hall` (delegate via `/auction bidder assistant|manager`)\n' +
-          '• `/auction roomlock` • `/auction status` • `/auction sneakpeek` • `/auction pause` • `/auction sold` • `/auction unsold`',
+          '• `/auction pools [pool]` (`-pools [m1|ba1|fa1]`) — Browse Auction Pools & live player counts\n' +
+          '• `/auction pick [pool]` (`-pick`) & `/auction nominate` (`-nominate`) — Shortlist wanted pool/unsold players *(write fallbacks: `-nextpool`, `-reauction`, `-halt`)*\n' +
+          '• `/auction helper [player]` (`-aihelper [player|targets|bargains]`) — **Smart AI Strategist:** squad gaps, ₹20L/slot reserve cap & bid verdicts!\n' +
+          '• `/auction rtm` (`-rtm yes|no|hold|+1cr`) — **40s RTM Decision** via **Chat (`yes`/`no`), Buttons, or Write Command**\n' +
+          '• `/auction start [pool]` / `/auction continue` / `/auction stop` / `/auction next [player|pool]` / `/auction player [name]` (`-call [name]`)\n' +
+          '• **Only `@🔨 Auction Bidder` bids:** Type a number (`2`, `4.5`, `50l`, `150`) in `#auction-hall` (delegate via `/auction bidder`)\n' +
+          '• Write Controls: `-sold` • `-unsold` • `-pause` • `-continue` • `-status` • `-sneakpeek`',
       },
       {
         name: '🔒 Squad, Co-Managers, Training & Tactics',
@@ -535,17 +536,21 @@ export async function cmdRetainables(src: CommandSource, teamArg?: string): Prom
     }),
     getEligiblePreviousSeasonPlayers(season.id, team.code),
   ]);
+  const leagueCode = (season as any).leagueCode || 'IPL';
+  const leagueDef = getLeagueDefinition(leagueCode);
+  const homeLabel = leagueCode === 'IPL' ? 'Capped IND' : `Capped ${leagueDef.homeCountry}`;
+  const uncappedLabel = leagueCode === 'IPL' ? 'Uncapped IND' : `Uncapped ${leagueDef.homeCountry}`;
   const takenIds = new Set(takenRows.map((r) => r.playerId));
   let osCount = 0;
   let cappedIndCount = 0;
   let uncappedIndCount = 0;
   for (const r of retained) {
-    const b = classifyCoreRetentionBucket(r.player);
+    const b = classifyCoreRetentionBucket(r.player, leagueCode);
     if (b === 'CAPPED_IND') cappedIndCount++;
     else if (b === 'OVERSEAS') osCount++;
     else uncappedIndCount++;
   }
-  const isExpansionTeam = isNoRtmExpansionTeam(team.code);
+  const isExpansionTeam = isNoRtmExpansionTeam(team.code) || (leagueCode !== 'IPL' && season.seasonNumber <= 1);
   const remPurse = team.totalPurseLakhs - team.spentLakhs;
   const rtmCards = season.rtmEnabled && !isExpansionTeam ? Math.max(0, season.maxRetentions - retained.length) : 0;
 
@@ -553,18 +558,18 @@ export async function cmdRetainables(src: CommandSource, teamArg?: string): Prom
     retained.length > 0
       ? retained
           .map((r, i) => {
-            const b = classifyCoreRetentionBucket(r.player);
-            const cat = b === 'UNCAPPED_IND' ? 'Uncapped IND' : b === 'OVERSEAS' ? 'Foreigner' : 'Capped IND';
+            const b = classifyCoreRetentionBucket(r.player, leagueCode);
+            const cat = b === 'UNCAPPED_IND' ? uncappedLabel : b === 'OVERSEAS' ? 'Foreigner' : homeLabel;
             return `${i + 1}. **${r.player.name}** (${cat} • OVR ${r.player.overallRating}) — **${formatLakhs(r.priceLakhs)}**`;
           })
           .join('\n')
       : isExpansionTeam
-      ? `*No players picked yet! **${team.name}** has no prior-season retention list, so pick up to **${season.maxRetentions}** (**3 Capped IND**, **1 Foreigner**, **1 Uncapped IND**) directly from Unassigned Pools (**0 RTMs**).*`
-      : `*No players retained yet! Retain up to **${season.maxRetentions}** (**3 Capped IND**, **1 Foreigner**, **1 Uncapped IND**) — unused slots stay as **🪪 RTM Cards** in the Mega Auction.*`;
+      ? `*No players picked yet! **${team.name}** starts fresh in **${leagueDef.shortName}** — draft your squad in the Auction!**`
+      : `*No players retained yet! Retain up to **${season.maxRetentions}** (**3 ${homeLabel}**, **1 Foreigner**, **1 ${uncappedLabel}**) — unused slots stay as **🪪 RTM Cards** in the Mega Auction.*`;
 
   const buildBucketField = (bucket: 'CAPPED_IND' | 'OVERSEAS' | 'UNCAPPED_IND') => {
     const lines = eligible.players
-      .filter((p) => classifyCoreRetentionBucket(p) === bucket && !takenIds.has(p.id))
+      .filter((p) => classifyCoreRetentionBucket(p, leagueCode) === bucket && !takenIds.has(p.id))
       .map((p) => {
         const tag = RETENTION_SHORT_ROLE[p.primaryRole] || p.primaryRole;
         return `• **${p.name}** (${tag} • ${p.overallRating}) — **${formatLakhs(computeStatBasedRetentionPriceLakhs(p))}**`;
@@ -583,11 +588,11 @@ export async function cmdRetainables(src: CommandSource, teamArg?: string): Prom
       { name: '🪪 Auction RTM Cards', value: `**${rtmCards}**`, inline: true },
       { name: '💰 Remaining Purse', value: `**${formatLakhs(remPurse)}** / ${formatLakhs(team.totalPurseLakhs)}`, inline: true },
       {
-        name: 'IRL IPL Limits',
-        value: `Capped IND: **${cappedIndCount}/${DEFAULT_MAX_CAPPED_INDIAN_RETENTIONS}** • Foreigner: **${osCount}/${season.maxOverseasRetentions}** • Uncapped IND: **${uncappedIndCount}/${DEFAULT_MAX_UNCAPPED_RETENTIONS}**`,
+        name: `${leagueDef.shortName} Retention Limits`,
+        value: `${homeLabel}: **${cappedIndCount}/${DEFAULT_MAX_CAPPED_INDIAN_RETENTIONS}** • Foreigner: **${osCount}/${season.maxOverseasRetentions}** • ${uncappedLabel}: **${uncappedIndCount}/${DEFAULT_MAX_UNCAPPED_RETENTIONS}**`,
       },
       {
-        name: `🇮🇳 Capped Indians (${cappedIndCount}/${DEFAULT_MAX_CAPPED_INDIAN_RETENTIONS} used • ${eligible.sourceLabel})`,
+        name: `${leagueDef.homeFlag} ${homeLabel} (${cappedIndCount}/${DEFAULT_MAX_CAPPED_INDIAN_RETENTIONS} used • ${eligible.sourceLabel})`,
         value: buildBucketField('CAPPED_IND'),
         inline: true,
       },
@@ -597,7 +602,7 @@ export async function cmdRetainables(src: CommandSource, teamArg?: string): Prom
         inline: true,
       },
       {
-        name: `🌟 Uncapped Indians (${uncappedIndCount}/${DEFAULT_MAX_UNCAPPED_RETENTIONS} used)`,
+        name: `🌟 ${uncappedLabel} (${uncappedIndCount}/${DEFAULT_MAX_UNCAPPED_RETENTIONS} used)`,
         value: buildBucketField('UNCAPPED_IND'),
       }
     )
@@ -942,32 +947,44 @@ export async function cmdTeamInfo(src: CommandSource, teamArg?: string): Promise
 
 export async function cmdPlayerSearch(
   src: CommandSource,
-  opts: { query?: string; role?: string; origin?: 'INDIAN' | 'OVERSEAS'; set?: string }
+  opts: { query?: string; role?: string; origin?: 'INDIAN' | 'OVERSEAS'; set?: string; league?: string }
 ): Promise<void> {
   await deferIfSlash(src, false);
-  await getOrCreateActiveSeason(getSourceGuildId(src) || 'global');
+  const guildId = getSourceGuildId(src);
+  const { season } = guildId
+    ? await resolveLeagueSeasonForContext({
+        guildId,
+        channelId: src.channelId,
+        teamOrLeagueInput: opts.league,
+        userId: getSourceUser(src).id,
+        memberRoleIds: getSourceRoleIds(src),
+        preferUserTeam: !opts.league,
+      })
+    : { season: { leagueCode: 'IPL' } as any };
+  const leagueCode = opts.league ? resolveLeagueCode(opts.league) || (season as any).leagueCode || 'IPL' : (season as any).leagueCode || 'IPL';
   const results = await searchPlayers({
     query: opts.query,
     role: opts.role,
     countryType: opts.origin || 'ALL',
     auctionSet: opts.set,
+    leagueCode,
     limit: 18,
   });
 
   if (results.length === 0) {
-    await replySource(src, '❌ No real players matched those filters.');
+    await replySource(src, `❌ No eligible players in **${leagueCode}** matched those filters.`);
     return;
   }
 
   const lines = results.map(
     (p, idx) =>
-      `${idx + 1}. **${p.name}** (${p.isOverseas ? '✈️' : '🇮🇳'} ${p.country}) • **OVR ${p.overallRating}** | ` +
+      `${idx + 1}. **${p.name}** (${formatLeagueOriginFlag(p.country, leagueCode)} ${p.country}) • **OVR ${p.overallRating}** | ` +
       `BAT ${p.battingOvr} / BWL ${p.bowlingOvr} / FLD ${p.fieldingOvr} | ${formatPlayerRoleTag(p)} | Base ${formatLakhs(p.basePriceLakhs)}`
   );
 
   const embed = new EmbedBuilder()
     .setColor('#38BDF8')
-    .setTitle(`🔍 Real Player Scout (${results.length} matches)`)
+    .setTitle(`🔍 ${leagueCode} Real Player Scout (${results.length} matches)`)
     .setDescription(lines.join('\n'))
     .setFooter({ text: 'Use /player view <name> to inspect detailed 0-100 ratings' });
 

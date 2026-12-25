@@ -1,3 +1,4 @@
+import { ICON_AUCTION_SET } from '../config/constants.js';
 import { definePlayer, type SeededPlayer } from './playerTypes.js';
 import { RETAINED_AND_MARQUEE_PLAYERS } from './playersRetainedCore.js';
 import { EXTRA_BATTERS_AND_KEEPERS } from './playersBattersAndKeepers.js';
@@ -6,6 +7,8 @@ import { EXTRA_BOWLERS } from './playersBowlers.js';
 import { EXTRA_ACTIVE_EXPANSION_PLAYERS } from './playersActiveAdditions.js';
 import { ICON_LEGEND_PLAYERS } from './playersIcons.js';
 import { WORLD_LEAGUE_PLAYERS } from './playersWorldLeagues.js';
+import { LEAGUE_SLUG_ALIASES, MULTI_LEAGUE_PLAYER_TEAMS } from './leagueAssignments.js';
+import { getLeagueForTeamCode, type LeagueCode } from '../config/teams.js';
 
 // Additional real IPL & international T20 squad players for deep 10-team mega auctions
 const AUCTION_DEPTH_PLAYERS: SeededPlayer[] = [
@@ -624,17 +627,22 @@ const MARQUEE_2_SLUGS = new Set([
 
 const seen = new Set<string>();
 const rawDeduped: SeededPlayer[] = combined.filter((p) => {
-  if (p.country.toLowerCase() === 'pakistan') return false;
+  if (p.country.toLowerCase() === 'pakistan' && p.auctionSet !== ICON_AUCTION_SET) return false;
   if (seen.has(p.slug)) return false;
   seen.add(p.slug);
   return true;
 });
 
-const WORLD_UNIQUE_PLAYERS: SeededPlayer[] = WORLD_LEAGUE_PLAYERS.filter((p) => {
-  if (seen.has(p.slug)) return false;
+const WORLD_UNIQUE_PLAYERS: SeededPlayer[] = [];
+const worldCollidedBySlug = new Map<string, SeededPlayer>();
+for (const p of WORLD_LEAGUE_PLAYERS) {
+  if (seen.has(p.slug)) {
+    worldCollidedBySlug.set(p.slug, p);
+    continue;
+  }
   seen.add(p.slug);
-  return true;
-});
+  WORLD_UNIQUE_PLAYERS.push(p);
+}
 
 function assignIplPools(players: SeededPlayer[]): SeededPlayer[] {
   const byBucket = {
@@ -700,3 +708,57 @@ export const ALL_REAL_PLAYERS: SeededPlayer[] = [
   ...assignIplPools(rawDeduped),
   ...WORLD_UNIQUE_PLAYERS,
 ];
+
+/** Per-league club affiliations merged across IPL core, world catalog, and multi-league map. */
+export const PLAYER_LEAGUE_TEAMS_BY_SLUG = new Map<string, Partial<Record<LeagueCode, string>>>();
+/** Explicit league eligibility overrides (ensures domestic non-IPL specialists stay out of IPL pools). */
+export const PLAYER_EXPLICIT_LEAGUES_BY_SLUG = new Map<string, Set<LeagueCode>>();
+/** Slugs added exclusively for non-IPL leagues (excluded from IPL pools to keep IPL authentic). */
+export const WORLD_ONLY_SLUGS = new Set<string>();
+
+function addLeagueTeam(slug: string, code: LeagueCode, teamCode: string) {
+  const existing = PLAYER_LEAGUE_TEAMS_BY_SLUG.get(slug) || {};
+  existing[code] = teamCode;
+  PLAYER_LEAGUE_TEAMS_BY_SLUG.set(slug, existing);
+  const set = PLAYER_EXPLICIT_LEAGUES_BY_SLUG.get(slug) || new Set<LeagueCode>();
+  set.add(code);
+  PLAYER_EXPLICIT_LEAGUES_BY_SLUG.set(slug, set);
+}
+
+for (const [rawSlug, map] of Object.entries(MULTI_LEAGUE_PLAYER_TEAMS)) {
+  const slug = LEAGUE_SLUG_ALIASES[rawSlug] || rawSlug;
+  for (const [lc, tc] of Object.entries(map)) {
+    if (tc) addLeagueTeam(slug, lc as LeagueCode, tc);
+  }
+}
+
+for (const wp of WORLD_LEAGUE_PLAYERS) {
+  const slug = LEAGUE_SLUG_ALIASES[wp.slug] || wp.slug;
+  if (wp.defaultTeamCode) {
+    addLeagueTeam(slug, getLeagueForTeamCode(wp.defaultTeamCode).code, wp.defaultTeamCode);
+  }
+  if (wp.leagueTeams) {
+    for (const [lc, tc] of Object.entries(wp.leagueTeams)) {
+      if (tc) addLeagueTeam(slug, lc as LeagueCode, tc);
+    }
+  }
+  if (wp.leagueCodes && wp.leagueCodes.length > 0) {
+    const set = PLAYER_EXPLICIT_LEAGUES_BY_SLUG.get(slug) || new Set<LeagueCode>();
+    for (const lc of wp.leagueCodes) set.add(lc as LeagueCode);
+    PLAYER_EXPLICIT_LEAGUES_BY_SLUG.set(slug, set);
+    if (!wp.leagueCodes.includes('IPL') && !worldCollidedBySlug.has(wp.slug)) {
+      WORLD_ONLY_SLUGS.add(slug);
+    }
+  }
+}
+
+for (const p of ALL_REAL_PLAYERS) {
+  if (p.defaultTeamCode) {
+    const lg = getLeagueForTeamCode(p.defaultTeamCode).code;
+    const map = PLAYER_LEAGUE_TEAMS_BY_SLUG.get(p.slug) || {};
+    if (!map[lg]) {
+      map[lg] = p.defaultTeamCode;
+      PLAYER_LEAGUE_TEAMS_BY_SLUG.set(p.slug, map);
+    }
+  }
+}

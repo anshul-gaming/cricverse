@@ -1,5 +1,7 @@
 import { prisma } from '../database/prisma.js';
 import { ICON_AUCTION_SET } from '../config/constants.js';
+import { isPlayerEligibleForLeague } from '../config/leagueEligibility.js';
+import { isPlayerOverseasForLeague } from '../config/teams.js';
 import { ALL_REAL_PLAYERS } from '../data/playersCatalog.js';
 import type { CricketPlayer } from '../../generated/prisma/client/client.js';
 
@@ -132,6 +134,7 @@ export async function searchPlayers(opts: {
   countryType?: 'INDIAN' | 'OVERSEAS' | 'ALL';
   auctionSet?: string;
   bowlingCategory?: string;
+  leagueCode?: string;
   limit?: number;
 }): Promise<CricketPlayer[]> {
   const where: any = {};
@@ -141,9 +144,9 @@ export async function searchPlayers(opts: {
   if (opts.role && opts.role !== 'ALL') {
     where.primaryRole = opts.role;
   }
-  if (opts.countryType === 'INDIAN') {
+  if (opts.countryType === 'INDIAN' && (!opts.leagueCode || opts.leagueCode.toUpperCase() === 'IPL')) {
     where.isOverseas = false;
-  } else if (opts.countryType === 'OVERSEAS') {
+  } else if (opts.countryType === 'OVERSEAS' && (!opts.leagueCode || opts.leagueCode.toUpperCase() === 'IPL')) {
     where.isOverseas = true;
   }
   if (opts.auctionSet && opts.auctionSet !== 'ALL') {
@@ -155,9 +158,20 @@ export async function searchPlayers(opts: {
     where.bowlingCategory = opts.bowlingCategory;
   }
 
-  return await prisma.cricketPlayer.findMany({
+  const rows = await prisma.cricketPlayer.findMany({
     where,
     orderBy: [{ overallRating: 'desc' }, { name: 'asc' }],
-    take: opts.limit ?? 20,
+    take: opts.leagueCode ? Math.max((opts.limit ?? 20) * 6, 120) : (opts.limit ?? 20),
   });
+
+  if (!opts.leagueCode) return rows;
+
+  const filtered = rows.filter((p) => {
+    if (!opts.query?.trim() && !isPlayerEligibleForLeague(p, opts.leagueCode)) return false;
+    if (opts.query?.trim() && p.auctionSet !== ICON_AUCTION_SET && !isPlayerEligibleForLeague(p, opts.leagueCode)) return false;
+    if (opts.countryType === 'INDIAN') return !isPlayerOverseasForLeague(p.country, opts.leagueCode);
+    if (opts.countryType === 'OVERSEAS') return isPlayerOverseasForLeague(p.country, opts.leagueCode);
+    return true;
+  });
+  return filtered.slice(0, opts.limit ?? 20);
 }
