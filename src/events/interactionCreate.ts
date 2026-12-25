@@ -18,6 +18,7 @@ import { prisma } from '../database/prisma.js';
 import {
   GENERAL_COMMANDS_LOCKED_MSG,
   isAuctionHallChannel,
+  isAuctioneerOrAdmin,
   isFriendlyHostOrAdmin,
   isGeneralChannel,
   isHeadAdminOrOwner,
@@ -28,7 +29,8 @@ import { formatLakhs } from '../utils/formatters.js';
 import { logger } from '../utils/logger.js';
 import { getOrCreateActiveSeason } from '../services/seasonService.js';
 import { findPlayerByQuery } from '../services/playerService.js';
-import { resolveTeamCode } from '../config/teams.js';
+import { getLeagueDefinition, resolveTeamCode } from '../config/teams.js';
+import { getAllOpenTeamsAcrossUnlockedLeagues, resolveLeagueSeasonForContext } from '../services/leagueUnlockService.js';
 import { getTeamWithSquad } from '../services/squadService.js';
 import { buildMatchResultEmbed, runScheduledOrFriendlyMatch } from '../services/tournamentService.js';
 import {
@@ -53,6 +55,7 @@ import {
   rejectApplication,
   removeTeamCoManager,
   resolveUserTeam,
+  setTeamAdvisorAccess,
   submitManagerApplication,
   switchTeamActiveBidder,
   updateCoManagerDuties,
@@ -119,6 +122,7 @@ import {
   buildLineupBuilderPayload,
   buildLineupCardPayload,
   buildTacticsMessagePayload,
+  cmdCoManagerAdvisor,
   cmdCoManagerAssign,
   cmdCoManagerLeave,
   cmdCoManagerPanel,
@@ -132,6 +136,11 @@ import {
   cmdIconPick,
   cmdIconRelease,
   cmdIconToggle,
+  cmdLeagueAutoUnlock,
+  cmdLeagueList,
+  cmdLeagueSetup,
+  cmdLeagueSwitch,
+  cmdLeagueUnlock,
   cmdLineupAuto,
   cmdLineupBuilder,
   cmdLineupLeadership,
@@ -146,6 +155,7 @@ import {
   cmdRetentionsList,
   cmdSetup,
   cmdSquad,
+  cmdStaffDirectory,
   cmdTactics,
   cmdAnalyzer,
   cmdTeamInfo,
@@ -219,6 +229,8 @@ import {
   cmdAdminAntiPing,
   cmdAdminAssign,
   cmdAdminAssistant,
+  cmdAdminAuctioneer,
+  cmdAdminAuctioneerRole,
   cmdAdminAutoFillSquads,
   cmdAdminFormEmojis,
   cmdAdminFriendlyHost,
@@ -283,16 +295,90 @@ function resolveInitialSlashEphemeral(interaction: ChatInputCommandInteraction):
 export async function onInteractionCreate(interaction: Interaction): Promise<void> {
   try {
     if (interaction.isAutocomplete() && interaction.guildId) {
+      const focused = interaction.options.getFocused(true);
+      const q = String(focused.value || '').trim().toLowerCase();
+
       if (interaction.commandName === 'auction') {
         const sub = interaction.options.getSubcommand(false);
-        const focused = interaction.options.getFocused(true);
         if ((sub === 'player' || sub === 'next') && focused.name === 'player') {
-          const { season } = await getOrCreateActiveSeason(interaction.guildId);
-          const choices = await autocompleteUnownedAuctionPlayers(season.id, String(focused.value || ''));
+          const { season } = await resolveLeagueSeasonForContext({
+            guildId: interaction.guildId,
+            channelId: interaction.channelId,
+            teamOrLeagueInput: interaction.options.getString('league') || undefined,
+          });
+          const choices = await autocompleteUnownedAuctionPlayers(season.id, q);
           await interaction.respond(choices).catch(() => {});
           return;
         }
       }
+
+      if (['team', 'home', 'away', 'team1', 'team2'].includes(focused.name)) {
+        if (interaction.commandName === 'register') {
+          const openAcross = await getAllOpenTeamsAcrossUnlockedLeagues(interaction.guildId);
+          const choices = openAcross
+            .filter(
+              (x) =>
+                !q ||
+                x.team.code.toLowerCase().includes(q) ||
+                x.team.name.toLowerCase().includes(q) ||
+                x.league.shortName.toLowerCase().includes(q)
+            )
+            .slice(0, 25)
+            .map((x) => ({
+              name: `[${x.league.shortName}] ${x.team.code} — ${x.team.name}`.slice(0, 100),
+              value: x.team.code,
+            }));
+          await interaction.respond(choices).catch(() => {});
+          return;
+        }
+
+        const { season: ctxSeason } = await resolveLeagueSeasonForContext({
+          guildId: interaction.guildId,
+          channelId: interaction.channelId,
+        });
+        const allSeasons = await prisma.leagueSeason.findMany({
+          where: { guildId: interaction.guildId },
+          orderBy: [{ seasonNumber: 'desc' }, { createdAt: 'desc' }],
+          select: { id: true, leagueCode: true },
+        });
+        const latestIds: string[] = [];
+        const seenLeagues = new Set<string>();
+        for (const s of allSeasons) {
+          const lc = (s.leagueCode || 'IPL').toUpperCase();
+          if (!seenLeagues.has(lc)) {
+            seenLeagues.add(lc);
+            latestIds.push(s.id);
+          }
+        }
+        const teams = latestIds.length
+          ? await prisma.franchiseTeam.findMany({
+              where: { seasonId: { in: latestIds } },
+              include: { season: { select: { leagueCode: true } } },
+              orderBy: { code: 'asc' },
+            })
+          : [];
+        teams.sort((a, b) => Number(b.seasonId === ctxSeason.id) - Number(a.seasonId === ctxSeason.id));
+
+        const choices = teams
+          .filter(
+            (t) =>
+              !q ||
+              t.code.toLowerCase().includes(q) ||
+              t.name.toLowerCase().includes(q) ||
+              (t.season.leagueCode || '').toLowerCase().includes(q)
+          )
+          .slice(0, 25)
+          .map((t) => {
+            const def = getLeagueDefinition(t.season.leagueCode);
+            return {
+              name: `[${def.shortName}] ${t.code} — ${t.name}`.slice(0, 100),
+              value: t.code,
+            };
+          });
+        await interaction.respond(choices).catch(() => {});
+        return;
+      }
+
       await interaction.respond([]).catch(() => {});
       return;
     }
@@ -304,7 +390,7 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           : '';
       const ownerActor = interaction.guild ? isOwnerUser(interaction.guild, interaction.user.id) : false;
       if (interaction.guild && !ownerActor) {
-        if (chNameNorm.includes('auction-hall')) {
+        if (chNameNorm.includes('auction-hall') && interaction.commandName !== 'auction') {
           await interaction
             .reply({
               content:
@@ -350,14 +436,23 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           id: interaction.channelId,
           name: interaction.channel && 'name' in interaction.channel ? interaction.channel.name : null,
         });
-        if (inAuctionHall && !isOwnerUser(interaction.guild, interaction.user.id)) {
-          await interaction
-            .editReply({
-              content:
-                '🚫 Commands are disabled in `#auction-hall`! Only live price bidding (`2`, `4.5`, `75l`), bots, and Owner messages are allowed here. Please use `#bot-commands` or your `#war-room` for commands.',
-            })
-            .catch(() => {});
-          return;
+        if (inAuctionHall && !ownerActor) {
+          const cfgPerm = await prisma.guildConfig.findUnique({
+            where: { guildId: interaction.guildId! },
+            select: { staffRoleId: true, auctioneerRoleId: true },
+          });
+          const allowAuctioneerInHall =
+            interaction.commandName === 'auction' &&
+            isAuctioneerOrAdmin(interaction, cfgPerm?.staffRoleId, cfgPerm?.auctioneerRoleId);
+          if (!allowAuctioneerInHall) {
+            await interaction
+              .editReply({
+                content:
+                  '🚫 Commands are disabled in `#auction-hall`! Only live price bidding (`2`, `4.5`, `75l`), bots, Auctioneers, and Owner commands are allowed here. Please use `#bot-commands` or your `#war-room`.',
+              })
+              .catch(() => {});
+            return;
+          }
         }
       }
 
@@ -366,6 +461,9 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
       switch (cmd) {
         case 'help':
           await cmdHelp(interaction);
+          return;
+        case 'staff':
+          await cmdStaffDirectory(interaction);
           return;
         case 'guide':
           await cmdGuide(interaction, interaction.options.getString('section') || undefined);
@@ -384,8 +482,31 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           );
           return;
         case 'teams':
-          await cmdTeams(interaction);
+          await cmdTeams(interaction, interaction.options.getString('league') || undefined);
           return;
+        case 'league': {
+          const sub = interaction.options.getSubcommand();
+          if (sub === 'list') {
+            await cmdLeagueList(interaction);
+          } else if (sub === 'unlock') {
+            await cmdLeagueUnlock(interaction, interaction.options.getString('league') || undefined);
+          } else if (sub === 'switch') {
+            await cmdLeagueSwitch(interaction, interaction.options.getString('league', true));
+          } else if (sub === 'autounlock') {
+            await cmdLeagueAutoUnlock(interaction, interaction.options.getBoolean('enabled') ?? undefined);
+          } else if (sub === 'setup') {
+            await cmdLeagueSetup(interaction, interaction.options.getString('league') || undefined);
+          } else if (sub === 'assign') {
+            await cmdAdminAssign(
+              interaction,
+              interaction.options.getString('team', true),
+              interaction.options.getUser('user', true).id
+            );
+          } else if (sub === 'sack') {
+            await cmdAdminSack(interaction, interaction.options.getString('team', true));
+          }
+          return;
+        }
         case 'team':
           await cmdTeamInfo(interaction, interaction.options.getString('team') || undefined);
           return;
@@ -424,7 +545,7 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           );
           return;
         case 'retentions':
-          await cmdRetentionsList(interaction);
+          await cmdRetentionsList(interaction, interaction.options.getString('league') || undefined);
           return;
         case 'retainables':
           await cmdRetainables(interaction, interaction.options.getString('team') || undefined);
@@ -449,7 +570,8 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
             await cmdAuctionStart(
               interaction,
               interaction.options.getString('set') || undefined,
-              interaction.options.getString('mode') || undefined
+              interaction.options.getString('mode') || undefined,
+              interaction.options.getString('league') || undefined
             );
           } else if (sub === 'pick') {
             await cmdAuctionPick(interaction, {
@@ -461,14 +583,19 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           } else if (sub === 'poolmode') {
             await cmdAuctionPoolMode(interaction, interaction.options.getString('mode') || undefined);
           } else if (sub === 'stop') {
-            await cmdAuctionStop(interaction);
+            await cmdAuctionStop(interaction, interaction.options.getString('league') || undefined);
           } else if (sub === 'continue') {
-            await cmdAuctionContinue(interaction, interaction.options.getString('set') || undefined);
+            await cmdAuctionContinue(
+              interaction,
+              interaction.options.getString('set') || undefined,
+              interaction.options.getString('league') || undefined
+            );
           } else if (sub === 'next') {
             await cmdAuctionNext(
               interaction,
               interaction.options.getString('player') || undefined,
-              interaction.options.getString('set') || undefined
+              interaction.options.getString('set') || undefined,
+              interaction.options.getString('league') || undefined
             );
           } else if (sub === 'player') {
             await cmdAuctionCallPlayer(interaction, interaction.options.getString('player') || undefined);
@@ -514,7 +641,11 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           return;
         }
         case 'pools':
-          await cmdAuctionPools(interaction, interaction.options.getString('pool') || undefined);
+          await cmdAuctionPools(
+            interaction,
+            interaction.options.getString('pool') || undefined,
+            interaction.options.getString('league') || undefined
+          );
           return;
         case 'bid':
           await cmdBid(
@@ -574,6 +705,12 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
             );
           } else if (sub === 'leave') {
             await cmdCoManagerLeave(interaction);
+          } else if (sub === 'advisor') {
+            await cmdCoManagerAdvisor(
+              interaction,
+              interaction.options.getBoolean('enabled') ?? undefined,
+              interaction.options.getString('team') || undefined
+            );
           } else {
             await cmdCoManagerPanel(interaction, interaction.options.getString('team') || undefined);
           }
@@ -729,12 +866,13 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           return;
         }
         case 'standings':
-          await cmdStandings(interaction);
+          await cmdStandings(interaction, interaction.options.getString('league') || undefined);
           return;
         case 'caps':
           await cmdCaps(
             interaction,
-            (interaction.options.getString('category') as 'ORANGE' | 'PURPLE' | 'MVP' | 'SIXES' | 'AWARDS' | null) || 'ORANGE'
+            (interaction.options.getString('category') as 'ORANGE' | 'PURPLE' | 'MVP' | 'SIXES' | 'AWARDS' | null) || 'ORANGE',
+            interaction.options.getString('league') || undefined
           );
           return;
         case 'form':
@@ -916,8 +1054,21 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
               interaction,
               targetCh && 'send' in targetCh ? (targetCh as any) : undefined
             );
-          } else if (sub === 'antiping') {
-            await cmdAdminAntiPing(interaction, interaction.options.getBoolean('enabled') ?? undefined);
+          } else if (sub === 'auctioneer') {
+            const targetUser = interaction.options.getUser('user');
+            const targetRole = interaction.options.getRole('role');
+            if (targetRole) {
+              await cmdAdminAuctioneerRole(interaction, targetRole.id, targetRole.name);
+            } else if (targetUser) {
+              await cmdAdminAuctioneer(
+                interaction,
+                targetUser.id,
+                targetUser.bot,
+                (interaction.options.getString('mode') as 'toggle' | 'add' | 'remove' | null) || 'toggle'
+              );
+            } else {
+              await interaction.editReply('❌ Specify `user:@someone` to grant/toggle `@🔨 Auctioneer` OR `role:@Role` to bind an existing role.');
+            }
           } else if (sub === 'newspaper') {
             await cmdAdminNewspaper(interaction, interaction.options.getBoolean('enabled') ?? undefined);
           }
@@ -998,7 +1149,7 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
 
       if (scope === 'reg') {
         if (!interaction.guildId) return;
-        const { config, teams } = await getOrCreateActiveSeason(interaction.guildId);
+        const { config } = await getOrCreateActiveSeason(interaction.guildId);
 
         if (parts[1] === 'open_select') {
           if (isMemberAdvisor(interaction.member as any, config.advisorRoleId)) {
@@ -1008,24 +1159,24 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
             });
             return;
           }
-          const openTeams = teams.filter((t) => !t.managerId);
-          if (openTeams.length === 0) {
-            await interaction.reply({ content: `❌ All ${teams.length} IPL teams already have managers!`, ephemeral: true });
+          const openAcross = await getAllOpenTeamsAcrossUnlockedLeagues(interaction.guildId);
+          if (openAcross.length === 0) {
+            await interaction.reply({ content: '❌ All unlocked league franchises currently have managers assigned!', ephemeral: true });
             return;
           }
           const select = new StringSelectMenuBuilder()
             .setCustomId('reg:pick_team')
-            .setPlaceholder('Choose your IPL Franchise')
+            .setPlaceholder('Choose your Franchise')
             .addOptions(
-              openTeams.map((t) => ({
-                label: `${t.code} — ${t.name}`,
-                description: t.homeVenue.slice(0, 100),
+              openAcross.slice(0, 25).map(({ team: t, league }) => ({
+                label: `[${league.shortName}] ${t.code} — ${t.name}`.slice(0, 100),
+                description: `${league.homeFlag} ${t.homeVenue}`.slice(0, 100),
                 value: t.code,
                 emoji: t.emoji,
               }))
             );
           await interaction.reply({
-            content: '📝 Select a franchise to apply:',
+            content: '📝 Select an open franchise across unlocked leagues:',
             components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select)],
             ephemeral: true,
           });
@@ -1033,8 +1184,8 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         }
 
         if (parts[1] === 'approve' || parts[1] === 'reject') {
-          if (!isStaffOrAdmin(interaction as any, config.staffRoleId)) {
-            await interaction.reply({ content: '❌ Only Staff/Admins can review applications.', ephemeral: true });
+          if (!isAuctioneerOrAdmin(interaction as any, config.staffRoleId, config.auctioneerRoleId)) {
+            await interaction.reply({ content: '❌ Only Staff / Admins / Auctioneers can review applications.', ephemeral: true });
             return;
           }
           const appId = parts[2];
@@ -1061,8 +1212,11 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
       }
       if (parts[0] === 'auc') {
         if (!interaction.guildId) return;
-        const { config, season } = await getOrCreateActiveSeason(interaction.guildId);
-        const admin = isStaffOrAdmin(interaction as any, config.staffRoleId);
+        const { config, season } = await resolveLeagueSeasonForContext({
+          guildId: interaction.guildId,
+          channelId: interaction.channelId,
+        });
+        const admin = isAuctioneerOrAdmin(interaction as any, config.staffRoleId, config.auctioneerRoleId);
         const action = parts[1];
         const lotId = parts[2];
 
@@ -1214,12 +1368,16 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
 
         if (action === 'sold' || action === 'unsold' || action === 'pause') {
           await interaction.deferReply({ ephemeral: true }).catch(() => {});
+          const lotMeta = lotId
+            ? await prisma.auctionLot.findUnique({ where: { id: lotId }, select: { seasonId: true } })
+            : null;
+          const targetSeasonId = lotMeta?.seasonId || season.id;
           const res =
             action === 'sold'
-              ? await settleActiveLot(interaction.client, season.id, lotId, 'ADMIN_SOLD', { actorUserId: interaction.user.id })
+              ? await settleActiveLot(interaction.client, targetSeasonId, lotId, 'ADMIN_SOLD', { actorUserId: interaction.user.id })
               : action === 'unsold'
-              ? await settleActiveLot(interaction.client, season.id, lotId, 'ADMIN_UNSOLD', { actorUserId: interaction.user.id })
-              : await togglePauseAuction(interaction.client, season.id);
+              ? await settleActiveLot(interaction.client, targetSeasonId, lotId, 'ADMIN_UNSOLD', { actorUserId: interaction.user.id })
+              : await togglePauseAuction(interaction.client, targetSeasonId);
           await interaction.editReply({ content: res.message }).catch(() => {});
           return;
         }
@@ -1229,7 +1387,7 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         const sub = parts[1];
         const seasonId = parts[2];
         const { config } = await getOrCreateActiveSeason(interaction.guildId);
-        if (!isStaffOrAdmin(interaction as any, config.staffRoleId)) {
+        if (!isAuctioneerOrAdmin(interaction as any, config.staffRoleId, config.auctioneerRoleId)) {
           await interaction.reply({ content: '❌ Only Admins / Auctioneers can call specific players.', ephemeral: true }).catch(() => {});
           return;
         }
@@ -1406,8 +1564,8 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         const sub = parts[1];
         const teamId = parts[2];
         const targetId = parts[3];
-        const { config, season } = await getOrCreateActiveSeason(interaction.guildId);
-        const admin = isStaffOrAdmin(interaction, config.staffRoleId);
+        const { config } = await getOrCreateActiveSeason(interaction.guildId);
+        const admin = isAuctioneerOrAdmin(interaction, config.staffRoleId, config.auctioneerRoleId);
         const team = await prisma.franchiseTeam.findUnique({ where: { id: teamId } });
         if (!team) {
           await interaction.reply({ content: '❌ Franchise not found.', ephemeral: true });
@@ -1430,7 +1588,7 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
 
         if (parts[0] === 'cmbtn' && sub === 'leave') {
           const res = await removeTeamCoManager({
-            seasonId: season.id,
+            seasonId: team.seasonId,
             guildId: interaction.guildId,
             guild: interaction.guild || null,
             actorId: interaction.user.id,
@@ -1455,9 +1613,25 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           return;
         }
 
+        if (parts[0] === 'cmbtn' && sub === 'advisor') {
+          const res = await setTeamAdvisorAccess({
+            seasonId: team.seasonId,
+            actorId: interaction.user.id,
+            isAdmin: isStaffOrAdmin(interaction, config.staffRoleId),
+            teamInput: team.code,
+          });
+          if (!res.success) {
+            await interaction.reply({ content: res.message, ephemeral: true });
+            return;
+          }
+          await interaction.update(await buildCoManagerPanelPayload(teamId, targetId));
+          await interaction.followUp({ content: res.message, ephemeral: true }).catch(() => {});
+          return;
+        }
+
         if (parts[0] === 'cmbtn' && sub === 'claimbidder') {
           const res = await switchTeamActiveBidder({
-            seasonId: season.id,
+            seasonId: team.seasonId,
             guildId: interaction.guildId,
             guild: interaction.guild || null,
             requesterId: interaction.user.id,
@@ -1476,7 +1650,7 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
 
         if (parts[0] === 'cmbtn' && sub === 'remove' && targetId) {
           const res = await removeTeamCoManager({
-            seasonId: season.id,
+            seasonId: team.seasonId,
             guildId: interaction.guildId,
             guild: interaction.guild || null,
             actorId: interaction.user.id,
@@ -1495,7 +1669,7 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
 
         if (parts[0] === 'cmtog' && targetId) {
           const res = await updateCoManagerDuties({
-            seasonId: season.id,
+            seasonId: team.seasonId,
             guildId: interaction.guildId,
             guild: interaction.guild || null,
             actorId: interaction.user.id,
@@ -1834,6 +2008,7 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
           const canApply = hasTeamDuty(team, interaction.user.id, 'TACTICS', {
             isAdmin: isStaffOrAdmin(interaction as any, config.staffRoleId),
             memberRoleIds: roleIds,
+            isAdvisor: isMemberAdvisor(interaction.member as any, config.advisorRoleId),
           }).allowed;
           const payload = buildSquadAnalyzerPayload(team, { canApply });
           await interaction.editReply(payload).catch(() => {});
@@ -2113,15 +2288,15 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         const teamId = parts[2];
         const targetUser = interaction.users.first();
         if (!targetUser) return;
-        const { config, season } = await getOrCreateActiveSeason(interaction.guildId);
-        const admin = isStaffOrAdmin(interaction, config.staffRoleId);
+        const { config } = await getOrCreateActiveSeason(interaction.guildId);
+        const admin = isAuctioneerOrAdmin(interaction, config.staffRoleId, config.auctioneerRoleId);
         const team = await prisma.franchiseTeam.findUnique({ where: { id: teamId } });
         if (!team) {
           await interaction.reply({ content: '❌ Franchise not found.', ephemeral: true });
           return;
         }
         const res = await assignOrUpdateTeamCoManager({
-          seasonId: season.id,
+          seasonId: team.seasonId,
           guildId: interaction.guildId,
           guild: interaction.guild || null,
           actorId: interaction.user.id,
@@ -2289,13 +2464,16 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         const page = Number(parts[4] || '0') || 0;
         const playerId = interaction.values[0];
         await interaction.deferUpdate().catch(() => {});
-        const { config } = await getOrCreateActiveSeason(interaction.guildId);
-        if (!isStaffOrAdmin(interaction as any, config.staffRoleId)) {
+        const [{ config }, callSeason] = await Promise.all([
+          getOrCreateActiveSeason(interaction.guildId),
+          prisma.leagueSeason.findUnique({ where: { id: seasonId }, select: { auctionChannelId: true } }),
+        ]);
+        if (!isAuctioneerOrAdmin(interaction as any, config.staffRoleId, config.auctioneerRoleId)) {
           await interaction.followUp({ content: '❌ Only Admins / Auctioneers can call players.', ephemeral: true }).catch(() => {});
           return;
         }
         const aucState = await prisma.auctionState.findUnique({ where: { seasonId }, select: { channelId: true } });
-        const targetChannelId = aucState?.channelId || config.auctionChannelId || interaction.channelId;
+        const targetChannelId = aucState?.channelId || callSeason?.auctionChannelId || config.auctionChannelId || interaction.channelId;
         if (!targetChannelId) return;
         const res = await startNextQueuedLot({
           client: interaction.client,
@@ -2324,8 +2502,8 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         const sub = parts[1];
         const teamId = parts[2];
         const targetId = parts[3];
-        const { config, season } = await getOrCreateActiveSeason(interaction.guildId);
-        const admin = isStaffOrAdmin(interaction, config.staffRoleId);
+        const { config } = await getOrCreateActiveSeason(interaction.guildId);
+        const admin = isAuctioneerOrAdmin(interaction, config.staffRoleId, config.auctioneerRoleId);
         const team = await prisma.franchiseTeam.findUnique({ where: { id: teamId } });
         if (!team) {
           await interaction.reply({ content: '❌ Franchise not found.', ephemeral: true });
@@ -2348,7 +2526,7 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         if (parts[0] === 'cmset' && sub === 'preset' && targetId) {
           const presetKey = interaction.values[0] as CoManagerPresetKey;
           const res = await updateCoManagerDuties({
-            seasonId: season.id,
+            seasonId: team.seasonId,
             guildId: interaction.guildId,
             guild: interaction.guild || null,
             actorId: interaction.user.id,
@@ -2867,7 +3045,7 @@ export async function onInteractionCreate(interaction: Interaction): Promise<voi
         const seasonId = parts[2];
         const statusFilter = (parts[3] as AdminCallStatusFilter) || 'ALL';
         const { config } = await getOrCreateActiveSeason(interaction.guildId);
-        if (!isStaffOrAdmin(interaction as any, config.staffRoleId)) {
+        if (!isAuctioneerOrAdmin(interaction as any, config.staffRoleId, config.auctioneerRoleId)) {
           await interaction.reply({ content: '❌ Only Admins / Auctioneers can search this panel.', ephemeral: true }).catch(() => {});
           return;
         }
@@ -2969,6 +3147,7 @@ async function authorizeTeamDutyInteraction(interaction: any, teamId: string, du
   const auth = hasTeamDuty(team, interaction.user.id, duty, {
     isAdmin: admin,
     memberRoleIds: roleIds,
+    isAdvisor: isMemberAdvisor(interaction.member as any, config.advisorRoleId),
   });
   if (!auth.allowed) {
     await sendAuthError(auth.error || `❌ Only this franchise Manager or authorized ${duty} Co-Manager can modify this!`);

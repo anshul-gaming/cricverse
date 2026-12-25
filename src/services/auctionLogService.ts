@@ -7,7 +7,19 @@ export function normalizeTrackerChannelName(name: string): string {
   return name.replace(/[^a-zA-Z0-9-]+/g, '').toLowerCase();
 }
 
-export async function resolveAuctionTrackerChannelId(client: Client, guildId: string): Promise<string | null> {
+export async function resolveAuctionTrackerChannelId(
+  client: Client,
+  guildId: string,
+  seasonId?: string
+): Promise<string | null> {
+  if (seasonId) {
+    const season = await prisma.leagueSeason.findUnique({
+      where: { id: seasonId },
+      select: { auctionLogChannelId: true },
+    });
+    if (season?.auctionLogChannelId) return season.auctionLogChannelId;
+  }
+
   const cfg = await prisma.guildConfig.findUnique({
     where: { guildId },
     select: { auctionLogChannelId: true },
@@ -32,9 +44,9 @@ export async function resolveAuctionTrackerChannelId(client: Client, guildId: st
   return null;
 }
 
-async function postToTracker(client: Client, guildId: string, embed: EmbedBuilder): Promise<void> {
+async function postToTracker(client: Client, guildId: string, embed: EmbedBuilder, seasonId?: string): Promise<void> {
   try {
-    const chId = await resolveAuctionTrackerChannelId(client, guildId);
+    const chId = await resolveAuctionTrackerChannelId(client, guildId, seasonId);
     if (!chId) return;
     const ch = (await client.channels.fetch(chId).catch(() => null)) as TextBasedChannel | null;
     if (ch && 'send' in ch) {
@@ -48,6 +60,7 @@ async function postToTracker(client: Client, guildId: string, embed: EmbedBuilde
 export async function logSoldTrackerEvent(opts: {
   client: Client;
   guildId: string;
+  seasonId?: string;
   player: {
     name: string;
     auctionSet: string;
@@ -86,12 +99,13 @@ export async function logSoldTrackerEvent(opts: {
     )
     .setTimestamp();
 
-  await postToTracker(opts.client, opts.guildId, embed);
+  await postToTracker(opts.client, opts.guildId, embed, opts.seasonId);
 }
 
 export async function logUnsoldTrackerEvent(opts: {
   client: Client;
   guildId: string;
+  seasonId?: string;
   player: {
     name: string;
     auctionSet: string;
@@ -116,12 +130,13 @@ export async function logUnsoldTrackerEvent(opts: {
     )
     .setTimestamp();
 
-  await postToTracker(opts.client, opts.guildId, embed);
+  await postToTracker(opts.client, opts.guildId, embed, opts.seasonId);
 }
 
 export async function logRetentionTrackerEvent(opts: {
   client: Client;
   guildId: string;
+  seasonId?: string;
   player: {
     name: string;
     overallRating: number;
@@ -256,6 +271,7 @@ export async function logIconReleaseTrackerEvent(opts: {
 export async function logTradeTrackerEvent(opts: {
   client: Client;
   guildId: string;
+  seasonId?: string;
   tradeId: string;
   proposer: { code: string; name: string; emoji: string; colorHex: string };
   target: { code: string; name: string; emoji: string; colorHex: string };
@@ -285,5 +301,5 @@ export async function logTradeTrackerEvent(opts: {
     .setFooter({ text: `Trade ID: ${opts.tradeId}` })
     .setTimestamp();
 
-  await postToTracker(opts.client, opts.guildId, embed);
+  await postToTracker(opts.client, opts.guildId, embed, opts.seasonId);
 }

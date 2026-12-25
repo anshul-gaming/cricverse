@@ -34,7 +34,11 @@ import {
   logUnsoldTrackerEvent,
   resolveAuctionTrackerChannelId,
 } from './auctionLogService.js';
-import { resolveTeamCode } from '../config/teams.js';
+import {
+  getLeagueForTeamCode,
+  isPlayerOverseasForLeague,
+  resolveTeamCode,
+} from '../config/teams.js';
 import {
   formatBowlingStyleLabel,
   formatLakhs,
@@ -262,7 +266,11 @@ async function resolvePreviousTeamIdMapForSeason(seasonId: string): Promise<Map<
   const prevRosterCodeByPlayerId = new Map<string, string>();
   if (season && season.seasonNumber > 1) {
     const prevSeason = await prisma.leagueSeason.findFirst({
-      where: { guildId: season.guildId, seasonNumber: season.seasonNumber - 1 },
+      where: {
+        guildId: season.guildId,
+        leagueCode: (season as any).leagueCode || 'IPL',
+        seasonNumber: season.seasonNumber - 1,
+      },
     });
     if (prevSeason) {
       const prevRows = await prisma.teamRosterPlayer.findMany({
@@ -335,7 +343,11 @@ export async function buildAuctionPoolForSeason(seasonId: string, includeUnsold 
     data: { nominatedByJson: '[]' },
   });
 
-  const prevTeamIdByPlayerId = await resolvePreviousTeamIdMapForSeason(seasonId);
+  const [seasonMeta, prevTeamIdByPlayerId] = await Promise.all([
+    prisma.leagueSeason.findUnique({ where: { id: seasonId }, select: { leagueCode: true } }),
+    resolvePreviousTeamIdMapForSeason(seasonId),
+  ]);
+  const leagueCode = seasonMeta?.leagueCode || 'IPL';
 
   const existingLots = await prisma.auctionLot.findMany({
     where: { seasonId },
@@ -344,7 +356,10 @@ export async function buildAuctionPoolForSeason(seasonId: string, includeUnsold 
   const lotByPlayer = new Map(existingLots.map((l) => [l.playerId, l]));
 
   const allPlayers = await prisma.cricketPlayer.findMany({
-    where: { auctionSet: { not: ICON_AUCTION_SET } },
+    where: {
+      auctionSet: { not: ICON_AUCTION_SET },
+      ...(leagueCode === 'IPL' ? { country: { not: 'Pakistan' } } : {}),
+    },
     select: { id: true, auctionSet: true, basePriceLakhs: true },
   });
   const playerById = new Map(allPlayers.map((p) => [p.id, p]));
@@ -798,7 +813,7 @@ export async function announceAuctionPoolStart(
         ...(pickedOnly ? { nominatedByJson: { not: '[]' } } : {}),
       },
     }),
-    resolveAuctionTrackerChannelId(client, guildId),
+    resolveAuctionTrackerChannelId(client, guildId, seasonId),
   ]);
 
   const poolLabel = AUCTION_SET_LABELS[setKey] || setKey;
@@ -1292,7 +1307,7 @@ export async function placeAuctionBid(opts: {
         where: { id: team.id },
         include: {
           roster: {
-            select: { player: { select: { isOverseas: true } } },
+            select: { player: { select: { country: true, isOverseas: true } } },
           },
         },
       });
@@ -1341,8 +1356,9 @@ export async function placeAuctionBid(opts: {
         };
       }
 
-      const overseasCount = roster.filter((r) => r.player.isOverseas).length;
-      if (freshLot.player.isOverseas && overseasCount >= season.maxOverseasSquad) {
+      const league = getLeagueForTeamCode(freshTeam.code);
+      const overseasCount = roster.filter((r) => isPlayerOverseasForLeague(r.player.country, league.code)).length;
+      if (isPlayerOverseasForLeague(freshLot.player.country, league.code) && overseasCount >= season.maxOverseasSquad) {
         return {
           success: false as const,
           message: `❌ Overseas cap reached (${overseasCount}/${season.maxOverseasSquad}) for ${freshTeam.emoji} **${freshTeam.name}**!`,
@@ -1667,6 +1683,7 @@ async function publishLotSaleOutcome(
   await logSoldTrackerEvent({
     client,
     guildId: outcome.guildId,
+    seasonId,
     player: outcome.player,
     team: outcome.winningTeam,
     priceLakhs: outcome.finalPriceLakhs,
@@ -2122,7 +2139,8 @@ export async function settleActiveLot(
             where: { teamId: prevTeam.id },
             include: { player: true },
           });
-          const prevOs = prevRoster.filter((r) => r.player.isOverseas).length;
+          const league = getLeagueForTeamCode(prevTeam.code);
+          const prevOs = prevRoster.filter((r) => isPlayerOverseasForLeague(r.player.country, league.code)).length;
           const lotBucket = classifyCoreRetentionBucket(lot.player);
           const avail = computeTeamRtmAvailabilityFromRoster({
             teamCode: prevTeam.code,
@@ -2140,7 +2158,7 @@ export async function settleActiveLot(
           });
 
           const underSquad = prevRoster.length < season.maxSquadSize;
-          const underOs = !lot.player.isOverseas || prevOs < season.maxOverseasSquad;
+          const underOs = !isPlayerOverseasForLeague(lot.player.country, league.code) || prevOs < season.maxOverseasSquad;
           const underCategory = avail.canRtmBucket(lotBucket);
 
           if (!underCategory) {
@@ -2222,6 +2240,7 @@ export async function settleActiveLot(
       await logUnsoldTrackerEvent({
         client,
         guildId: check.guildId,
+        seasonId,
         player: check.player,
       });
       await maybeScheduleNextContinuousLot(client, seasonId);

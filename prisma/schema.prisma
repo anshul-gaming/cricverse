@@ -24,8 +24,10 @@ model GuildConfig {
   coachRoleId           String?
   bidderRoleId          String?
   advisorRoleId         String?
+  auctioneerRoleId      String?
   staffRoleId           String?
   friendlyRoleId        String?
+  autoUnlockLeagues     Boolean  @default(true)
   formEmojisJson        String   @default("{}")
   slashSignature        String?
   antiPingEnabled       Boolean  @default(false)
@@ -39,8 +41,17 @@ model GuildConfig {
 model LeagueSeason {
   id                    String               @id @default(cuid())
   guildId               String
+  leagueCode            String               @default("IPL") // IPL | SA20 | BBL | PSL | CPL | ILT20 | HUNDRED | MLC
   seasonNumber          Int                  @default(1)
   name                  String               @default("Season 1")
+  categoryId            String?
+  registrationChannelId String?
+  auctionChannelId      String?
+  auctionLogChannelId   String?
+  tradeChannelId        String?
+  calendarChannelId     String?
+  matchChannelId        String?
+  standingsChannelId    String?
   auctionType           String               @default("MEGA") // MEGA | MINI
   megaAuctionEnabled    Boolean              @default(true)
   iconPicksEnabled      Boolean              @default(true)
@@ -81,7 +92,8 @@ model LeagueSeason {
   createdAt             DateTime             @default(now())
   updatedAt             DateTime             @updatedAt
 
-  @@unique([guildId, seasonNumber])
+  @@unique([guildId, leagueCode, seasonNumber])
+  @@index([guildId, leagueCode, status])
   @@index([guildId, status])
 }
 
@@ -153,6 +165,7 @@ model FranchiseTeam {
   assistantId          String?
   coManagersJson       String             @default("[]")
   activeBidderId       String?
+  advisorAccessAllowed Boolean            @default(false)
   roleId               String?
   officeChannelId      String?
   stadiumChannelId     String?

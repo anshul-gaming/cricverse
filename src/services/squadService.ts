@@ -1,6 +1,11 @@
 import { prisma } from '../database/prisma.js';
 import { MAX_XI_OVERSEAS } from '../config/constants.js';
-import { resolveTeamCode } from '../config/teams.js';
+import {
+  getLeagueDefinition,
+  getLeagueForTeamCode,
+  isPlayerOverseasForLeague,
+  resolveTeamCode,
+} from '../config/teams.js';
 import { findPlayerByQuery } from './playerService.js';
 import { hasTeamDuty, resolveUserTeam, type CoManagerDuty } from './registrationService.js';
 import type { CricketPlayer, FranchiseTeam, TeamRosterPlayer } from '../../generated/prisma/client/client.js';
@@ -453,13 +458,22 @@ export function battingOrderScore(p: CricketPlayer): number {
   return (orderBase[p.battingOrderHint] ?? 50) * 10 + p.battingOvr;
 }
 
-export function buildAutoPlayingXi(roster: RosterWithPlayer[]): {
+export function buildAutoPlayingXi(
+  roster: RosterWithPlayer[],
+  teamOrLeagueCode?: string | null
+): {
   xi: CricketPlayer[];
   impactSubs: CricketPlayer[];
   captainId: string | null;
   viceCaptainId: string | null;
   wicketkeeperId: string | null;
 } {
+  const league = teamOrLeagueCode
+    ? teamOrLeagueCode.length <= 7 && ['IPL', 'SA20', 'BBL', 'PSL', 'CPL', 'ILT20', 'HUNDRED', 'MLC'].includes(teamOrLeagueCode.toUpperCase())
+      ? getLeagueDefinition(teamOrLeagueCode)
+      : getLeagueForTeamCode(teamOrLeagueCode)
+    : getLeagueDefinition('IPL');
+  const maxXiOs = league.maxXiOverseas;
   const players = roster.map((r) => r.player);
   const picked = new Set<string>();
   const xi: CricketPlayer[] = [];
@@ -467,13 +481,13 @@ export function buildAutoPlayingXi(roster: RosterWithPlayer[]): {
 
   const canPick = (p: CricketPlayer): boolean => {
     if (picked.has(p.id)) return false;
-    if (p.isOverseas && overseasCount >= MAX_XI_OVERSEAS) return false;
+    if (isPlayerOverseasForLeague(p.country, league.code) && overseasCount >= maxXiOs) return false;
     return true;
   };
 
   const addPick = (p: CricketPlayer) => {
     picked.add(p.id);
-    if (p.isOverseas) overseasCount++;
+    if (isPlayerOverseasForLeague(p.country, league.code)) overseasCount++;
     xi.push(p);
   };
 
@@ -574,14 +588,15 @@ export async function resolveAuthorizedTeam(
   teamOverride?: string,
   memberRoleIds: string[] = [],
   requiredDuty?: CoManagerDuty,
-  channelId?: string
+  channelId?: string,
+  isAdvisor = false
 ): Promise<{ team: (FranchiseTeam & { roster: RosterWithPlayer[] }) | null; error?: string }> {
   if (teamOverride) {
     const code = resolveTeamCode(teamOverride);
-    if (!code) return { team: null, error: `❌ Unknown IPL team \`${teamOverride}\`.` };
+    if (!code) return { team: null, error: `❌ Unknown franchise code \`${teamOverride}\`.` };
     const t = await getTeamWithSquad(seasonId, code);
     if (!t) return { team: null, error: `❌ Team **${code}** not found.` };
-    const auth = hasTeamDuty(t, userId, requiredDuty, { isAdmin, memberRoleIds });
+    const auth = hasTeamDuty(t, userId, requiredDuty, { isAdmin, memberRoleIds, isAdvisor });
     if (!auth.allowed) {
       return { team: null, error: auth.error };
     }
@@ -589,7 +604,7 @@ export async function resolveAuthorizedTeam(
   }
 
   // If the command is run inside a franchise's War Room channel, prefer that franchise
-  // when the caller is authorized (e.g. Owner/Admin or that team's Manager/Co-Manager).
+  // when the caller is authorized (e.g. Owner/Admin, Manager, permitted Advisor, or Co-Manager).
   if (channelId) {
     const roomTeam = await prisma.franchiseTeam.findFirst({
       where: { seasonId, officeChannelId: channelId },
@@ -601,9 +616,13 @@ export async function resolveAuthorizedTeam(
       },
     });
     if (roomTeam) {
-      const roomAuth = hasTeamDuty(roomTeam, userId, requiredDuty, { isAdmin, memberRoleIds });
+      const roomAuth = hasTeamDuty(roomTeam, userId, requiredDuty, { isAdmin, memberRoleIds, isAdvisor });
       if (roomAuth.allowed) {
         return { team: roomTeam };
+      }
+      // If an Advisor ran a Lineup/Tactics command inside a War Room without permission, show clear Advisor permission hint
+      if (isAdvisor && (requiredDuty === 'LINEUP' || requiredDuty === 'TACTICS')) {
+        return { team: null, error: roomAuth.error };
       }
     }
   }
@@ -612,10 +631,12 @@ export async function resolveAuthorizedTeam(
   if (!managed) {
     return {
       team: null,
-      error: '❌ You do not manage an IPL team in this season. Claim a franchise via `/register` or ask a Manager to appoint you via `/comanager`.',
+      error: isAdvisor
+        ? '🎓 Run `/tactics` or `/lineup` **inside a franchise War Room** (or pass `team:<code>`) once that team\'s Manager or Owner grants **Advisor Edit** permission!'
+        : '❌ You do not manage a franchise team in this league. Claim a franchise via `/register` or ask a Manager to appoint you via `/comanager`.',
     };
   }
-  const auth = hasTeamDuty(managed, userId, requiredDuty, { isAdmin, memberRoleIds });
+  const auth = hasTeamDuty(managed, userId, requiredDuty, { isAdmin, memberRoleIds, isAdvisor });
   if (!auth.allowed) {
     return { team: null, error: auth.error };
   }
@@ -656,7 +677,8 @@ export async function autoConfigurePlayingXi(
     return { success: false, message: `❌ ${team.emoji} **${team.name}** has no players in its squad yet.` };
   }
 
-  const auto = buildAutoPlayingXi(team.roster);
+  const league = getLeagueForTeamCode(team.code);
+  const auto = buildAutoPlayingXi(team.roster, league.code);
   await prisma.franchiseTeam.update({
     where: { id: team.id },
     data: {
@@ -677,7 +699,7 @@ export async function autoConfigurePlayingXi(
   return {
     success: true,
     xiNames: auto.xi.map((p) => p.name),
-    message: `✅ Auto-picked best **Playing ${auto.xi.length}** (+${auto.impactSubs.length} Impact Subs — max 4 Overseas in XI, 5th allowed as Impact Sub) for ${team.emoji} **${team.name}**!`,
+    message: `✅ Auto-picked best **Playing ${auto.xi.length}** (+${auto.impactSubs.length} Impact Subs — max ${league.maxXiOverseas} Overseas in XI + 1 Impact Sub) for ${team.emoji} **${team.name}**!`,
   };
 }
 
@@ -733,11 +755,12 @@ export async function setPlayingXiFromNames(
     };
   }
 
-  const overseasCount = pickedPlayers.filter((p) => p.isOverseas).length;
-  if (overseasCount > MAX_XI_OVERSEAS) {
+  const league = getLeagueForTeamCode(team.code);
+  const overseasCount = pickedPlayers.filter((p) => isPlayerOverseasForLeague(p.country, league.code)).length;
+  if (overseasCount > league.maxXiOverseas) {
     return {
       success: false,
-      message: `❌ Starting Playing XI can have at most **${MAX_XI_OVERSEAS} overseas players** (you picked ${overseasCount}). *(Put a 5th overseas player on the Impact Bench to enter as Impact Player!)*`,
+      message: `❌ Starting Playing XI can have at most **${league.maxXiOverseas} overseas players** (${league.shortName} rules, you picked ${overseasCount}). *(Put an extra overseas player on the Impact Bench!)*`,
     };
   }
 
@@ -784,7 +807,7 @@ export function resolveTeamXiAndSubs(team: FranchiseTeam & { roster: RosterWithP
   const savedSubs = parseJsonIdList(team.impactSubsJson)
     .map((id) => byId.get(id))
     .filter((p): p is NonNullable<typeof p> => Boolean(p));
-  const fallback = buildAutoPlayingXi(team.roster);
+  const fallback = buildAutoPlayingXi(team.roster, team.code);
 
   const xi = savedXi.length > 0 ? savedXi : fallback.xi;
   const xiSet = new Set(xi.map((p) => p.id));
@@ -860,13 +883,14 @@ export async function setPlayingXiFromIds(
     };
   }
 
+  const league = getLeagueForTeamCode(team.code);
   const chosenSet = new Set(chosenUnique);
   const chosenPlayers = chosenUnique.map((id) => byId.get(id)!);
-  const overseasCount = chosenPlayers.filter((p) => p.isOverseas).length;
-  if (overseasCount > MAX_XI_OVERSEAS) {
+  const overseasCount = chosenPlayers.filter((p) => isPlayerOverseasForLeague(p.country, league.code)).length;
+  if (overseasCount > league.maxXiOverseas) {
     return {
       success: false,
-      message: `❌ Starting Playing XI can have at most **${MAX_XI_OVERSEAS} overseas players** (you picked ${overseasCount}). Keep a 5th Overseas on the Impact Bench!`,
+      message: `❌ Starting Playing XI can have at most **${league.maxXiOverseas} overseas players** (${league.shortName}, you picked ${overseasCount}). Keep extra Overseas on the Impact Bench!`,
     };
   }
 
@@ -888,7 +912,7 @@ export async function setPlayingXiFromIds(
 
   return {
     success: true,
-    message: `✅ Saved Playing ${nextXiIds.length} (**${overseasCount}/${MAX_XI_OVERSEAS} Overseas**) while keeping your batting order! Use **↕️ Batting Order** if you want to shift positions.`,
+    message: `✅ Saved Playing ${nextXiIds.length} (**${overseasCount}/${league.maxXiOverseas} Overseas**) while keeping your batting order! Use **↕️ Batting Order** if you want to shift positions.`,
   };
 }
 
