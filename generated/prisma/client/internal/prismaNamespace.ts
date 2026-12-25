@@ -411,7 +411,8 @@ export const ModelName = {
   PredictionWallet: 'PredictionWallet',
   MatchPrediction: 'MatchPrediction',
   UnsoldNomination: 'UnsoldNomination',
-  PlayerTrade: 'PlayerTrade'
+  PlayerTrade: 'PlayerTrade',
+  FacilitySession: 'FacilitySession'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -427,7 +428,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "guildConfig" | "leagueSeason" | "cricketPlayer" | "franchiseTeam" | "managerApplication" | "teamRosterPlayer" | "auctionState" | "auctionLot" | "matchFixture" | "seasonPlayerStat" | "fantasyEntry" | "predictionWallet" | "matchPrediction" | "unsoldNomination" | "playerTrade"
+    modelProps: "guildConfig" | "leagueSeason" | "cricketPlayer" | "franchiseTeam" | "managerApplication" | "teamRosterPlayer" | "auctionState" | "auctionLot" | "matchFixture" | "seasonPlayerStat" | "fantasyEntry" | "predictionWallet" | "matchPrediction" | "unsoldNomination" | "playerTrade" | "facilitySession"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -1541,6 +1542,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    FacilitySession: {
+      payload: Prisma.$FacilitySessionPayload<ExtArgs>
+      fields: Prisma.FacilitySessionFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.FacilitySessionFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FacilitySessionPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.FacilitySessionFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FacilitySessionPayload>
+        }
+        findFirst: {
+          args: Prisma.FacilitySessionFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FacilitySessionPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.FacilitySessionFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FacilitySessionPayload>
+        }
+        findMany: {
+          args: Prisma.FacilitySessionFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FacilitySessionPayload>[]
+        }
+        create: {
+          args: Prisma.FacilitySessionCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FacilitySessionPayload>
+        }
+        createMany: {
+          args: Prisma.FacilitySessionCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.FacilitySessionCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FacilitySessionPayload>[]
+        }
+        delete: {
+          args: Prisma.FacilitySessionDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FacilitySessionPayload>
+        }
+        update: {
+          args: Prisma.FacilitySessionUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FacilitySessionPayload>
+        }
+        deleteMany: {
+          args: Prisma.FacilitySessionDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.FacilitySessionUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.FacilitySessionUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FacilitySessionPayload>[]
+        }
+        upsert: {
+          args: Prisma.FacilitySessionUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FacilitySessionPayload>
+        }
+        aggregate: {
+          args: Prisma.FacilitySessionAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateFacilitySession>
+        }
+        groupBy: {
+          args: Prisma.FacilitySessionGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.FacilitySessionGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.FacilitySessionCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.FacilitySessionCountAggregateOutputType> | number
+        }
+      }
+    }
   }
 } & {
   other: {
@@ -1781,6 +1856,8 @@ export const TeamRosterPlayerScalarFieldEnum = {
   formScore: 'formScore',
   recentFormJson: 'recentFormJson',
   fatigueLoad: 'fatigueLoad',
+  statBoostsJson: 'statBoostsJson',
+  trainingTotalBoosts: 'trainingTotalBoosts',
   createdAt: 'createdAt'
 } as const
 
@@ -1985,6 +2062,24 @@ export const PlayerTradeScalarFieldEnum = {
 } as const
 
 export type PlayerTradeScalarFieldEnum = (typeof PlayerTradeScalarFieldEnum)[keyof typeof PlayerTradeScalarFieldEnum]
+
+
+export const FacilitySessionScalarFieldEnum = {
+  id: 'id',
+  seasonId: 'seasonId',
+  teamId: 'teamId',
+  playerId: 'playerId',
+  facilityType: 'facilityType',
+  targetStat: 'targetStat',
+  status: 'status',
+  startedAt: 'startedAt',
+  completesAt: 'completesAt',
+  notified: 'notified',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type FacilitySessionScalarFieldEnum = (typeof FacilitySessionScalarFieldEnum)[keyof typeof FacilitySessionScalarFieldEnum]
 
 
 export const SortOrder = {
@@ -2259,6 +2354,7 @@ export type GlobalOmitConfig = {
   matchPrediction?: Prisma.MatchPredictionOmit
   unsoldNomination?: Prisma.UnsoldNominationOmit
   playerTrade?: Prisma.PlayerTradeOmit
+  facilitySession?: Prisma.FacilitySessionOmit
 }
 
 /* Types for Logging */

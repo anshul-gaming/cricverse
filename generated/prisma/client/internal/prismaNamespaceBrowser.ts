@@ -65,7 +65,8 @@ export const ModelName = {
   PredictionWallet: 'PredictionWallet',
   MatchPrediction: 'MatchPrediction',
   UnsoldNomination: 'UnsoldNomination',
-  PlayerTrade: 'PlayerTrade'
+  PlayerTrade: 'PlayerTrade',
+  FacilitySession: 'FacilitySession'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -285,6 +286,8 @@ export const TeamRosterPlayerScalarFieldEnum = {
   formScore: 'formScore',
   recentFormJson: 'recentFormJson',
   fatigueLoad: 'fatigueLoad',
+  statBoostsJson: 'statBoostsJson',
+  trainingTotalBoosts: 'trainingTotalBoosts',
   createdAt: 'createdAt'
 } as const
 
@@ -489,6 +492,24 @@ export const PlayerTradeScalarFieldEnum = {
 } as const
 
 export type PlayerTradeScalarFieldEnum = (typeof PlayerTradeScalarFieldEnum)[keyof typeof PlayerTradeScalarFieldEnum]
+
+
+export const FacilitySessionScalarFieldEnum = {
+  id: 'id',
+  seasonId: 'seasonId',
+  teamId: 'teamId',
+  playerId: 'playerId',
+  facilityType: 'facilityType',
+  targetStat: 'targetStat',
+  status: 'status',
+  startedAt: 'startedAt',
+  completesAt: 'completesAt',
+  notified: 'notified',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type FacilitySessionScalarFieldEnum = (typeof FacilitySessionScalarFieldEnum)[keyof typeof FacilitySessionScalarFieldEnum]
 
 
 export const SortOrder = {

@@ -2,6 +2,7 @@ import { prisma } from '../database/prisma.js';
 import { MAX_XI_OVERSEAS } from '../config/constants.js';
 import { getLeagueDefinition, getLeagueForTeamCode, isPlayerOverseasForLeague, resolveTeamCode, } from '../config/teams.js';
 import { findPlayerByQuery } from './playerService.js';
+import { hydrateRosterWithBoosts } from './facilityService.js';
 import { hasTeamDuty, resolveUserTeam } from './registrationService.js';
 import { BOWLING_LINE_MAP, FIELD_PRESET_MAP, } from '../config/fieldPresets.js';
 export const TACTICS_PRESET_SLOTS = [1, 2, 3];
@@ -431,7 +432,7 @@ export function buildAutoPlayingXi(roster, teamOrLeagueCode) {
     };
 }
 export async function getTeamWithSquad(seasonId, teamCode) {
-    return await prisma.franchiseTeam.findUnique({
+    const team = await prisma.franchiseTeam.findUnique({
         where: { seasonId_code: { seasonId, code: teamCode } },
         include: {
             roster: {
@@ -440,6 +441,9 @@ export async function getTeamWithSquad(seasonId, teamCode) {
             },
         },
     });
+    if (!team)
+        return null;
+    return { ...team, roster: hydrateRosterWithBoosts(team.roster) };
 }
 export async function resolveAuthorizedTeam(seasonId, userId, isAdmin, teamOverride, memberRoleIds = [], requiredDuty, channelId, isAdvisor = false) {
     if (teamOverride) {
@@ -470,7 +474,7 @@ export async function resolveAuthorizedTeam(seasonId, userId, isAdmin, teamOverr
         if (roomTeam) {
             const roomAuth = hasTeamDuty(roomTeam, userId, requiredDuty, { isAdmin, memberRoleIds, isAdvisor });
             if (roomAuth.allowed) {
-                return { team: roomTeam };
+                return { team: { ...roomTeam, roster: hydrateRosterWithBoosts(roomTeam.roster) } };
             }
             // If an Advisor ran a Lineup/Tactics command inside a War Room without permission, show clear Advisor permission hint
             if (isAdvisor && (requiredDuty === 'LINEUP' || requiredDuty === 'TACTICS')) {

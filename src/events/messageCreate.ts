@@ -43,6 +43,7 @@ import {
   cmdLineupLeadership,
   cmdLineupSet,
   cmdLineupView,
+  cmdMedicalRoom,
   cmdPlayerSearch,
   cmdPlayerView,
   cmdRegister,
@@ -56,11 +57,13 @@ import {
   cmdTactics,
   cmdAnalyzer,
   parseAnalyzerPrefixArgs,
+  parseTrainingPrefixArgs,
   cmdTeamInfo,
   cmdTeams,
   cmdTradeList,
   cmdTradePropose,
   cmdTradeRespond,
+  cmdTrainingRoom,
 } from '../handlers/leagueHandlers.js';
 import {
   cmdAuctionBidder,
@@ -785,6 +788,19 @@ export async function onMessageCreate(message: Message): Promise<void> {
 
       case 'tactics':
         await cmdTactics(message, args);
+        return;
+
+      case 'training':
+      case 'train': {
+        const parsed = parseTrainingPrefixArgs(args);
+        await cmdTrainingRoom(message, parsed.playerQuery, parsed.statKey);
+        return;
+      }
+
+      case 'medical':
+      case 'med':
+      case 'rehab':
+        await cmdMedicalRoom(message, args.join(' ').trim() || undefined);
         return;
 
       case 'analyze':

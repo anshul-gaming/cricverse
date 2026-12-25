@@ -3,6 +3,7 @@ import { prisma } from '../database/prisma.js';
 import { PITCH_DESCRIPTIONS } from '../config/constants.js';
 import { BOWLING_LINE_MAP, evaluateFieldAndLineTactics, FIELD_PRESET_MAP, } from '../config/fieldPresets.js';
 import { getBoundedMapEntry, setBoundedMapEntry } from '../utils/boundedCache.js';
+import { hydrateRosterWithBoosts } from './facilityService.js';
 import { parseTeamTactics, resolveTeamXiAndSubs, updateTeamTactics, } from './squadService.js';
 const MAX_MATCH_ANALYSIS_CACHE = 25;
 const recentMatchCacheById = new Map();
@@ -332,10 +333,11 @@ export function buildRecommendedTeamTacticsConfig(team, pitchOverride) {
     };
 }
 export async function applyRecommendedTeamTactics(teamId, pitchOverride) {
-    const team = await prisma.franchiseTeam.findUniqueOrThrow({
+    const teamRaw = await prisma.franchiseTeam.findUniqueOrThrow({
         where: { id: teamId },
         include: { roster: { include: { player: true } } },
     });
+    const team = { ...teamRaw, roster: hydrateRosterWithBoosts(teamRaw.roster) };
     const built = buildRecommendedTeamTacticsConfig(team, pitchOverride);
     await updateTeamTactics(team.id, built.nextTactics);
     return {
@@ -379,6 +381,14 @@ export function buildSquadAnalyzerPayload(team, opts) {
     }
     if (built.pitchUsed === 'FLAT_HIGHWAY' && (t.powerplayBat === 'ANCHOR' || t.middleBat === 'ANCHOR')) {
         mistakes.push(`• **Too Defensive on Flat Highway:** Home pitch favors high scoring — switch PP/Middle batting from \`ANCHOR\` to \`BALANCED\` or \`AGGRESSIVE\`.`);
+    }
+    const fatiguedXi = team.roster.filter((r) => xi.some((x) => x.id === r.playerId) && r.fatigueLoad >= 55);
+    if (fatiguedXi.length > 0) {
+        const names = fatiguedXi
+            .slice(0, 3)
+            .map((r) => `${r.player.name} (${r.fatigueLoad}%)`)
+            .join(', ');
+        mistakes.push(`• **High Fatigue in Playing XI:** ${names}${fatiguedXi.length > 3 ? ` +${fatiguedXi.length - 3} more` : ''} carry a **-1/-2 OVR match penalty**! Send them to \`/medical\` (5h full reset) or rotate fresh bench options.`);
     }
     // Check overBowlerPlan mistakes
     const overCounts = new Map();
@@ -494,6 +504,9 @@ export function buildSquadAnalyzerPayload(team, opts) {
             .setStyle(ButtonStyle.Primary), new ButtonBuilder()
             .setCustomId(`anabtn:latest_match:${team.id}`)
             .setLabel('🔬 Analyze Last Match')
+            .setStyle(ButtonStyle.Secondary), new ButtonBuilder()
+            .setCustomId(`anabtn:open_medical:${team.id}`)
+            .setLabel('🏥 Medical Room')
             .setStyle(ButtonStyle.Secondary)));
     }
     return { embeds: [embed], components };
@@ -741,10 +754,12 @@ export async function analyzeCompletedMatch(opts) {
             message: '❌ No completed match or recent friendly found yet! Play a `/match friendly` or official fixture first, or specify `/analyzer match number:<match#>`.',
         };
     }
-    const [homeFull, awayFull] = await Promise.all([
+    const [homeRaw, awayRaw] = await Promise.all([
         prisma.franchiseTeam.findUnique({ where: { id: record.homeTeamId }, include: { roster: { include: { player: true } } } }),
         prisma.franchiseTeam.findUnique({ where: { id: record.awayTeamId }, include: { roster: { include: { player: true } } } }),
     ]);
+    const homeFull = homeRaw ? { ...homeRaw, roster: hydrateRosterWithBoosts(homeRaw.roster) } : null;
+    const awayFull = awayRaw ? { ...awayRaw, roster: hydrateRosterWithBoosts(awayRaw.roster) } : null;
     const homeDebrief = buildSideDebrief({ record, side: 'HOME', teamRoster: homeFull });
     const awayDebrief = buildSideDebrief({ record, side: 'AWAY', teamRoster: awayFull });
     // Focus on caller's side (or loser's side by default if neutral viewer so "Your Mistakes" vs "Opponent Buffs" is crystal clear)

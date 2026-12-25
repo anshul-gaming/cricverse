@@ -536,6 +536,7 @@ export type CricketPlayerWhereInput = {
   auctionLots?: Prisma.AuctionLotListRelationFilter
   unsoldNominations?: Prisma.UnsoldNominationListRelationFilter
   seasonStats?: Prisma.SeasonPlayerStatListRelationFilter
+  facilitySessions?: Prisma.FacilitySessionListRelationFilter
 }
 
 export type CricketPlayerOrderByWithRelationInput = {
@@ -579,6 +580,7 @@ export type CricketPlayerOrderByWithRelationInput = {
   auctionLots?: Prisma.AuctionLotOrderByRelationAggregateInput
   unsoldNominations?: Prisma.UnsoldNominationOrderByRelationAggregateInput
   seasonStats?: Prisma.SeasonPlayerStatOrderByRelationAggregateInput
+  facilitySessions?: Prisma.FacilitySessionOrderByRelationAggregateInput
 }
 
 export type CricketPlayerWhereUniqueInput = Prisma.AtLeast<{
@@ -625,6 +627,7 @@ export type CricketPlayerWhereUniqueInput = Prisma.AtLeast<{
   auctionLots?: Prisma.AuctionLotListRelationFilter
   unsoldNominations?: Prisma.UnsoldNominationListRelationFilter
   seasonStats?: Prisma.SeasonPlayerStatListRelationFilter
+  facilitySessions?: Prisma.FacilitySessionListRelationFilter
 }, "id" | "slug">
 
 export type CricketPlayerOrderByWithAggregationInput = {
@@ -754,6 +757,7 @@ export type CricketPlayerCreateInput = {
   auctionLots?: Prisma.AuctionLotCreateNestedManyWithoutPlayerInput
   unsoldNominations?: Prisma.UnsoldNominationCreateNestedManyWithoutPlayerInput
   seasonStats?: Prisma.SeasonPlayerStatCreateNestedManyWithoutPlayerInput
+  facilitySessions?: Prisma.FacilitySessionCreateNestedManyWithoutPlayerInput
 }
 
 export type CricketPlayerUncheckedCreateInput = {
@@ -797,6 +801,7 @@ export type CricketPlayerUncheckedCreateInput = {
   auctionLots?: Prisma.AuctionLotUncheckedCreateNestedManyWithoutPlayerInput
   unsoldNominations?: Prisma.UnsoldNominationUncheckedCreateNestedManyWithoutPlayerInput
   seasonStats?: Prisma.SeasonPlayerStatUncheckedCreateNestedManyWithoutPlayerInput
+  facilitySessions?: Prisma.FacilitySessionUncheckedCreateNestedManyWithoutPlayerInput
 }
 
 export type CricketPlayerUpdateInput = {
@@ -840,6 +845,7 @@ export type CricketPlayerUpdateInput = {
   auctionLots?: Prisma.AuctionLotUpdateManyWithoutPlayerNestedInput
   unsoldNominations?: Prisma.UnsoldNominationUpdateManyWithoutPlayerNestedInput
   seasonStats?: Prisma.SeasonPlayerStatUpdateManyWithoutPlayerNestedInput
+  facilitySessions?: Prisma.FacilitySessionUpdateManyWithoutPlayerNestedInput
 }
 
 export type CricketPlayerUncheckedUpdateInput = {
@@ -883,6 +889,7 @@ export type CricketPlayerUncheckedUpdateInput = {
   auctionLots?: Prisma.AuctionLotUncheckedUpdateManyWithoutPlayerNestedInput
   unsoldNominations?: Prisma.UnsoldNominationUncheckedUpdateManyWithoutPlayerNestedInput
   seasonStats?: Prisma.SeasonPlayerStatUncheckedUpdateManyWithoutPlayerNestedInput
+  facilitySessions?: Prisma.FacilitySessionUncheckedUpdateManyWithoutPlayerNestedInput
 }
 
 export type CricketPlayerCreateManyInput = {
@@ -1222,6 +1229,20 @@ export type CricketPlayerUpdateOneRequiredWithoutUnsoldNominationsNestedInput = 
   update?: Prisma.XOR<Prisma.XOR<Prisma.CricketPlayerUpdateToOneWithWhereWithoutUnsoldNominationsInput, Prisma.CricketPlayerUpdateWithoutUnsoldNominationsInput>, Prisma.CricketPlayerUncheckedUpdateWithoutUnsoldNominationsInput>
 }
 
+export type CricketPlayerCreateNestedOneWithoutFacilitySessionsInput = {
+  create?: Prisma.XOR<Prisma.CricketPlayerCreateWithoutFacilitySessionsInput, Prisma.CricketPlayerUncheckedCreateWithoutFacilitySessionsInput>
+  connectOrCreate?: Prisma.CricketPlayerCreateOrConnectWithoutFacilitySessionsInput
+  connect?: Prisma.CricketPlayerWhereUniqueInput
+}
+
+export type CricketPlayerUpdateOneRequiredWithoutFacilitySessionsNestedInput = {
+  create?: Prisma.XOR<Prisma.CricketPlayerCreateWithoutFacilitySessionsInput, Prisma.CricketPlayerUncheckedCreateWithoutFacilitySessionsInput>
+  connectOrCreate?: Prisma.CricketPlayerCreateOrConnectWithoutFacilitySessionsInput
+  upsert?: Prisma.CricketPlayerUpsertWithoutFacilitySessionsInput
+  connect?: Prisma.CricketPlayerWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.CricketPlayerUpdateToOneWithWhereWithoutFacilitySessionsInput, Prisma.CricketPlayerUpdateWithoutFacilitySessionsInput>, Prisma.CricketPlayerUncheckedUpdateWithoutFacilitySessionsInput>
+}
+
 export type CricketPlayerCreateWithoutRosterEntriesInput = {
   id?: string
   slug: string
@@ -1262,6 +1283,7 @@ export type CricketPlayerCreateWithoutRosterEntriesInput = {
   auctionLots?: Prisma.AuctionLotCreateNestedManyWithoutPlayerInput
   unsoldNominations?: Prisma.UnsoldNominationCreateNestedManyWithoutPlayerInput
   seasonStats?: Prisma.SeasonPlayerStatCreateNestedManyWithoutPlayerInput
+  facilitySessions?: Prisma.FacilitySessionCreateNestedManyWithoutPlayerInput
 }
 
 export type CricketPlayerUncheckedCreateWithoutRosterEntriesInput = {
@@ -1304,6 +1326,7 @@ export type CricketPlayerUncheckedCreateWithoutRosterEntriesInput = {
   auctionLots?: Prisma.AuctionLotUncheckedCreateNestedManyWithoutPlayerInput
   unsoldNominations?: Prisma.UnsoldNominationUncheckedCreateNestedManyWithoutPlayerInput
   seasonStats?: Prisma.SeasonPlayerStatUncheckedCreateNestedManyWithoutPlayerInput
+  facilitySessions?: Prisma.FacilitySessionUncheckedCreateNestedManyWithoutPlayerInput
 }
 
 export type CricketPlayerCreateOrConnectWithoutRosterEntriesInput = {
@@ -1362,6 +1385,7 @@ export type CricketPlayerUpdateWithoutRosterEntriesInput = {
   auctionLots?: Prisma.AuctionLotUpdateManyWithoutPlayerNestedInput
   unsoldNominations?: Prisma.UnsoldNominationUpdateManyWithoutPlayerNestedInput
   seasonStats?: Prisma.SeasonPlayerStatUpdateManyWithoutPlayerNestedInput
+  facilitySessions?: Prisma.FacilitySessionUpdateManyWithoutPlayerNestedInput
 }
 
 export type CricketPlayerUncheckedUpdateWithoutRosterEntriesInput = {
@@ -1404,6 +1428,7 @@ export type CricketPlayerUncheckedUpdateWithoutRosterEntriesInput = {
   auctionLots?: Prisma.AuctionLotUncheckedUpdateManyWithoutPlayerNestedInput
   unsoldNominations?: Prisma.UnsoldNominationUncheckedUpdateManyWithoutPlayerNestedInput
   seasonStats?: Prisma.SeasonPlayerStatUncheckedUpdateManyWithoutPlayerNestedInput
+  facilitySessions?: Prisma.FacilitySessionUncheckedUpdateManyWithoutPlayerNestedInput
 }
 
 export type CricketPlayerCreateWithoutAuctionLotsInput = {
@@ -1446,6 +1471,7 @@ export type CricketPlayerCreateWithoutAuctionLotsInput = {
   rosterEntries?: Prisma.TeamRosterPlayerCreateNestedManyWithoutPlayerInput
   unsoldNominations?: Prisma.UnsoldNominationCreateNestedManyWithoutPlayerInput
   seasonStats?: Prisma.SeasonPlayerStatCreateNestedManyWithoutPlayerInput
+  facilitySessions?: Prisma.FacilitySessionCreateNestedManyWithoutPlayerInput
 }
 
 export type CricketPlayerUncheckedCreateWithoutAuctionLotsInput = {
@@ -1488,6 +1514,7 @@ export type CricketPlayerUncheckedCreateWithoutAuctionLotsInput = {
   rosterEntries?: Prisma.TeamRosterPlayerUncheckedCreateNestedManyWithoutPlayerInput
   unsoldNominations?: Prisma.UnsoldNominationUncheckedCreateNestedManyWithoutPlayerInput
   seasonStats?: Prisma.SeasonPlayerStatUncheckedCreateNestedManyWithoutPlayerInput
+  facilitySessions?: Prisma.FacilitySessionUncheckedCreateNestedManyWithoutPlayerInput
 }
 
 export type CricketPlayerCreateOrConnectWithoutAuctionLotsInput = {
@@ -1546,6 +1573,7 @@ export type CricketPlayerUpdateWithoutAuctionLotsInput = {
   rosterEntries?: Prisma.TeamRosterPlayerUpdateManyWithoutPlayerNestedInput
   unsoldNominations?: Prisma.UnsoldNominationUpdateManyWithoutPlayerNestedInput
   seasonStats?: Prisma.SeasonPlayerStatUpdateManyWithoutPlayerNestedInput
+  facilitySessions?: Prisma.FacilitySessionUpdateManyWithoutPlayerNestedInput
 }
 
 export type CricketPlayerUncheckedUpdateWithoutAuctionLotsInput = {
@@ -1588,6 +1616,7 @@ export type CricketPlayerUncheckedUpdateWithoutAuctionLotsInput = {
   rosterEntries?: Prisma.TeamRosterPlayerUncheckedUpdateManyWithoutPlayerNestedInput
   unsoldNominations?: Prisma.UnsoldNominationUncheckedUpdateManyWithoutPlayerNestedInput
   seasonStats?: Prisma.SeasonPlayerStatUncheckedUpdateManyWithoutPlayerNestedInput
+  facilitySessions?: Prisma.FacilitySessionUncheckedUpdateManyWithoutPlayerNestedInput
 }
 
 export type CricketPlayerCreateWithoutSeasonStatsInput = {
@@ -1630,6 +1659,7 @@ export type CricketPlayerCreateWithoutSeasonStatsInput = {
   rosterEntries?: Prisma.TeamRosterPlayerCreateNestedManyWithoutPlayerInput
   auctionLots?: Prisma.AuctionLotCreateNestedManyWithoutPlayerInput
   unsoldNominations?: Prisma.UnsoldNominationCreateNestedManyWithoutPlayerInput
+  facilitySessions?: Prisma.FacilitySessionCreateNestedManyWithoutPlayerInput
 }
 
 export type CricketPlayerUncheckedCreateWithoutSeasonStatsInput = {
@@ -1672,6 +1702,7 @@ export type CricketPlayerUncheckedCreateWithoutSeasonStatsInput = {
   rosterEntries?: Prisma.TeamRosterPlayerUncheckedCreateNestedManyWithoutPlayerInput
   auctionLots?: Prisma.AuctionLotUncheckedCreateNestedManyWithoutPlayerInput
   unsoldNominations?: Prisma.UnsoldNominationUncheckedCreateNestedManyWithoutPlayerInput
+  facilitySessions?: Prisma.FacilitySessionUncheckedCreateNestedManyWithoutPlayerInput
 }
 
 export type CricketPlayerCreateOrConnectWithoutSeasonStatsInput = {
@@ -1730,6 +1761,7 @@ export type CricketPlayerUpdateWithoutSeasonStatsInput = {
   rosterEntries?: Prisma.TeamRosterPlayerUpdateManyWithoutPlayerNestedInput
   auctionLots?: Prisma.AuctionLotUpdateManyWithoutPlayerNestedInput
   unsoldNominations?: Prisma.UnsoldNominationUpdateManyWithoutPlayerNestedInput
+  facilitySessions?: Prisma.FacilitySessionUpdateManyWithoutPlayerNestedInput
 }
 
 export type CricketPlayerUncheckedUpdateWithoutSeasonStatsInput = {
@@ -1772,6 +1804,7 @@ export type CricketPlayerUncheckedUpdateWithoutSeasonStatsInput = {
   rosterEntries?: Prisma.TeamRosterPlayerUncheckedUpdateManyWithoutPlayerNestedInput
   auctionLots?: Prisma.AuctionLotUncheckedUpdateManyWithoutPlayerNestedInput
   unsoldNominations?: Prisma.UnsoldNominationUncheckedUpdateManyWithoutPlayerNestedInput
+  facilitySessions?: Prisma.FacilitySessionUncheckedUpdateManyWithoutPlayerNestedInput
 }
 
 export type CricketPlayerCreateWithoutUnsoldNominationsInput = {
@@ -1814,6 +1847,7 @@ export type CricketPlayerCreateWithoutUnsoldNominationsInput = {
   rosterEntries?: Prisma.TeamRosterPlayerCreateNestedManyWithoutPlayerInput
   auctionLots?: Prisma.AuctionLotCreateNestedManyWithoutPlayerInput
   seasonStats?: Prisma.SeasonPlayerStatCreateNestedManyWithoutPlayerInput
+  facilitySessions?: Prisma.FacilitySessionCreateNestedManyWithoutPlayerInput
 }
 
 export type CricketPlayerUncheckedCreateWithoutUnsoldNominationsInput = {
@@ -1856,6 +1890,7 @@ export type CricketPlayerUncheckedCreateWithoutUnsoldNominationsInput = {
   rosterEntries?: Prisma.TeamRosterPlayerUncheckedCreateNestedManyWithoutPlayerInput
   auctionLots?: Prisma.AuctionLotUncheckedCreateNestedManyWithoutPlayerInput
   seasonStats?: Prisma.SeasonPlayerStatUncheckedCreateNestedManyWithoutPlayerInput
+  facilitySessions?: Prisma.FacilitySessionUncheckedCreateNestedManyWithoutPlayerInput
 }
 
 export type CricketPlayerCreateOrConnectWithoutUnsoldNominationsInput = {
@@ -1914,6 +1949,7 @@ export type CricketPlayerUpdateWithoutUnsoldNominationsInput = {
   rosterEntries?: Prisma.TeamRosterPlayerUpdateManyWithoutPlayerNestedInput
   auctionLots?: Prisma.AuctionLotUpdateManyWithoutPlayerNestedInput
   seasonStats?: Prisma.SeasonPlayerStatUpdateManyWithoutPlayerNestedInput
+  facilitySessions?: Prisma.FacilitySessionUpdateManyWithoutPlayerNestedInput
 }
 
 export type CricketPlayerUncheckedUpdateWithoutUnsoldNominationsInput = {
@@ -1956,6 +1992,195 @@ export type CricketPlayerUncheckedUpdateWithoutUnsoldNominationsInput = {
   rosterEntries?: Prisma.TeamRosterPlayerUncheckedUpdateManyWithoutPlayerNestedInput
   auctionLots?: Prisma.AuctionLotUncheckedUpdateManyWithoutPlayerNestedInput
   seasonStats?: Prisma.SeasonPlayerStatUncheckedUpdateManyWithoutPlayerNestedInput
+  facilitySessions?: Prisma.FacilitySessionUncheckedUpdateManyWithoutPlayerNestedInput
+}
+
+export type CricketPlayerCreateWithoutFacilitySessionsInput = {
+  id?: string
+  slug: string
+  name: string
+  country: string
+  isOverseas?: boolean
+  isUncapped?: boolean
+  age?: number
+  defaultTeamCode?: string | null
+  auctionSet?: string
+  basePriceLakhs?: number
+  primaryRole: string
+  retentionCategory: string
+  allRounderType?: string
+  battingHand?: string
+  battingOrderHint?: string
+  bowlingCategory?: string
+  bowlingStyle?: string
+  overallRating: number
+  battingOvr: number
+  bowlingOvr: number
+  fieldingOvr: number
+  keepingOvr: number
+  batVsPace: number
+  batVsSpin: number
+  batPower: number
+  batTiming: number
+  paceSpeed: number
+  paceSwing: number
+  paceDeath: number
+  spinTurn: number
+  spinControl: number
+  temperament: number
+  fitness: number
+  isCustom?: boolean
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  rosterEntries?: Prisma.TeamRosterPlayerCreateNestedManyWithoutPlayerInput
+  auctionLots?: Prisma.AuctionLotCreateNestedManyWithoutPlayerInput
+  unsoldNominations?: Prisma.UnsoldNominationCreateNestedManyWithoutPlayerInput
+  seasonStats?: Prisma.SeasonPlayerStatCreateNestedManyWithoutPlayerInput
+}
+
+export type CricketPlayerUncheckedCreateWithoutFacilitySessionsInput = {
+  id?: string
+  slug: string
+  name: string
+  country: string
+  isOverseas?: boolean
+  isUncapped?: boolean
+  age?: number
+  defaultTeamCode?: string | null
+  auctionSet?: string
+  basePriceLakhs?: number
+  primaryRole: string
+  retentionCategory: string
+  allRounderType?: string
+  battingHand?: string
+  battingOrderHint?: string
+  bowlingCategory?: string
+  bowlingStyle?: string
+  overallRating: number
+  battingOvr: number
+  bowlingOvr: number
+  fieldingOvr: number
+  keepingOvr: number
+  batVsPace: number
+  batVsSpin: number
+  batPower: number
+  batTiming: number
+  paceSpeed: number
+  paceSwing: number
+  paceDeath: number
+  spinTurn: number
+  spinControl: number
+  temperament: number
+  fitness: number
+  isCustom?: boolean
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  rosterEntries?: Prisma.TeamRosterPlayerUncheckedCreateNestedManyWithoutPlayerInput
+  auctionLots?: Prisma.AuctionLotUncheckedCreateNestedManyWithoutPlayerInput
+  unsoldNominations?: Prisma.UnsoldNominationUncheckedCreateNestedManyWithoutPlayerInput
+  seasonStats?: Prisma.SeasonPlayerStatUncheckedCreateNestedManyWithoutPlayerInput
+}
+
+export type CricketPlayerCreateOrConnectWithoutFacilitySessionsInput = {
+  where: Prisma.CricketPlayerWhereUniqueInput
+  create: Prisma.XOR<Prisma.CricketPlayerCreateWithoutFacilitySessionsInput, Prisma.CricketPlayerUncheckedCreateWithoutFacilitySessionsInput>
+}
+
+export type CricketPlayerUpsertWithoutFacilitySessionsInput = {
+  update: Prisma.XOR<Prisma.CricketPlayerUpdateWithoutFacilitySessionsInput, Prisma.CricketPlayerUncheckedUpdateWithoutFacilitySessionsInput>
+  create: Prisma.XOR<Prisma.CricketPlayerCreateWithoutFacilitySessionsInput, Prisma.CricketPlayerUncheckedCreateWithoutFacilitySessionsInput>
+  where?: Prisma.CricketPlayerWhereInput
+}
+
+export type CricketPlayerUpdateToOneWithWhereWithoutFacilitySessionsInput = {
+  where?: Prisma.CricketPlayerWhereInput
+  data: Prisma.XOR<Prisma.CricketPlayerUpdateWithoutFacilitySessionsInput, Prisma.CricketPlayerUncheckedUpdateWithoutFacilitySessionsInput>
+}
+
+export type CricketPlayerUpdateWithoutFacilitySessionsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  slug?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  country?: Prisma.StringFieldUpdateOperationsInput | string
+  isOverseas?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isUncapped?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  age?: Prisma.IntFieldUpdateOperationsInput | number
+  defaultTeamCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionSet?: Prisma.StringFieldUpdateOperationsInput | string
+  basePriceLakhs?: Prisma.IntFieldUpdateOperationsInput | number
+  primaryRole?: Prisma.StringFieldUpdateOperationsInput | string
+  retentionCategory?: Prisma.StringFieldUpdateOperationsInput | string
+  allRounderType?: Prisma.StringFieldUpdateOperationsInput | string
+  battingHand?: Prisma.StringFieldUpdateOperationsInput | string
+  battingOrderHint?: Prisma.StringFieldUpdateOperationsInput | string
+  bowlingCategory?: Prisma.StringFieldUpdateOperationsInput | string
+  bowlingStyle?: Prisma.StringFieldUpdateOperationsInput | string
+  overallRating?: Prisma.IntFieldUpdateOperationsInput | number
+  battingOvr?: Prisma.IntFieldUpdateOperationsInput | number
+  bowlingOvr?: Prisma.IntFieldUpdateOperationsInput | number
+  fieldingOvr?: Prisma.IntFieldUpdateOperationsInput | number
+  keepingOvr?: Prisma.IntFieldUpdateOperationsInput | number
+  batVsPace?: Prisma.IntFieldUpdateOperationsInput | number
+  batVsSpin?: Prisma.IntFieldUpdateOperationsInput | number
+  batPower?: Prisma.IntFieldUpdateOperationsInput | number
+  batTiming?: Prisma.IntFieldUpdateOperationsInput | number
+  paceSpeed?: Prisma.IntFieldUpdateOperationsInput | number
+  paceSwing?: Prisma.IntFieldUpdateOperationsInput | number
+  paceDeath?: Prisma.IntFieldUpdateOperationsInput | number
+  spinTurn?: Prisma.IntFieldUpdateOperationsInput | number
+  spinControl?: Prisma.IntFieldUpdateOperationsInput | number
+  temperament?: Prisma.IntFieldUpdateOperationsInput | number
+  fitness?: Prisma.IntFieldUpdateOperationsInput | number
+  isCustom?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  rosterEntries?: Prisma.TeamRosterPlayerUpdateManyWithoutPlayerNestedInput
+  auctionLots?: Prisma.AuctionLotUpdateManyWithoutPlayerNestedInput
+  unsoldNominations?: Prisma.UnsoldNominationUpdateManyWithoutPlayerNestedInput
+  seasonStats?: Prisma.SeasonPlayerStatUpdateManyWithoutPlayerNestedInput
+}
+
+export type CricketPlayerUncheckedUpdateWithoutFacilitySessionsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  slug?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  country?: Prisma.StringFieldUpdateOperationsInput | string
+  isOverseas?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isUncapped?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  age?: Prisma.IntFieldUpdateOperationsInput | number
+  defaultTeamCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionSet?: Prisma.StringFieldUpdateOperationsInput | string
+  basePriceLakhs?: Prisma.IntFieldUpdateOperationsInput | number
+  primaryRole?: Prisma.StringFieldUpdateOperationsInput | string
+  retentionCategory?: Prisma.StringFieldUpdateOperationsInput | string
+  allRounderType?: Prisma.StringFieldUpdateOperationsInput | string
+  battingHand?: Prisma.StringFieldUpdateOperationsInput | string
+  battingOrderHint?: Prisma.StringFieldUpdateOperationsInput | string
+  bowlingCategory?: Prisma.StringFieldUpdateOperationsInput | string
+  bowlingStyle?: Prisma.StringFieldUpdateOperationsInput | string
+  overallRating?: Prisma.IntFieldUpdateOperationsInput | number
+  battingOvr?: Prisma.IntFieldUpdateOperationsInput | number
+  bowlingOvr?: Prisma.IntFieldUpdateOperationsInput | number
+  fieldingOvr?: Prisma.IntFieldUpdateOperationsInput | number
+  keepingOvr?: Prisma.IntFieldUpdateOperationsInput | number
+  batVsPace?: Prisma.IntFieldUpdateOperationsInput | number
+  batVsSpin?: Prisma.IntFieldUpdateOperationsInput | number
+  batPower?: Prisma.IntFieldUpdateOperationsInput | number
+  batTiming?: Prisma.IntFieldUpdateOperationsInput | number
+  paceSpeed?: Prisma.IntFieldUpdateOperationsInput | number
+  paceSwing?: Prisma.IntFieldUpdateOperationsInput | number
+  paceDeath?: Prisma.IntFieldUpdateOperationsInput | number
+  spinTurn?: Prisma.IntFieldUpdateOperationsInput | number
+  spinControl?: Prisma.IntFieldUpdateOperationsInput | number
+  temperament?: Prisma.IntFieldUpdateOperationsInput | number
+  fitness?: Prisma.IntFieldUpdateOperationsInput | number
+  isCustom?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  rosterEntries?: Prisma.TeamRosterPlayerUncheckedUpdateManyWithoutPlayerNestedInput
+  auctionLots?: Prisma.AuctionLotUncheckedUpdateManyWithoutPlayerNestedInput
+  unsoldNominations?: Prisma.UnsoldNominationUncheckedUpdateManyWithoutPlayerNestedInput
+  seasonStats?: Prisma.SeasonPlayerStatUncheckedUpdateManyWithoutPlayerNestedInput
 }
 
 
@@ -1968,6 +2193,7 @@ export type CricketPlayerCountOutputType = {
   auctionLots: number
   unsoldNominations: number
   seasonStats: number
+  facilitySessions: number
 }
 
 export type CricketPlayerCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -1975,6 +2201,7 @@ export type CricketPlayerCountOutputTypeSelect<ExtArgs extends runtime.Types.Ext
   auctionLots?: boolean | CricketPlayerCountOutputTypeCountAuctionLotsArgs
   unsoldNominations?: boolean | CricketPlayerCountOutputTypeCountUnsoldNominationsArgs
   seasonStats?: boolean | CricketPlayerCountOutputTypeCountSeasonStatsArgs
+  facilitySessions?: boolean | CricketPlayerCountOutputTypeCountFacilitySessionsArgs
 }
 
 /**
@@ -2013,6 +2240,13 @@ export type CricketPlayerCountOutputTypeCountUnsoldNominationsArgs<ExtArgs exten
  */
 export type CricketPlayerCountOutputTypeCountSeasonStatsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   where?: Prisma.SeasonPlayerStatWhereInput
+}
+
+/**
+ * CricketPlayerCountOutputType without action
+ */
+export type CricketPlayerCountOutputTypeCountFacilitySessionsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.FacilitySessionWhereInput
 }
 
 
@@ -2057,6 +2291,7 @@ export type CricketPlayerSelect<ExtArgs extends runtime.Types.Extensions.Interna
   auctionLots?: boolean | Prisma.CricketPlayer$auctionLotsArgs<ExtArgs>
   unsoldNominations?: boolean | Prisma.CricketPlayer$unsoldNominationsArgs<ExtArgs>
   seasonStats?: boolean | Prisma.CricketPlayer$seasonStatsArgs<ExtArgs>
+  facilitySessions?: boolean | Prisma.CricketPlayer$facilitySessionsArgs<ExtArgs>
   _count?: boolean | Prisma.CricketPlayerCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["cricketPlayer"]>
 
@@ -2183,6 +2418,7 @@ export type CricketPlayerInclude<ExtArgs extends runtime.Types.Extensions.Intern
   auctionLots?: boolean | Prisma.CricketPlayer$auctionLotsArgs<ExtArgs>
   unsoldNominations?: boolean | Prisma.CricketPlayer$unsoldNominationsArgs<ExtArgs>
   seasonStats?: boolean | Prisma.CricketPlayer$seasonStatsArgs<ExtArgs>
+  facilitySessions?: boolean | Prisma.CricketPlayer$facilitySessionsArgs<ExtArgs>
   _count?: boolean | Prisma.CricketPlayerCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type CricketPlayerIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {}
@@ -2195,6 +2431,7 @@ export type $CricketPlayerPayload<ExtArgs extends runtime.Types.Extensions.Inter
     auctionLots: Prisma.$AuctionLotPayload<ExtArgs>[]
     unsoldNominations: Prisma.$UnsoldNominationPayload<ExtArgs>[]
     seasonStats: Prisma.$SeasonPlayerStatPayload<ExtArgs>[]
+    facilitySessions: Prisma.$FacilitySessionPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -2631,6 +2868,7 @@ export interface Prisma__CricketPlayerClient<T, Null = never, ExtArgs extends ru
   auctionLots<T extends Prisma.CricketPlayer$auctionLotsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.CricketPlayer$auctionLotsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$AuctionLotPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   unsoldNominations<T extends Prisma.CricketPlayer$unsoldNominationsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.CricketPlayer$unsoldNominationsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$UnsoldNominationPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   seasonStats<T extends Prisma.CricketPlayer$seasonStatsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.CricketPlayer$seasonStatsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$SeasonPlayerStatPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  facilitySessions<T extends Prisma.CricketPlayer$facilitySessionsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.CricketPlayer$facilitySessionsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$FacilitySessionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -3182,6 +3420,30 @@ export type CricketPlayer$seasonStatsArgs<ExtArgs extends runtime.Types.Extensio
   take?: number
   skip?: number
   distinct?: Prisma.SeasonPlayerStatScalarFieldEnum | Prisma.SeasonPlayerStatScalarFieldEnum[]
+}
+
+/**
+ * CricketPlayer.facilitySessions
+ */
+export type CricketPlayer$facilitySessionsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the FacilitySession
+   */
+  select?: Prisma.FacilitySessionSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the FacilitySession
+   */
+  omit?: Prisma.FacilitySessionOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.FacilitySessionInclude<ExtArgs> | null
+  where?: Prisma.FacilitySessionWhereInput
+  orderBy?: Prisma.FacilitySessionOrderByWithRelationInput | Prisma.FacilitySessionOrderByWithRelationInput[]
+  cursor?: Prisma.FacilitySessionWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.FacilitySessionScalarFieldEnum | Prisma.FacilitySessionScalarFieldEnum[]
 }
 
 /**

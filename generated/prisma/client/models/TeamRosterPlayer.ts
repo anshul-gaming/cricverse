@@ -32,6 +32,7 @@ export type TeamRosterPlayerAvgAggregateOutputType = {
   formTier: number | null
   formScore: number | null
   fatigueLoad: number | null
+  trainingTotalBoosts: number | null
 }
 
 export type TeamRosterPlayerSumAggregateOutputType = {
@@ -40,6 +41,7 @@ export type TeamRosterPlayerSumAggregateOutputType = {
   formTier: number | null
   formScore: number | null
   fatigueLoad: number | null
+  trainingTotalBoosts: number | null
 }
 
 export type TeamRosterPlayerMinAggregateOutputType = {
@@ -54,6 +56,8 @@ export type TeamRosterPlayerMinAggregateOutputType = {
   formScore: number | null
   recentFormJson: string | null
   fatigueLoad: number | null
+  statBoostsJson: string | null
+  trainingTotalBoosts: number | null
   createdAt: Date | null
 }
 
@@ -69,6 +73,8 @@ export type TeamRosterPlayerMaxAggregateOutputType = {
   formScore: number | null
   recentFormJson: string | null
   fatigueLoad: number | null
+  statBoostsJson: string | null
+  trainingTotalBoosts: number | null
   createdAt: Date | null
 }
 
@@ -84,6 +90,8 @@ export type TeamRosterPlayerCountAggregateOutputType = {
   formScore: number
   recentFormJson: number
   fatigueLoad: number
+  statBoostsJson: number
+  trainingTotalBoosts: number
   createdAt: number
   _all: number
 }
@@ -95,6 +103,7 @@ export type TeamRosterPlayerAvgAggregateInputType = {
   formTier?: true
   formScore?: true
   fatigueLoad?: true
+  trainingTotalBoosts?: true
 }
 
 export type TeamRosterPlayerSumAggregateInputType = {
@@ -103,6 +112,7 @@ export type TeamRosterPlayerSumAggregateInputType = {
   formTier?: true
   formScore?: true
   fatigueLoad?: true
+  trainingTotalBoosts?: true
 }
 
 export type TeamRosterPlayerMinAggregateInputType = {
@@ -117,6 +127,8 @@ export type TeamRosterPlayerMinAggregateInputType = {
   formScore?: true
   recentFormJson?: true
   fatigueLoad?: true
+  statBoostsJson?: true
+  trainingTotalBoosts?: true
   createdAt?: true
 }
 
@@ -132,6 +144,8 @@ export type TeamRosterPlayerMaxAggregateInputType = {
   formScore?: true
   recentFormJson?: true
   fatigueLoad?: true
+  statBoostsJson?: true
+  trainingTotalBoosts?: true
   createdAt?: true
 }
 
@@ -147,6 +161,8 @@ export type TeamRosterPlayerCountAggregateInputType = {
   formScore?: true
   recentFormJson?: true
   fatigueLoad?: true
+  statBoostsJson?: true
+  trainingTotalBoosts?: true
   createdAt?: true
   _all?: true
 }
@@ -249,6 +265,8 @@ export type TeamRosterPlayerGroupByOutputType = {
   formScore: number
   recentFormJson: string
   fatigueLoad: number
+  statBoostsJson: string
+  trainingTotalBoosts: number
   createdAt: Date
   _count: TeamRosterPlayerCountAggregateOutputType | null
   _avg: TeamRosterPlayerAvgAggregateOutputType | null
@@ -287,6 +305,8 @@ export type TeamRosterPlayerWhereInput = {
   formScore?: Prisma.FloatFilter<"TeamRosterPlayer"> | number
   recentFormJson?: Prisma.StringFilter<"TeamRosterPlayer"> | string
   fatigueLoad?: Prisma.IntFilter<"TeamRosterPlayer"> | number
+  statBoostsJson?: Prisma.StringFilter<"TeamRosterPlayer"> | string
+  trainingTotalBoosts?: Prisma.IntFilter<"TeamRosterPlayer"> | number
   createdAt?: Prisma.DateTimeFilter<"TeamRosterPlayer"> | Date | string
   season?: Prisma.XOR<Prisma.LeagueSeasonScalarRelationFilter, Prisma.LeagueSeasonWhereInput>
   team?: Prisma.XOR<Prisma.FranchiseTeamScalarRelationFilter, Prisma.FranchiseTeamWhereInput>
@@ -305,6 +325,8 @@ export type TeamRosterPlayerOrderByWithRelationInput = {
   formScore?: Prisma.SortOrder
   recentFormJson?: Prisma.SortOrder
   fatigueLoad?: Prisma.SortOrder
+  statBoostsJson?: Prisma.SortOrder
+  trainingTotalBoosts?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   season?: Prisma.LeagueSeasonOrderByWithRelationInput
   team?: Prisma.FranchiseTeamOrderByWithRelationInput
@@ -327,6 +349,8 @@ export type TeamRosterPlayerWhereUniqueInput = Prisma.AtLeast<{
   formScore?: Prisma.FloatFilter<"TeamRosterPlayer"> | number
   recentFormJson?: Prisma.StringFilter<"TeamRosterPlayer"> | string
   fatigueLoad?: Prisma.IntFilter<"TeamRosterPlayer"> | number
+  statBoostsJson?: Prisma.StringFilter<"TeamRosterPlayer"> | string
+  trainingTotalBoosts?: Prisma.IntFilter<"TeamRosterPlayer"> | number
   createdAt?: Prisma.DateTimeFilter<"TeamRosterPlayer"> | Date | string
   season?: Prisma.XOR<Prisma.LeagueSeasonScalarRelationFilter, Prisma.LeagueSeasonWhereInput>
   team?: Prisma.XOR<Prisma.FranchiseTeamScalarRelationFilter, Prisma.FranchiseTeamWhereInput>
@@ -345,6 +369,8 @@ export type TeamRosterPlayerOrderByWithAggregationInput = {
   formScore?: Prisma.SortOrder
   recentFormJson?: Prisma.SortOrder
   fatigueLoad?: Prisma.SortOrder
+  statBoostsJson?: Prisma.SortOrder
+  trainingTotalBoosts?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   _count?: Prisma.TeamRosterPlayerCountOrderByAggregateInput
   _avg?: Prisma.TeamRosterPlayerAvgOrderByAggregateInput
@@ -368,6 +394,8 @@ export type TeamRosterPlayerScalarWhereWithAggregatesInput = {
   formScore?: Prisma.FloatWithAggregatesFilter<"TeamRosterPlayer"> | number
   recentFormJson?: Prisma.StringWithAggregatesFilter<"TeamRosterPlayer"> | string
   fatigueLoad?: Prisma.IntWithAggregatesFilter<"TeamRosterPlayer"> | number
+  statBoostsJson?: Prisma.StringWithAggregatesFilter<"TeamRosterPlayer"> | string
+  trainingTotalBoosts?: Prisma.IntWithAggregatesFilter<"TeamRosterPlayer"> | number
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"TeamRosterPlayer"> | Date | string
 }
 
@@ -380,6 +408,8 @@ export type TeamRosterPlayerCreateInput = {
   formScore?: number
   recentFormJson?: string
   fatigueLoad?: number
+  statBoostsJson?: string
+  trainingTotalBoosts?: number
   createdAt?: Date | string
   season: Prisma.LeagueSeasonCreateNestedOneWithoutRosterEntriesInput
   team: Prisma.FranchiseTeamCreateNestedOneWithoutRosterInput
@@ -398,6 +428,8 @@ export type TeamRosterPlayerUncheckedCreateInput = {
   formScore?: number
   recentFormJson?: string
   fatigueLoad?: number
+  statBoostsJson?: string
+  trainingTotalBoosts?: number
   createdAt?: Date | string
 }
 
@@ -410,6 +442,8 @@ export type TeamRosterPlayerUpdateInput = {
   formScore?: Prisma.FloatFieldUpdateOperationsInput | number
   recentFormJson?: Prisma.StringFieldUpdateOperationsInput | string
   fatigueLoad?: Prisma.IntFieldUpdateOperationsInput | number
+  statBoostsJson?: Prisma.StringFieldUpdateOperationsInput | string
+  trainingTotalBoosts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   season?: Prisma.LeagueSeasonUpdateOneRequiredWithoutRosterEntriesNestedInput
   team?: Prisma.FranchiseTeamUpdateOneRequiredWithoutRosterNestedInput
@@ -428,6 +462,8 @@ export type TeamRosterPlayerUncheckedUpdateInput = {
   formScore?: Prisma.FloatFieldUpdateOperationsInput | number
   recentFormJson?: Prisma.StringFieldUpdateOperationsInput | string
   fatigueLoad?: Prisma.IntFieldUpdateOperationsInput | number
+  statBoostsJson?: Prisma.StringFieldUpdateOperationsInput | string
+  trainingTotalBoosts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -443,6 +479,8 @@ export type TeamRosterPlayerCreateManyInput = {
   formScore?: number
   recentFormJson?: string
   fatigueLoad?: number
+  statBoostsJson?: string
+  trainingTotalBoosts?: number
   createdAt?: Date | string
 }
 
@@ -455,6 +493,8 @@ export type TeamRosterPlayerUpdateManyMutationInput = {
   formScore?: Prisma.FloatFieldUpdateOperationsInput | number
   recentFormJson?: Prisma.StringFieldUpdateOperationsInput | string
   fatigueLoad?: Prisma.IntFieldUpdateOperationsInput | number
+  statBoostsJson?: Prisma.StringFieldUpdateOperationsInput | string
+  trainingTotalBoosts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -470,6 +510,8 @@ export type TeamRosterPlayerUncheckedUpdateManyInput = {
   formScore?: Prisma.FloatFieldUpdateOperationsInput | number
   recentFormJson?: Prisma.StringFieldUpdateOperationsInput | string
   fatigueLoad?: Prisma.IntFieldUpdateOperationsInput | number
+  statBoostsJson?: Prisma.StringFieldUpdateOperationsInput | string
+  trainingTotalBoosts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -500,6 +542,8 @@ export type TeamRosterPlayerCountOrderByAggregateInput = {
   formScore?: Prisma.SortOrder
   recentFormJson?: Prisma.SortOrder
   fatigueLoad?: Prisma.SortOrder
+  statBoostsJson?: Prisma.SortOrder
+  trainingTotalBoosts?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -509,6 +553,7 @@ export type TeamRosterPlayerAvgOrderByAggregateInput = {
   formTier?: Prisma.SortOrder
   formScore?: Prisma.SortOrder
   fatigueLoad?: Prisma.SortOrder
+  trainingTotalBoosts?: Prisma.SortOrder
 }
 
 export type TeamRosterPlayerMaxOrderByAggregateInput = {
@@ -523,6 +568,8 @@ export type TeamRosterPlayerMaxOrderByAggregateInput = {
   formScore?: Prisma.SortOrder
   recentFormJson?: Prisma.SortOrder
   fatigueLoad?: Prisma.SortOrder
+  statBoostsJson?: Prisma.SortOrder
+  trainingTotalBoosts?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -538,6 +585,8 @@ export type TeamRosterPlayerMinOrderByAggregateInput = {
   formScore?: Prisma.SortOrder
   recentFormJson?: Prisma.SortOrder
   fatigueLoad?: Prisma.SortOrder
+  statBoostsJson?: Prisma.SortOrder
+  trainingTotalBoosts?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -547,6 +596,7 @@ export type TeamRosterPlayerSumOrderByAggregateInput = {
   formTier?: Prisma.SortOrder
   formScore?: Prisma.SortOrder
   fatigueLoad?: Prisma.SortOrder
+  trainingTotalBoosts?: Prisma.SortOrder
 }
 
 export type TeamRosterPlayerCreateNestedManyWithoutSeasonInput = {
@@ -700,6 +750,8 @@ export type TeamRosterPlayerCreateWithoutSeasonInput = {
   formScore?: number
   recentFormJson?: string
   fatigueLoad?: number
+  statBoostsJson?: string
+  trainingTotalBoosts?: number
   createdAt?: Date | string
   team: Prisma.FranchiseTeamCreateNestedOneWithoutRosterInput
   player: Prisma.CricketPlayerCreateNestedOneWithoutRosterEntriesInput
@@ -716,6 +768,8 @@ export type TeamRosterPlayerUncheckedCreateWithoutSeasonInput = {
   formScore?: number
   recentFormJson?: string
   fatigueLoad?: number
+  statBoostsJson?: string
+  trainingTotalBoosts?: number
   createdAt?: Date | string
 }
 
@@ -760,6 +814,8 @@ export type TeamRosterPlayerScalarWhereInput = {
   formScore?: Prisma.FloatFilter<"TeamRosterPlayer"> | number
   recentFormJson?: Prisma.StringFilter<"TeamRosterPlayer"> | string
   fatigueLoad?: Prisma.IntFilter<"TeamRosterPlayer"> | number
+  statBoostsJson?: Prisma.StringFilter<"TeamRosterPlayer"> | string
+  trainingTotalBoosts?: Prisma.IntFilter<"TeamRosterPlayer"> | number
   createdAt?: Prisma.DateTimeFilter<"TeamRosterPlayer"> | Date | string
 }
 
@@ -772,6 +828,8 @@ export type TeamRosterPlayerCreateWithoutPlayerInput = {
   formScore?: number
   recentFormJson?: string
   fatigueLoad?: number
+  statBoostsJson?: string
+  trainingTotalBoosts?: number
   createdAt?: Date | string
   season: Prisma.LeagueSeasonCreateNestedOneWithoutRosterEntriesInput
   team: Prisma.FranchiseTeamCreateNestedOneWithoutRosterInput
@@ -788,6 +846,8 @@ export type TeamRosterPlayerUncheckedCreateWithoutPlayerInput = {
   formScore?: number
   recentFormJson?: string
   fatigueLoad?: number
+  statBoostsJson?: string
+  trainingTotalBoosts?: number
   createdAt?: Date | string
 }
 
@@ -826,6 +886,8 @@ export type TeamRosterPlayerCreateWithoutTeamInput = {
   formScore?: number
   recentFormJson?: string
   fatigueLoad?: number
+  statBoostsJson?: string
+  trainingTotalBoosts?: number
   createdAt?: Date | string
   season: Prisma.LeagueSeasonCreateNestedOneWithoutRosterEntriesInput
   player: Prisma.CricketPlayerCreateNestedOneWithoutRosterEntriesInput
@@ -842,6 +904,8 @@ export type TeamRosterPlayerUncheckedCreateWithoutTeamInput = {
   formScore?: number
   recentFormJson?: string
   fatigueLoad?: number
+  statBoostsJson?: string
+  trainingTotalBoosts?: number
   createdAt?: Date | string
 }
 
@@ -882,6 +946,8 @@ export type TeamRosterPlayerCreateManySeasonInput = {
   formScore?: number
   recentFormJson?: string
   fatigueLoad?: number
+  statBoostsJson?: string
+  trainingTotalBoosts?: number
   createdAt?: Date | string
 }
 
@@ -894,6 +960,8 @@ export type TeamRosterPlayerUpdateWithoutSeasonInput = {
   formScore?: Prisma.FloatFieldUpdateOperationsInput | number
   recentFormJson?: Prisma.StringFieldUpdateOperationsInput | string
   fatigueLoad?: Prisma.IntFieldUpdateOperationsInput | number
+  statBoostsJson?: Prisma.StringFieldUpdateOperationsInput | string
+  trainingTotalBoosts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   team?: Prisma.FranchiseTeamUpdateOneRequiredWithoutRosterNestedInput
   player?: Prisma.CricketPlayerUpdateOneRequiredWithoutRosterEntriesNestedInput
@@ -910,6 +978,8 @@ export type TeamRosterPlayerUncheckedUpdateWithoutSeasonInput = {
   formScore?: Prisma.FloatFieldUpdateOperationsInput | number
   recentFormJson?: Prisma.StringFieldUpdateOperationsInput | string
   fatigueLoad?: Prisma.IntFieldUpdateOperationsInput | number
+  statBoostsJson?: Prisma.StringFieldUpdateOperationsInput | string
+  trainingTotalBoosts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -924,6 +994,8 @@ export type TeamRosterPlayerUncheckedUpdateManyWithoutSeasonInput = {
   formScore?: Prisma.FloatFieldUpdateOperationsInput | number
   recentFormJson?: Prisma.StringFieldUpdateOperationsInput | string
   fatigueLoad?: Prisma.IntFieldUpdateOperationsInput | number
+  statBoostsJson?: Prisma.StringFieldUpdateOperationsInput | string
+  trainingTotalBoosts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -938,6 +1010,8 @@ export type TeamRosterPlayerCreateManyPlayerInput = {
   formScore?: number
   recentFormJson?: string
   fatigueLoad?: number
+  statBoostsJson?: string
+  trainingTotalBoosts?: number
   createdAt?: Date | string
 }
 
@@ -950,6 +1024,8 @@ export type TeamRosterPlayerUpdateWithoutPlayerInput = {
   formScore?: Prisma.FloatFieldUpdateOperationsInput | number
   recentFormJson?: Prisma.StringFieldUpdateOperationsInput | string
   fatigueLoad?: Prisma.IntFieldUpdateOperationsInput | number
+  statBoostsJson?: Prisma.StringFieldUpdateOperationsInput | string
+  trainingTotalBoosts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   season?: Prisma.LeagueSeasonUpdateOneRequiredWithoutRosterEntriesNestedInput
   team?: Prisma.FranchiseTeamUpdateOneRequiredWithoutRosterNestedInput
@@ -966,6 +1042,8 @@ export type TeamRosterPlayerUncheckedUpdateWithoutPlayerInput = {
   formScore?: Prisma.FloatFieldUpdateOperationsInput | number
   recentFormJson?: Prisma.StringFieldUpdateOperationsInput | string
   fatigueLoad?: Prisma.IntFieldUpdateOperationsInput | number
+  statBoostsJson?: Prisma.StringFieldUpdateOperationsInput | string
+  trainingTotalBoosts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -980,6 +1058,8 @@ export type TeamRosterPlayerUncheckedUpdateManyWithoutPlayerInput = {
   formScore?: Prisma.FloatFieldUpdateOperationsInput | number
   recentFormJson?: Prisma.StringFieldUpdateOperationsInput | string
   fatigueLoad?: Prisma.IntFieldUpdateOperationsInput | number
+  statBoostsJson?: Prisma.StringFieldUpdateOperationsInput | string
+  trainingTotalBoosts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -994,6 +1074,8 @@ export type TeamRosterPlayerCreateManyTeamInput = {
   formScore?: number
   recentFormJson?: string
   fatigueLoad?: number
+  statBoostsJson?: string
+  trainingTotalBoosts?: number
   createdAt?: Date | string
 }
 
@@ -1006,6 +1088,8 @@ export type TeamRosterPlayerUpdateWithoutTeamInput = {
   formScore?: Prisma.FloatFieldUpdateOperationsInput | number
   recentFormJson?: Prisma.StringFieldUpdateOperationsInput | string
   fatigueLoad?: Prisma.IntFieldUpdateOperationsInput | number
+  statBoostsJson?: Prisma.StringFieldUpdateOperationsInput | string
+  trainingTotalBoosts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   season?: Prisma.LeagueSeasonUpdateOneRequiredWithoutRosterEntriesNestedInput
   player?: Prisma.CricketPlayerUpdateOneRequiredWithoutRosterEntriesNestedInput
@@ -1022,6 +1106,8 @@ export type TeamRosterPlayerUncheckedUpdateWithoutTeamInput = {
   formScore?: Prisma.FloatFieldUpdateOperationsInput | number
   recentFormJson?: Prisma.StringFieldUpdateOperationsInput | string
   fatigueLoad?: Prisma.IntFieldUpdateOperationsInput | number
+  statBoostsJson?: Prisma.StringFieldUpdateOperationsInput | string
+  trainingTotalBoosts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -1036,6 +1122,8 @@ export type TeamRosterPlayerUncheckedUpdateManyWithoutTeamInput = {
   formScore?: Prisma.FloatFieldUpdateOperationsInput | number
   recentFormJson?: Prisma.StringFieldUpdateOperationsInput | string
   fatigueLoad?: Prisma.IntFieldUpdateOperationsInput | number
+  statBoostsJson?: Prisma.StringFieldUpdateOperationsInput | string
+  trainingTotalBoosts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -1053,6 +1141,8 @@ export type TeamRosterPlayerSelect<ExtArgs extends runtime.Types.Extensions.Inte
   formScore?: boolean
   recentFormJson?: boolean
   fatigueLoad?: boolean
+  statBoostsJson?: boolean
+  trainingTotalBoosts?: boolean
   createdAt?: boolean
   season?: boolean | Prisma.LeagueSeasonDefaultArgs<ExtArgs>
   team?: boolean | Prisma.FranchiseTeamDefaultArgs<ExtArgs>
@@ -1071,6 +1161,8 @@ export type TeamRosterPlayerSelectCreateManyAndReturn<ExtArgs extends runtime.Ty
   formScore?: boolean
   recentFormJson?: boolean
   fatigueLoad?: boolean
+  statBoostsJson?: boolean
+  trainingTotalBoosts?: boolean
   createdAt?: boolean
   season?: boolean | Prisma.LeagueSeasonDefaultArgs<ExtArgs>
   team?: boolean | Prisma.FranchiseTeamDefaultArgs<ExtArgs>
@@ -1089,6 +1181,8 @@ export type TeamRosterPlayerSelectUpdateManyAndReturn<ExtArgs extends runtime.Ty
   formScore?: boolean
   recentFormJson?: boolean
   fatigueLoad?: boolean
+  statBoostsJson?: boolean
+  trainingTotalBoosts?: boolean
   createdAt?: boolean
   season?: boolean | Prisma.LeagueSeasonDefaultArgs<ExtArgs>
   team?: boolean | Prisma.FranchiseTeamDefaultArgs<ExtArgs>
@@ -1107,10 +1201,12 @@ export type TeamRosterPlayerSelectScalar = {
   formScore?: boolean
   recentFormJson?: boolean
   fatigueLoad?: boolean
+  statBoostsJson?: boolean
+  trainingTotalBoosts?: boolean
   createdAt?: boolean
 }
 
-export type TeamRosterPlayerOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "seasonId" | "teamId" | "playerId" | "acquiredVia" | "priceLakhs" | "retentionSlot" | "formTier" | "formScore" | "recentFormJson" | "fatigueLoad" | "createdAt", ExtArgs["result"]["teamRosterPlayer"]>
+export type TeamRosterPlayerOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "seasonId" | "teamId" | "playerId" | "acquiredVia" | "priceLakhs" | "retentionSlot" | "formTier" | "formScore" | "recentFormJson" | "fatigueLoad" | "statBoostsJson" | "trainingTotalBoosts" | "createdAt", ExtArgs["result"]["teamRosterPlayer"]>
 export type TeamRosterPlayerInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   season?: boolean | Prisma.LeagueSeasonDefaultArgs<ExtArgs>
   team?: boolean | Prisma.FranchiseTeamDefaultArgs<ExtArgs>
@@ -1146,6 +1242,8 @@ export type $TeamRosterPlayerPayload<ExtArgs extends runtime.Types.Extensions.In
     formScore: number
     recentFormJson: string
     fatigueLoad: number
+    statBoostsJson: string
+    trainingTotalBoosts: number
     createdAt: Date
   }, ExtArgs["result"]["teamRosterPlayer"]>
   composites: {}
@@ -1584,6 +1682,8 @@ export interface TeamRosterPlayerFieldRefs {
   readonly formScore: Prisma.FieldRef<"TeamRosterPlayer", 'Float'>
   readonly recentFormJson: Prisma.FieldRef<"TeamRosterPlayer", 'String'>
   readonly fatigueLoad: Prisma.FieldRef<"TeamRosterPlayer", 'Int'>
+  readonly statBoostsJson: Prisma.FieldRef<"TeamRosterPlayer", 'String'>
+  readonly trainingTotalBoosts: Prisma.FieldRef<"TeamRosterPlayer", 'Int'>
   readonly createdAt: Prisma.FieldRef<"TeamRosterPlayer", 'DateTime'>
 }
     

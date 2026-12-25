@@ -116,3 +116,8 @@ export type UnsoldNomination = Prisma.UnsoldNominationModel
  * 
  */
 export type PlayerTrade = Prisma.PlayerTradeModel
+/**
+ * Model FacilitySession
+ * 
+ */
+export type FacilitySession = Prisma.FacilitySessionModel

@@ -135,6 +135,25 @@ import {
   releaseFranchiseIcon,
 } from '../services/iconService.js';
 import {
+  applyRosterStatBoosts,
+  cancelFacilitySession,
+  getAllowedDrillsForPlayer,
+  getTeamFacilityState,
+  HARD_MAX_PLAYER_ATTR,
+  MAX_MEDICAL_BEDS_PER_TEAM,
+  MAX_PLAYER_SEASON_BOOSTS,
+  MAX_SINGLE_STAT_BOOST,
+  MAX_TRAINING_SLOTS_PER_TEAM,
+  parseStatBoostsJson,
+  resolveTrainingDrillKey,
+  startMedicalSession,
+  startTrainingSession,
+  TRAINING_DRILL_MAP,
+  TRAINING_FATIGUE_BLOCK_AT,
+  TRAINING_FATIGUE_GAIN,
+  type TrainableStatKey,
+} from '../services/facilityService.js';
+import {
   assignTeamLeadershipRole,
   autoConfigurePlayingXi,
   buildAutoPlayingXi,
@@ -201,7 +220,7 @@ export async function cmdHelp(src: CommandSource): Promise<void> {
           '• `/auction roomlock` • `/auction status` • `/auction sneakpeek` • `/auction pause` • `/auction sold` • `/auction unsold`',
       },
       {
-        name: '🔒 Squad, Co-Managers, Trades & Tactics',
+        name: '🔒 Squad, Co-Managers, Training & Tactics',
         value:
           '• `/squad [team]` (`-squad csk`) — Full roster, staff & purse\n' +
           '• `/trade propose|list|accept|reject|cancel` (`-trade ...`) — **Trade Window!** Swap players or do cash deals cleanly inside `#player-trades`\n' +
@@ -209,6 +228,8 @@ export async function cmdHelp(src: CommandSource): Promise<void> {
           '• `/lineup builder` / `/lineup order` (`-lineup edit`, `-lineup order`) — **Click-and-Pick XI Builder & Drag Batting Order** *(no typing lists!)*\n' +
           '• `/lineup view|auto` (`-lineup`) — Broadcast XI PNG graphic & Auto-Optimal XI *(max 4 Overseas + 5th Impact Sub)*\n' +
           '• `/tactics` (`-tactics`, `-tactics 1|2|3|save 1`) — **Private War Room** phase/player plans, Over 1–20 planner, **3 Saved Tactics Presets** & Impact Sub triggers *(plus Live Match `🔄 Live Impact Sub`)*\n' +
+          '• `/training [player] [drill]` (`-training`) — **2h Private Drill:** +1 chosen attribute point *(1 active player, +28% fatigue, max +2/stat & +5/season)*\n' +
+          '• `/medical [player]` (`-medical`) — **5h Rehab Recovery:** Resets player fatigue to **0%** *(up to 2 beds, rescues Tier 1 ⬇️ slumps)*\n' +
           '• `/analyzer squad|match|apply` (`-analyze`, `-analyze match`) — **AI Tactics Advisor & Match Analyzer!** See natural player roles, mistakes made & opponent buffs in plain English',
       },
       {
@@ -736,9 +757,15 @@ export async function cmdPlayerView(src: CommandSource, query: string): Promise<
   const playerFormTier = clampFormTier(owner?.formTier ?? 3);
   const playerFormMeta = getFormMeta(playerFormTier);
   const playerFormEmoji = emojiMap[playerFormTier];
+  const displayPlayer = owner ? applyRosterStatBoosts(player, owner.statBoostsJson) : player;
+  const boostEntries = owner ? Object.entries(parseStatBoostsJson(owner.statBoostsJson)) : [];
+  const trainingNote =
+    boostEntries.length > 0
+      ? ` • **Training:** ${boostEntries.map(([k, v]) => `+${v} ${k}`).join(', ')}`
+      : '';
 
   const png = await renderIplPlayerStatsCard({
-    player,
+    player: displayPlayer,
     teamCode: owner?.team.code || null,
     teamName: owner?.team.name || null,
     teamLogoUrl: owner?.team.logoUrl || null,
@@ -761,33 +788,33 @@ export async function cmdPlayerView(src: CommandSource, query: string): Promise<
 
   const embed = new EmbedBuilder()
     .setColor('#F59E0B')
-    .setTitle(`🏏 ${player.name} — OVR ${player.overallRating}/100`)
+    .setTitle(`🏏 ${displayPlayer.name} — OVR ${displayPlayer.overallRating}/100`)
     .setDescription(
-      `**${formatPlayerRoleTag(player)}** • ${player.isOverseas ? `✈️ ${player.country}` : '🇮🇳 India'}${player.isUncapped ? ' (Uncapped)' : ''} • Age ${player.age}\n` +
-        `**Batting:** ${player.battingHand} (${player.battingOrderHint.replace('_', ' ')}) • **Bowling:** ${formatBowlingStyleLabel(player.bowlingStyle)}\n` +
-        (owner ? `**Form:** ${playerFormEmoji} **${playerFormMeta.label}** (${playerFormMeta.ovrDelta >= 0 ? '+' : ''}${playerFormMeta.ovrDelta} OVR) • **Fatigue:** ${owner.fatigueLoad}%\n` : '') +
-        `**Status:** ${owner ? `${owner.team.emoji} **${owner.team.name}** (${formatLakhs(owner.priceLakhs)})` : `🔨 Auction Pool — Base ${formatLakhs(player.basePriceLakhs)} • Est. Retention ${formatLakhs(computeStatBasedRetentionPriceLakhs(player))}`}`
+      `**${formatPlayerRoleTag(displayPlayer)}** • ${displayPlayer.isOverseas ? `✈️ ${displayPlayer.country}` : '🇮🇳 India'}${displayPlayer.isUncapped ? ' (Uncapped)' : ''} • Age ${displayPlayer.age}\n` +
+        `**Batting:** ${displayPlayer.battingHand} (${displayPlayer.battingOrderHint.replace('_', ' ')}) • **Bowling:** ${formatBowlingStyleLabel(displayPlayer.bowlingStyle)}\n` +
+        (owner ? `**Form:** ${playerFormEmoji} **${playerFormMeta.label}** (${playerFormMeta.ovrDelta >= 0 ? '+' : ''}${playerFormMeta.ovrDelta} OVR) • **Fatigue:** ${owner.fatigueLoad}%${trainingNote}\n` : '') +
+        `**Status:** ${owner ? `${owner.team.emoji} **${owner.team.name}** (${formatLakhs(owner.priceLakhs)})` : `🔨 Auction Pool — Base ${formatLakhs(displayPlayer.basePriceLakhs)} • Est. Retention ${formatLakhs(computeStatBasedRetentionPriceLakhs(displayPlayer))}`}`
     )
     .addFields(
       {
         name: 'Core Ratings (0–100)',
         value:
           `\`\`\`\n` +
-          `BAT ${String(player.battingOvr).padStart(2, ' ')} ${formatStatBar(player.battingOvr)}\n` +
-          `BWL ${String(player.bowlingOvr).padStart(2, ' ')} ${formatStatBar(player.bowlingOvr)}\n` +
-          `FLD ${String(player.fieldingOvr).padStart(2, ' ')} ${formatStatBar(player.fieldingOvr)}\n` +
-          `WK  ${String(player.keepingOvr).padStart(2, ' ')} ${formatStatBar(player.keepingOvr)}\n` +
+          `BAT ${String(displayPlayer.battingOvr).padStart(2, ' ')} ${formatStatBar(displayPlayer.battingOvr)}\n` +
+          `BWL ${String(displayPlayer.bowlingOvr).padStart(2, ' ')} ${formatStatBar(displayPlayer.bowlingOvr)}\n` +
+          `FLD ${String(displayPlayer.fieldingOvr).padStart(2, ' ')} ${formatStatBar(displayPlayer.fieldingOvr)}\n` +
+          `WK  ${String(displayPlayer.keepingOvr).padStart(2, ' ')} ${formatStatBar(displayPlayer.keepingOvr)}\n` +
           `\`\`\``,
         inline: true,
       },
       {
         name: 'Matchup & Mental Sub-Stats',
         value:
-          `• vs Pace: **${player.batVsPace}** | vs Spin: **${player.batVsSpin}**\n` +
-          `• Power: **${player.batPower}** | Timing: **${player.batTiming}**\n` +
-          `• Pace (Spd/Swg/Dth): **${player.paceSpeed}/${player.paceSwing}/${player.paceDeath}**\n` +
-          `• Spin (Turn/Ctrl): **${player.spinTurn}/${player.spinControl}**\n` +
-          `• Temperament: **${player.temperament}** | Fitness: **${player.fitness}**`,
+          `• vs Pace: **${displayPlayer.batVsPace}** | vs Spin: **${displayPlayer.batVsSpin}**\n` +
+          `• Power: **${displayPlayer.batPower}** | Timing: **${displayPlayer.batTiming}**\n` +
+          `• Pace (Spd/Swg/Dth): **${displayPlayer.paceSpeed}/${displayPlayer.paceSwing}/${displayPlayer.paceDeath}**\n` +
+          `• Spin (Turn/Ctrl): **${displayPlayer.spinTurn}/${displayPlayer.spinControl}**\n` +
+          `• Temperament: **${displayPlayer.temperament}** | Fitness: **${displayPlayer.fitness}**`,
         inline: true,
       }
     );
@@ -4367,4 +4394,479 @@ export async function cmdStaffDirectory(src: CommandSource): Promise<void> {
     embeds: [embed],
     allowedMentions: { parse: [] },
   });
+}
+
+function findPlayerInRosterQuery<T extends { playerId: string; player: { name: string; slug: string } }>(
+  roster: T[],
+  query: string
+): T | null {
+  const q = query.trim().toLowerCase();
+  if (!q) return null;
+  const exact = roster.find((r) => r.player.name.toLowerCase() === q || r.player.slug.toLowerCase() === q);
+  if (exact) return exact;
+  const prefix = roster.find((r) => r.player.name.toLowerCase().startsWith(q));
+  if (prefix) return prefix;
+  const words = roster.find((r) =>
+    r.player.name
+      .toLowerCase()
+      .split(/\s+/)
+      .some((part) => part === q || part.startsWith(q))
+  );
+  if (words) return words;
+  return roster.find((r) => r.player.name.toLowerCase().includes(q)) || null;
+}
+
+export function parseTrainingPrefixArgs(args: string[]): {
+  playerQuery?: string;
+  statKey?: TrainableStatKey;
+} {
+  const clean = args.map((a) => a.trim()).filter(Boolean);
+  if (clean.length === 0) return {};
+
+  if (clean.length >= 3) {
+    const tailTwo = resolveTrainingDrillKey(clean.slice(-2).join(' '));
+    if (tailTwo) {
+      return {
+        playerQuery: clean.slice(0, -2).join(' '),
+        statKey: tailTwo,
+      };
+    }
+  }
+  if (clean.length >= 2) {
+    const tailOne = resolveTrainingDrillKey(clean[clean.length - 1]);
+    if (tailOne) {
+      return {
+        playerQuery: clean.slice(0, -1).join(' '),
+        statKey: tailOne,
+      };
+    }
+  }
+  return { playerQuery: clean.join(' ') };
+}
+
+export async function buildTrainingRoomPayload(
+  teamId: string,
+  opts?: { notice?: string; selectedPlayerId?: string }
+): Promise<{
+  content?: string;
+  embeds: EmbedBuilder[];
+  components: ActionRowBuilder<ButtonBuilder | StringSelectMenuBuilder>[];
+}> {
+  const state = await getTeamFacilityState(teamId);
+  if (!state) {
+    return {
+      embeds: [new EmbedBuilder().setColor('#EF4444').setTitle('❌ Franchise Not Found')],
+      components: [],
+    };
+  }
+
+  const { team, training, medical, activePlayerIds } = state;
+  const trainedPlayers = team.roster
+    .filter((r) => (r.trainingTotalBoosts ?? 0) > 0)
+    .sort((a, b) => (b.trainingTotalBoosts ?? 0) - (a.trainingTotalBoosts ?? 0));
+
+  const activeLine = training
+    ? (() => {
+        const drill = TRAINING_DRILL_MAP.get(training.targetStat as TrainableStatKey);
+        const endsUnix = Math.floor(training.completesAt.getTime() / 1000);
+        return (
+          `🟢 **Active Drill (${MAX_TRAINING_SLOTS_PER_TEAM}/${MAX_TRAINING_SLOTS_PER_TEAM} Slot Used):**\n` +
+          `• **${training.player.name}** — ${drill?.emoji || '📈'} **${drill?.label || training.targetStat}** (\`+1 ${training.targetStat}\`)\n` +
+          `• Completes **<t:${endsUnix}:R>** (<t:${endsUnix}:t>) • *(+28% fatigue on finish)*`
+        );
+      })()
+    : `⚪ **Slot Open (0/${MAX_TRAINING_SLOTS_PER_TEAM} Used):** Pick any squad player (< ${TRAINING_FATIGUE_BLOCK_AT}% fatigue) & a 2-hour attribute drill below!`;
+
+  const medLine =
+    medical.length > 0
+      ? medical
+          .map((m) => {
+            const endsUnix = Math.floor(m.completesAt.getTime() / 1000);
+            return `🏥 **${m.player.name}** — Recovery <t:${endsUnix}:R>`;
+          })
+          .join('\n')
+      : `All Medical Beds open (0/${MAX_MEDICAL_BEDS_PER_TEAM})`;
+
+  const upgradedText =
+    trainedPlayers.length > 0
+      ? trainedPlayers
+          .slice(0, 8)
+          .map((r) => {
+            const map = parseStatBoostsJson(r.statBoostsJson);
+            const parts = Object.entries(map).map(([k, v]) => `+${v} ${k}`);
+            return `• **${r.player.name}** (${r.trainingTotalBoosts}/${MAX_PLAYER_SEASON_BOOSTS}): ${parts.join(', ')}`;
+          })
+          .join('\n')
+      : '_No completed drills for your squad this season yet._';
+
+  const embed = new EmbedBuilder()
+    .setColor(team.colorHex as `#${string}`)
+    .setTitle(`🏋️ ${team.emoji} ${team.name} — Training Room`)
+    .setDescription(
+      `${activeLine}\n\n` +
+        `**Season Rules & Guardrails:**\n` +
+        `• **Duration:** 2 hours • **Gain:** \`+1\` chosen stat *(applies to your franchise only)*\n` +
+        `• **Fatigue Cost:** \`+${TRAINING_FATIGUE_GAIN}%\` • **Fatigue Block:** \`>= ${TRAINING_FATIGUE_BLOCK_AT}%\`\n` +
+        `• **Caps:** Max \`+${MAX_SINGLE_STAT_BOOST}\` per stat • Max \`+${MAX_PLAYER_SEASON_BOOSTS}\` per player/season • Hard Max \`${HARD_MAX_PLAYER_ATTR}\`\n` +
+        `• **Match Rule:** Selecting a player in an **official match XI** cancels any incomplete session *(Friendlies won't)*`
+    )
+    .addFields(
+      { name: '📈 Season Upgrades Applied', value: upgradedText, inline: false },
+      { name: `🏥 Medical Room (${medical.length}/${MAX_MEDICAL_BEDS_PER_TEAM} Beds)`, value: medLine, inline: false }
+    )
+    .setFooter({ text: 'Private to War Room • Zero partial gain if cancelled early' })
+    .setTimestamp();
+
+  const components: ActionRowBuilder<ButtonBuilder | StringSelectMenuBuilder>[] = [];
+  const btnRow = new ActionRowBuilder<ButtonBuilder>();
+  if (training) {
+    btnRow.addComponents(
+      new ButtonBuilder()
+        .setCustomId(`facbtn:cancel:${teamId}:${training.id}:TRAIN`)
+        .setLabel(`🛑 Cancel ${training.player.name.slice(0, 18)}`)
+        .setStyle(ButtonStyle.Danger)
+    );
+  }
+  btnRow.addComponents(
+    new ButtonBuilder()
+      .setCustomId(`facbtn:open_medical:${teamId}`)
+      .setLabel(`🏥 Medical Room (${medical.length}/${MAX_MEDICAL_BEDS_PER_TEAM})`)
+      .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId(`facbtn:refresh_train:${teamId}`)
+      .setLabel('🔄 Refresh')
+      .setStyle(ButtonStyle.Secondary)
+  );
+  components.push(btnRow);
+
+  const eligiblePlayers = team.roster
+    .filter(
+      (r) =>
+        !activePlayerIds.has(r.playerId) &&
+        r.fatigueLoad < TRAINING_FATIGUE_BLOCK_AT &&
+        (r.trainingTotalBoosts ?? 0) < MAX_PLAYER_SEASON_BOOSTS
+    )
+    .sort((a, b) => b.player.overallRating - a.player.overallRating)
+    .slice(0, 25);
+
+  const selectedPlayer = opts?.selectedPlayerId
+    ? eligiblePlayers.find((r) => r.playerId === opts.selectedPlayerId) || null
+    : null;
+
+  if (!training && eligiblePlayers.length > 0) {
+    const playerSelect = new StringSelectMenuBuilder()
+      .setCustomId(`facsel:train_player:${teamId}`)
+      .setPlaceholder(
+        selectedPlayer
+          ? `Selected: ${selectedPlayer.player.name} — Pick another or choose drill below`
+          : '1️⃣ Pick a player to start a 2-hour Training Drill...'
+      )
+      .addOptions(
+        eligiblePlayers.map((r) => ({
+          label: `${r.player.name.slice(0, 42)} (OVR ${r.player.overallRating})`,
+          description: `Fatigue ${r.fatigueLoad}% • Boosts ${r.trainingTotalBoosts}/${MAX_PLAYER_SEASON_BOOSTS} • ${r.player.primaryRole}`,
+          value: r.playerId,
+          default: selectedPlayer?.playerId === r.playerId,
+        }))
+      );
+    components.push(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(playerSelect));
+  }
+
+  if (!training && selectedPlayer) {
+    const boosts = parseStatBoostsJson(selectedPlayer.statBoostsJson);
+    const allowedDrills = getAllowedDrillsForPlayer(selectedPlayer.player).filter((d) => {
+      const curBonus = boosts[d.key] ?? 0;
+      const curVal = Number((selectedPlayer.player as Record<string, unknown>)[d.key] ?? 0);
+      return curBonus < MAX_SINGLE_STAT_BOOST && curVal < HARD_MAX_PLAYER_ATTR;
+    });
+
+    if (allowedDrills.length > 0) {
+      const drillSelect = new StringSelectMenuBuilder()
+        .setCustomId(`facsel:train_drill:${teamId}:${selectedPlayer.playerId}`)
+        .setPlaceholder(`2️⃣ Start 2h drill for ${selectedPlayer.player.name.slice(0, 35)}...`)
+        .addOptions(
+          allowedDrills.slice(0, 25).map((d) => {
+            const curVal = Number((selectedPlayer.player as Record<string, unknown>)[d.key] ?? 0);
+            const curBonus = boosts[d.key] ?? 0;
+            return {
+              label: `${d.emoji} ${d.label} (${curVal} → ${curVal + 1})`,
+              description: `${d.key}: +${curBonus}/${MAX_SINGLE_STAT_BOOST} used • ${d.description.slice(0, 60)}`,
+              value: d.key,
+            };
+          })
+        );
+      components.push(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(drillSelect));
+    }
+  }
+
+  return {
+    ...(opts?.notice ? { content: opts.notice } : {}),
+    embeds: [embed],
+    components,
+  };
+}
+
+export async function buildMedicalRoomPayload(
+  teamId: string,
+  opts?: { notice?: string }
+): Promise<{
+  content?: string;
+  embeds: EmbedBuilder[];
+  components: ActionRowBuilder<ButtonBuilder | StringSelectMenuBuilder>[];
+}> {
+  const state = await getTeamFacilityState(teamId);
+  if (!state) {
+    return {
+      embeds: [new EmbedBuilder().setColor('#EF4444').setTitle('❌ Franchise Not Found')],
+      components: [],
+    };
+  }
+
+  const { team, training, medical, activePlayerIds } = state;
+  const activeBedsText =
+    medical.length > 0
+      ? medical
+          .map((m, idx) => {
+            const endsUnix = Math.floor(m.completesAt.getTime() / 1000);
+            const r = team.roster.find((x) => x.playerId === m.playerId);
+            return `• **Bed #${idx + 1}:** **${m.player.name}** *(Fatigue ${r?.fatigueLoad ?? 0}%)* — Cleared **<t:${endsUnix}:R>** (<t:${endsUnix}:t>)`;
+          })
+          .join('\n')
+      : `_No players inside Medical Rehab (0/${MAX_MEDICAL_BEDS_PER_TEAM} beds occupied)._`;
+
+  const tiredList = team.roster
+    .filter((r) => r.fatigueLoad > 0 || clampFormTier(r.formTier) === 1)
+    .sort((a, b) => b.fatigueLoad - a.fatigueLoad)
+    .slice(0, 10);
+
+  const fatigueText =
+    tiredList.length > 0
+      ? tiredList
+          .map((r) => {
+            const badge =
+              r.fatigueLoad >= 75
+                ? '🔴 Exhausted (-2 OVR)'
+                : r.fatigueLoad >= 55
+                  ? '🟠 Heavy (-1 OVR)'
+                  : r.fatigueLoad >= 30
+                    ? '🟡 Sore'
+                    : '🟢 Fresh';
+            const statusTag = activePlayerIds.has(r.playerId) ? ' `[IN FACILITY]`' : '';
+            return `• **${r.player.name}** — **${r.fatigueLoad}%** ${badge}${statusTag}`;
+          })
+          .join('\n')
+      : '_All squad players are at **0% fatigue**!_';
+
+  const embed = new EmbedBuilder()
+    .setColor('#10B981')
+    .setTitle(`🏥 ${team.emoji} ${team.name} — Medical & Rehab Room`)
+    .setDescription(
+      `**Duration:** 5 hours • **Capacity:** Max **${MAX_MEDICAL_BEDS_PER_TEAM} beds** per franchise\n` +
+        `• **Effect:** Resets **Fatigue → 0%** cleanly before matchday\n` +
+        `• **Bonus Rehab:** Players in deep **Tier 1 ⬇️ Slump** gently recover to **Tier 2 ↘️**\n` +
+        `• **Match Rule:** Picking a player in an **official match XI** cancels incomplete rehab *(0% reset)*`
+    )
+    .addFields(
+      { name: `🛏️ Active Medical Beds (${medical.length}/${MAX_MEDICAL_BEDS_PER_TEAM})`, value: activeBedsText, inline: false },
+      { name: '🩺 Squad Fatigue Monitor (Highest First)', value: fatigueText, inline: false },
+      ...(training
+        ? [
+            {
+              name: '🏋️ Training Room',
+              value: `Active: **${training.player.name}** (<t:${Math.floor(training.completesAt.getTime() / 1000)}:R>)`,
+              inline: false,
+            },
+          ]
+        : [])
+    )
+    .setFooter({ text: 'Private to War Room • Zero polling overhead' })
+    .setTimestamp();
+
+  const components: ActionRowBuilder<ButtonBuilder | StringSelectMenuBuilder>[] = [];
+  const btnRow = new ActionRowBuilder<ButtonBuilder>();
+  for (const m of medical.slice(0, MAX_MEDICAL_BEDS_PER_TEAM)) {
+    btnRow.addComponents(
+      new ButtonBuilder()
+        .setCustomId(`facbtn:cancel:${teamId}:${m.id}:MED`)
+        .setLabel(`🛑 Cancel ${m.player.name.slice(0, 16)}`)
+        .setStyle(ButtonStyle.Danger)
+    );
+  }
+  btnRow.addComponents(
+    new ButtonBuilder()
+      .setCustomId(`facbtn:open_train:${teamId}`)
+      .setLabel(`🏋️ Training Room (${training ? 1 : 0}/${MAX_TRAINING_SLOTS_PER_TEAM})`)
+      .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId(`facbtn:refresh_med:${teamId}`)
+      .setLabel('🔄 Refresh')
+      .setStyle(ButtonStyle.Secondary)
+  );
+  components.push(btnRow);
+
+  if (medical.length < MAX_MEDICAL_BEDS_PER_TEAM) {
+    const candidates = team.roster
+      .filter((r) => !activePlayerIds.has(r.playerId) && (r.fatigueLoad > 0 || clampFormTier(r.formTier) === 1))
+      .sort((a, b) => b.fatigueLoad - a.fatigueLoad)
+      .slice(0, 25);
+
+    if (candidates.length > 0) {
+      const select = new StringSelectMenuBuilder()
+        .setCustomId(`facsel:med_send:${teamId}`)
+        .setPlaceholder('🛏️ Send a tired or fatigued player to 5h Medical Rehab...')
+        .addOptions(
+          candidates.map((r) => ({
+            label: `${r.player.name.slice(0, 42)} (${r.fatigueLoad}% fatigue)`,
+            description: `OVR ${r.player.overallRating} • Form Tier ${clampFormTier(r.formTier)} • 5h → 0% fatigue`,
+            value: r.playerId,
+          }))
+        );
+      components.push(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select));
+    }
+  }
+
+  return {
+    ...(opts?.notice ? { content: opts.notice } : {}),
+    embeds: [embed],
+    components,
+  };
+}
+
+export async function cmdTrainingRoom(
+  src: CommandSource,
+  playerQuery?: string,
+  statInput?: string
+): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const inWarRoomName = Boolean(
+    src.channel && 'name' in src.channel && typeof src.channel.name === 'string' && src.channel.name.toLowerCase().includes('war-room')
+  );
+  await deferIfSlash(src, !inWarRoomName);
+
+  const user = getSourceUser(src);
+  const roleIds = getSourceRoleIds(src);
+  const { config, season } = await resolveLeagueSeasonForContext({
+    guildId,
+    channelId: src.channelId,
+    userId: user.id,
+    memberRoleIds: roleIds,
+    preferUserTeam: true,
+  });
+  const { team, error } = await resolveAuthorizedTeam(
+    season.id,
+    user.id,
+    isStaffOrAdmin(src, config.staffRoleId),
+    undefined,
+    roleIds,
+    'TACTICS',
+    src.channelId,
+    isMemberAdvisor(src.member as GuildMember | null, config.advisorRoleId)
+  );
+  if (!team) {
+    await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
+    return;
+  }
+
+  const outsideWarRoom = Boolean(team.officeChannelId && src.channelId !== team.officeChannelId);
+  if (outsideWarRoom && !(src instanceof ChatInputCommandInteraction)) {
+    await replySource(
+      src,
+      `🔒 Training Room is private! Open <#${team.officeChannelId}> or use slash \`/training\` to manage drills discreetly.`
+    );
+    return;
+  }
+
+  const state = await getTeamFacilityState(team.id);
+  if (!state) {
+    await replySource(src, { content: '❌ Franchise not found.', ephemeral: true });
+    return;
+  }
+
+  let selectedPlayerId: string | undefined;
+  let notice: string | undefined;
+
+  if (playerQuery?.trim()) {
+    const match = findPlayerInRosterQuery(state.team.roster, playerQuery);
+    if (!match) {
+      notice = `❌ No player matching \`${playerQuery.trim()}\` found on ${team.emoji} **${team.code}**'s roster. Pick one below!`;
+    } else if (statInput?.trim()) {
+      const statKey = resolveTrainingDrillKey(statInput);
+      if (!statKey) {
+        selectedPlayerId = match.playerId;
+        notice = `⚠️ Unknown drill \`${statInput.trim()}\` — choose a valid drill for **${match.player.name}** below!`;
+      } else {
+        const res = await startTrainingSession({ teamId: team.id, playerId: match.playerId, statKey });
+        notice = res.message;
+        if (!res.success) selectedPlayerId = match.playerId;
+      }
+    } else {
+      selectedPlayerId = match.playerId;
+    }
+  }
+
+  const payload = await buildTrainingRoomPayload(team.id, { notice, selectedPlayerId });
+  await replySource(src, { ...payload, ephemeral: outsideWarRoom });
+}
+
+export async function cmdMedicalRoom(src: CommandSource, playerQuery?: string): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const inWarRoomName = Boolean(
+    src.channel && 'name' in src.channel && typeof src.channel.name === 'string' && src.channel.name.toLowerCase().includes('war-room')
+  );
+  await deferIfSlash(src, !inWarRoomName);
+
+  const user = getSourceUser(src);
+  const roleIds = getSourceRoleIds(src);
+  const { config, season } = await resolveLeagueSeasonForContext({
+    guildId,
+    channelId: src.channelId,
+    userId: user.id,
+    memberRoleIds: roleIds,
+    preferUserTeam: true,
+  });
+  const { team, error } = await resolveAuthorizedTeam(
+    season.id,
+    user.id,
+    isStaffOrAdmin(src, config.staffRoleId),
+    undefined,
+    roleIds,
+    'TACTICS',
+    src.channelId,
+    isMemberAdvisor(src.member as GuildMember | null, config.advisorRoleId)
+  );
+  if (!team) {
+    await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
+    return;
+  }
+
+  const outsideWarRoom = Boolean(team.officeChannelId && src.channelId !== team.officeChannelId);
+  if (outsideWarRoom && !(src instanceof ChatInputCommandInteraction)) {
+    await replySource(
+      src,
+      `🔒 Medical Room is private! Open <#${team.officeChannelId}> or use slash \`/medical\` to check recovery beds discreetly.`
+    );
+    return;
+  }
+
+  const state = await getTeamFacilityState(team.id);
+  if (!state) {
+    await replySource(src, { content: '❌ Franchise not found.', ephemeral: true });
+    return;
+  }
+
+  let notice: string | undefined;
+  if (playerQuery?.trim()) {
+    const match = findPlayerInRosterQuery(state.team.roster, playerQuery);
+    if (!match) {
+      notice = `❌ No player matching \`${playerQuery.trim()}\` found on ${team.emoji} **${team.code}**'s roster.`;
+    } else {
+      const res = await startMedicalSession({ teamId: team.id, playerId: match.playerId });
+      notice = res.message;
+    }
+  }
+
+  const payload = await buildMedicalRoomPayload(team.id, { notice });
+  await replySource(src, { ...payload, ephemeral: outsideWarRoom });
 }

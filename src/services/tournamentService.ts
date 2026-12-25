@@ -13,7 +13,8 @@ import { FIELD_PRESET_MAP, BOWLING_LINE_MAP, type FieldPresetKey } from '../conf
 import { PITCH_DESCRIPTIONS } from '../config/constants.js';
 import { resolveTeamCode, type PitchType } from '../config/teams.js';
 import { computeNetRunRate, formatNrr, formatOversFromBalls } from '../utils/formatters.js';
-import { autoConfigurePlayingXi, parseJsonIdList } from './squadService.js';
+import { autoConfigurePlayingXi, parseJsonIdList, resolveTeamXiAndSubs } from './squadService.js';
+import { hydrateRosterWithBoosts, resolveAndPreemptFacilitiesForMatch } from './facilityService.js';
 import { renderIplFixturesOrResultsCard } from '../renderers/tableAndFixturesRenderer.js';
 import { renderIplPlayerStatsCard } from '../renderers/statsAndPlayerRenderer.js';
 import { mapPlayersToLineupCard, renderTeamLineupShowcaseCard } from '../renderers/lineupRenderer.js';
@@ -3426,6 +3427,33 @@ export async function runScheduledOrFriendlyMatch(opts: {
   }
 
   const stage = fixture ? fixture.stage : 'FRIENDLY';
+  const homeXiIds = resolveTeamXiAndSubs(homeTeam as any).xi.map((p) => p.id);
+  const awayXiIds = resolveTeamXiAndSubs(awayTeam as any).xi.map((p) => p.id);
+  await Promise.all([
+    resolveAndPreemptFacilitiesForMatch({
+      teamId: homeTeam.id,
+      playingXiPlayerIds: homeXiIds,
+      isOfficialMatch: stage !== 'FRIENDLY',
+    }),
+    resolveAndPreemptFacilitiesForMatch({
+      teamId: awayTeam.id,
+      playingXiPlayerIds: awayXiIds,
+      isOfficialMatch: stage !== 'FRIENDLY',
+    }),
+  ]);
+  const [freshHome, freshAway] = await Promise.all([
+    prisma.franchiseTeam.findUnique({
+      where: { id: homeTeam.id },
+      include: { roster: { include: { player: true } } },
+    }),
+    prisma.franchiseTeam.findUnique({
+      where: { id: awayTeam.id },
+      include: { roster: { include: { player: true } } },
+    }),
+  ]);
+  if (freshHome) homeTeam = { ...freshHome, roster: hydrateRosterWithBoosts(freshHome.roster) };
+  if (freshAway) awayTeam = { ...freshAway, roster: hydrateRosterWithBoosts(freshAway.roster) };
+
   const matchLabel = fixture ? `${formatFixtureStageLabel(fixture.stage)} • Match #${fixture.matchNumber}` : 'EXHIBITION T20';
   const venue = fixture?.venue || homeTeam.homeVenue;
   const resolvedPitch = opts.pitchOverride ?? ((fixture?.pitchType as PitchType) || (homeTeam.homePitchType as PitchType));

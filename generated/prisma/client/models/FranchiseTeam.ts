@@ -569,6 +569,7 @@ export type FranchiseTeamWhereInput = {
   playerStats?: Prisma.SeasonPlayerStatListRelationFilter
   proposedTrades?: Prisma.PlayerTradeListRelationFilter
   receivedTrades?: Prisma.PlayerTradeListRelationFilter
+  facilitySessions?: Prisma.FacilitySessionListRelationFilter
 }
 
 export type FranchiseTeamOrderByWithRelationInput = {
@@ -623,6 +624,7 @@ export type FranchiseTeamOrderByWithRelationInput = {
   playerStats?: Prisma.SeasonPlayerStatOrderByRelationAggregateInput
   proposedTrades?: Prisma.PlayerTradeOrderByRelationAggregateInput
   receivedTrades?: Prisma.PlayerTradeOrderByRelationAggregateInput
+  facilitySessions?: Prisma.FacilitySessionOrderByRelationAggregateInput
 }
 
 export type FranchiseTeamWhereUniqueInput = Prisma.AtLeast<{
@@ -681,6 +683,7 @@ export type FranchiseTeamWhereUniqueInput = Prisma.AtLeast<{
   playerStats?: Prisma.SeasonPlayerStatListRelationFilter
   proposedTrades?: Prisma.PlayerTradeListRelationFilter
   receivedTrades?: Prisma.PlayerTradeListRelationFilter
+  facilitySessions?: Prisma.FacilitySessionListRelationFilter
 }, "id" | "seasonId_code">
 
 export type FranchiseTeamOrderByWithAggregationInput = {
@@ -832,6 +835,7 @@ export type FranchiseTeamCreateInput = {
   playerStats?: Prisma.SeasonPlayerStatCreateNestedManyWithoutTeamInput
   proposedTrades?: Prisma.PlayerTradeCreateNestedManyWithoutProposerTeamInput
   receivedTrades?: Prisma.PlayerTradeCreateNestedManyWithoutTargetTeamInput
+  facilitySessions?: Prisma.FacilitySessionCreateNestedManyWithoutTeamInput
 }
 
 export type FranchiseTeamUncheckedCreateInput = {
@@ -885,6 +889,7 @@ export type FranchiseTeamUncheckedCreateInput = {
   playerStats?: Prisma.SeasonPlayerStatUncheckedCreateNestedManyWithoutTeamInput
   proposedTrades?: Prisma.PlayerTradeUncheckedCreateNestedManyWithoutProposerTeamInput
   receivedTrades?: Prisma.PlayerTradeUncheckedCreateNestedManyWithoutTargetTeamInput
+  facilitySessions?: Prisma.FacilitySessionUncheckedCreateNestedManyWithoutTeamInput
 }
 
 export type FranchiseTeamUpdateInput = {
@@ -938,6 +943,7 @@ export type FranchiseTeamUpdateInput = {
   playerStats?: Prisma.SeasonPlayerStatUpdateManyWithoutTeamNestedInput
   proposedTrades?: Prisma.PlayerTradeUpdateManyWithoutProposerTeamNestedInput
   receivedTrades?: Prisma.PlayerTradeUpdateManyWithoutTargetTeamNestedInput
+  facilitySessions?: Prisma.FacilitySessionUpdateManyWithoutTeamNestedInput
 }
 
 export type FranchiseTeamUncheckedUpdateInput = {
@@ -991,6 +997,7 @@ export type FranchiseTeamUncheckedUpdateInput = {
   playerStats?: Prisma.SeasonPlayerStatUncheckedUpdateManyWithoutTeamNestedInput
   proposedTrades?: Prisma.PlayerTradeUncheckedUpdateManyWithoutProposerTeamNestedInput
   receivedTrades?: Prisma.PlayerTradeUncheckedUpdateManyWithoutTargetTeamNestedInput
+  facilitySessions?: Prisma.FacilitySessionUncheckedUpdateManyWithoutTeamNestedInput
 }
 
 export type FranchiseTeamCreateManyInput = {
@@ -1475,6 +1482,20 @@ export type FranchiseTeamUpdateOneRequiredWithoutReceivedTradesNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.FranchiseTeamUpdateToOneWithWhereWithoutReceivedTradesInput, Prisma.FranchiseTeamUpdateWithoutReceivedTradesInput>, Prisma.FranchiseTeamUncheckedUpdateWithoutReceivedTradesInput>
 }
 
+export type FranchiseTeamCreateNestedOneWithoutFacilitySessionsInput = {
+  create?: Prisma.XOR<Prisma.FranchiseTeamCreateWithoutFacilitySessionsInput, Prisma.FranchiseTeamUncheckedCreateWithoutFacilitySessionsInput>
+  connectOrCreate?: Prisma.FranchiseTeamCreateOrConnectWithoutFacilitySessionsInput
+  connect?: Prisma.FranchiseTeamWhereUniqueInput
+}
+
+export type FranchiseTeamUpdateOneRequiredWithoutFacilitySessionsNestedInput = {
+  create?: Prisma.XOR<Prisma.FranchiseTeamCreateWithoutFacilitySessionsInput, Prisma.FranchiseTeamUncheckedCreateWithoutFacilitySessionsInput>
+  connectOrCreate?: Prisma.FranchiseTeamCreateOrConnectWithoutFacilitySessionsInput
+  upsert?: Prisma.FranchiseTeamUpsertWithoutFacilitySessionsInput
+  connect?: Prisma.FranchiseTeamWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.FranchiseTeamUpdateToOneWithWhereWithoutFacilitySessionsInput, Prisma.FranchiseTeamUpdateWithoutFacilitySessionsInput>, Prisma.FranchiseTeamUncheckedUpdateWithoutFacilitySessionsInput>
+}
+
 export type FranchiseTeamCreateWithoutSeasonInput = {
   id?: string
   guildId: string
@@ -1525,6 +1546,7 @@ export type FranchiseTeamCreateWithoutSeasonInput = {
   playerStats?: Prisma.SeasonPlayerStatCreateNestedManyWithoutTeamInput
   proposedTrades?: Prisma.PlayerTradeCreateNestedManyWithoutProposerTeamInput
   receivedTrades?: Prisma.PlayerTradeCreateNestedManyWithoutTargetTeamInput
+  facilitySessions?: Prisma.FacilitySessionCreateNestedManyWithoutTeamInput
 }
 
 export type FranchiseTeamUncheckedCreateWithoutSeasonInput = {
@@ -1577,6 +1599,7 @@ export type FranchiseTeamUncheckedCreateWithoutSeasonInput = {
   playerStats?: Prisma.SeasonPlayerStatUncheckedCreateNestedManyWithoutTeamInput
   proposedTrades?: Prisma.PlayerTradeUncheckedCreateNestedManyWithoutProposerTeamInput
   receivedTrades?: Prisma.PlayerTradeUncheckedCreateNestedManyWithoutTargetTeamInput
+  facilitySessions?: Prisma.FacilitySessionUncheckedCreateNestedManyWithoutTeamInput
 }
 
 export type FranchiseTeamCreateOrConnectWithoutSeasonInput = {
@@ -1703,6 +1726,7 @@ export type FranchiseTeamCreateWithoutRosterInput = {
   playerStats?: Prisma.SeasonPlayerStatCreateNestedManyWithoutTeamInput
   proposedTrades?: Prisma.PlayerTradeCreateNestedManyWithoutProposerTeamInput
   receivedTrades?: Prisma.PlayerTradeCreateNestedManyWithoutTargetTeamInput
+  facilitySessions?: Prisma.FacilitySessionCreateNestedManyWithoutTeamInput
 }
 
 export type FranchiseTeamUncheckedCreateWithoutRosterInput = {
@@ -1755,6 +1779,7 @@ export type FranchiseTeamUncheckedCreateWithoutRosterInput = {
   playerStats?: Prisma.SeasonPlayerStatUncheckedCreateNestedManyWithoutTeamInput
   proposedTrades?: Prisma.PlayerTradeUncheckedCreateNestedManyWithoutProposerTeamInput
   receivedTrades?: Prisma.PlayerTradeUncheckedCreateNestedManyWithoutTargetTeamInput
+  facilitySessions?: Prisma.FacilitySessionUncheckedCreateNestedManyWithoutTeamInput
 }
 
 export type FranchiseTeamCreateOrConnectWithoutRosterInput = {
@@ -1823,6 +1848,7 @@ export type FranchiseTeamUpdateWithoutRosterInput = {
   playerStats?: Prisma.SeasonPlayerStatUpdateManyWithoutTeamNestedInput
   proposedTrades?: Prisma.PlayerTradeUpdateManyWithoutProposerTeamNestedInput
   receivedTrades?: Prisma.PlayerTradeUpdateManyWithoutTargetTeamNestedInput
+  facilitySessions?: Prisma.FacilitySessionUpdateManyWithoutTeamNestedInput
 }
 
 export type FranchiseTeamUncheckedUpdateWithoutRosterInput = {
@@ -1875,6 +1901,7 @@ export type FranchiseTeamUncheckedUpdateWithoutRosterInput = {
   playerStats?: Prisma.SeasonPlayerStatUncheckedUpdateManyWithoutTeamNestedInput
   proposedTrades?: Prisma.PlayerTradeUncheckedUpdateManyWithoutProposerTeamNestedInput
   receivedTrades?: Prisma.PlayerTradeUncheckedUpdateManyWithoutTargetTeamNestedInput
+  facilitySessions?: Prisma.FacilitySessionUncheckedUpdateManyWithoutTeamNestedInput
 }
 
 export type FranchiseTeamCreateWithoutHighestBidsInput = {
@@ -1927,6 +1954,7 @@ export type FranchiseTeamCreateWithoutHighestBidsInput = {
   playerStats?: Prisma.SeasonPlayerStatCreateNestedManyWithoutTeamInput
   proposedTrades?: Prisma.PlayerTradeCreateNestedManyWithoutProposerTeamInput
   receivedTrades?: Prisma.PlayerTradeCreateNestedManyWithoutTargetTeamInput
+  facilitySessions?: Prisma.FacilitySessionCreateNestedManyWithoutTeamInput
 }
 
 export type FranchiseTeamUncheckedCreateWithoutHighestBidsInput = {
@@ -1979,6 +2007,7 @@ export type FranchiseTeamUncheckedCreateWithoutHighestBidsInput = {
   playerStats?: Prisma.SeasonPlayerStatUncheckedCreateNestedManyWithoutTeamInput
   proposedTrades?: Prisma.PlayerTradeUncheckedCreateNestedManyWithoutProposerTeamInput
   receivedTrades?: Prisma.PlayerTradeUncheckedCreateNestedManyWithoutTargetTeamInput
+  facilitySessions?: Prisma.FacilitySessionUncheckedCreateNestedManyWithoutTeamInput
 }
 
 export type FranchiseTeamCreateOrConnectWithoutHighestBidsInput = {
@@ -2047,6 +2076,7 @@ export type FranchiseTeamUpdateWithoutHighestBidsInput = {
   playerStats?: Prisma.SeasonPlayerStatUpdateManyWithoutTeamNestedInput
   proposedTrades?: Prisma.PlayerTradeUpdateManyWithoutProposerTeamNestedInput
   receivedTrades?: Prisma.PlayerTradeUpdateManyWithoutTargetTeamNestedInput
+  facilitySessions?: Prisma.FacilitySessionUpdateManyWithoutTeamNestedInput
 }
 
 export type FranchiseTeamUncheckedUpdateWithoutHighestBidsInput = {
@@ -2099,6 +2129,7 @@ export type FranchiseTeamUncheckedUpdateWithoutHighestBidsInput = {
   playerStats?: Prisma.SeasonPlayerStatUncheckedUpdateManyWithoutTeamNestedInput
   proposedTrades?: Prisma.PlayerTradeUncheckedUpdateManyWithoutProposerTeamNestedInput
   receivedTrades?: Prisma.PlayerTradeUncheckedUpdateManyWithoutTargetTeamNestedInput
+  facilitySessions?: Prisma.FacilitySessionUncheckedUpdateManyWithoutTeamNestedInput
 }
 
 export type FranchiseTeamCreateWithoutHomeFixturesInput = {
@@ -2151,6 +2182,7 @@ export type FranchiseTeamCreateWithoutHomeFixturesInput = {
   playerStats?: Prisma.SeasonPlayerStatCreateNestedManyWithoutTeamInput
   proposedTrades?: Prisma.PlayerTradeCreateNestedManyWithoutProposerTeamInput
   receivedTrades?: Prisma.PlayerTradeCreateNestedManyWithoutTargetTeamInput
+  facilitySessions?: Prisma.FacilitySessionCreateNestedManyWithoutTeamInput
 }
 
 export type FranchiseTeamUncheckedCreateWithoutHomeFixturesInput = {
@@ -2203,6 +2235,7 @@ export type FranchiseTeamUncheckedCreateWithoutHomeFixturesInput = {
   playerStats?: Prisma.SeasonPlayerStatUncheckedCreateNestedManyWithoutTeamInput
   proposedTrades?: Prisma.PlayerTradeUncheckedCreateNestedManyWithoutProposerTeamInput
   receivedTrades?: Prisma.PlayerTradeUncheckedCreateNestedManyWithoutTargetTeamInput
+  facilitySessions?: Prisma.FacilitySessionUncheckedCreateNestedManyWithoutTeamInput
 }
 
 export type FranchiseTeamCreateOrConnectWithoutHomeFixturesInput = {
@@ -2260,6 +2293,7 @@ export type FranchiseTeamCreateWithoutAwayFixturesInput = {
   playerStats?: Prisma.SeasonPlayerStatCreateNestedManyWithoutTeamInput
   proposedTrades?: Prisma.PlayerTradeCreateNestedManyWithoutProposerTeamInput
   receivedTrades?: Prisma.PlayerTradeCreateNestedManyWithoutTargetTeamInput
+  facilitySessions?: Prisma.FacilitySessionCreateNestedManyWithoutTeamInput
 }
 
 export type FranchiseTeamUncheckedCreateWithoutAwayFixturesInput = {
@@ -2312,6 +2346,7 @@ export type FranchiseTeamUncheckedCreateWithoutAwayFixturesInput = {
   playerStats?: Prisma.SeasonPlayerStatUncheckedCreateNestedManyWithoutTeamInput
   proposedTrades?: Prisma.PlayerTradeUncheckedCreateNestedManyWithoutProposerTeamInput
   receivedTrades?: Prisma.PlayerTradeUncheckedCreateNestedManyWithoutTargetTeamInput
+  facilitySessions?: Prisma.FacilitySessionUncheckedCreateNestedManyWithoutTeamInput
 }
 
 export type FranchiseTeamCreateOrConnectWithoutAwayFixturesInput = {
@@ -2380,6 +2415,7 @@ export type FranchiseTeamUpdateWithoutHomeFixturesInput = {
   playerStats?: Prisma.SeasonPlayerStatUpdateManyWithoutTeamNestedInput
   proposedTrades?: Prisma.PlayerTradeUpdateManyWithoutProposerTeamNestedInput
   receivedTrades?: Prisma.PlayerTradeUpdateManyWithoutTargetTeamNestedInput
+  facilitySessions?: Prisma.FacilitySessionUpdateManyWithoutTeamNestedInput
 }
 
 export type FranchiseTeamUncheckedUpdateWithoutHomeFixturesInput = {
@@ -2432,6 +2468,7 @@ export type FranchiseTeamUncheckedUpdateWithoutHomeFixturesInput = {
   playerStats?: Prisma.SeasonPlayerStatUncheckedUpdateManyWithoutTeamNestedInput
   proposedTrades?: Prisma.PlayerTradeUncheckedUpdateManyWithoutProposerTeamNestedInput
   receivedTrades?: Prisma.PlayerTradeUncheckedUpdateManyWithoutTargetTeamNestedInput
+  facilitySessions?: Prisma.FacilitySessionUncheckedUpdateManyWithoutTeamNestedInput
 }
 
 export type FranchiseTeamUpsertWithoutAwayFixturesInput = {
@@ -2495,6 +2532,7 @@ export type FranchiseTeamUpdateWithoutAwayFixturesInput = {
   playerStats?: Prisma.SeasonPlayerStatUpdateManyWithoutTeamNestedInput
   proposedTrades?: Prisma.PlayerTradeUpdateManyWithoutProposerTeamNestedInput
   receivedTrades?: Prisma.PlayerTradeUpdateManyWithoutTargetTeamNestedInput
+  facilitySessions?: Prisma.FacilitySessionUpdateManyWithoutTeamNestedInput
 }
 
 export type FranchiseTeamUncheckedUpdateWithoutAwayFixturesInput = {
@@ -2547,6 +2585,7 @@ export type FranchiseTeamUncheckedUpdateWithoutAwayFixturesInput = {
   playerStats?: Prisma.SeasonPlayerStatUncheckedUpdateManyWithoutTeamNestedInput
   proposedTrades?: Prisma.PlayerTradeUncheckedUpdateManyWithoutProposerTeamNestedInput
   receivedTrades?: Prisma.PlayerTradeUncheckedUpdateManyWithoutTargetTeamNestedInput
+  facilitySessions?: Prisma.FacilitySessionUncheckedUpdateManyWithoutTeamNestedInput
 }
 
 export type FranchiseTeamCreateWithoutPlayerStatsInput = {
@@ -2599,6 +2638,7 @@ export type FranchiseTeamCreateWithoutPlayerStatsInput = {
   awayFixtures?: Prisma.MatchFixtureCreateNestedManyWithoutAwayTeamInput
   proposedTrades?: Prisma.PlayerTradeCreateNestedManyWithoutProposerTeamInput
   receivedTrades?: Prisma.PlayerTradeCreateNestedManyWithoutTargetTeamInput
+  facilitySessions?: Prisma.FacilitySessionCreateNestedManyWithoutTeamInput
 }
 
 export type FranchiseTeamUncheckedCreateWithoutPlayerStatsInput = {
@@ -2651,6 +2691,7 @@ export type FranchiseTeamUncheckedCreateWithoutPlayerStatsInput = {
   awayFixtures?: Prisma.MatchFixtureUncheckedCreateNestedManyWithoutAwayTeamInput
   proposedTrades?: Prisma.PlayerTradeUncheckedCreateNestedManyWithoutProposerTeamInput
   receivedTrades?: Prisma.PlayerTradeUncheckedCreateNestedManyWithoutTargetTeamInput
+  facilitySessions?: Prisma.FacilitySessionUncheckedCreateNestedManyWithoutTeamInput
 }
 
 export type FranchiseTeamCreateOrConnectWithoutPlayerStatsInput = {
@@ -2719,6 +2760,7 @@ export type FranchiseTeamUpdateWithoutPlayerStatsInput = {
   awayFixtures?: Prisma.MatchFixtureUpdateManyWithoutAwayTeamNestedInput
   proposedTrades?: Prisma.PlayerTradeUpdateManyWithoutProposerTeamNestedInput
   receivedTrades?: Prisma.PlayerTradeUpdateManyWithoutTargetTeamNestedInput
+  facilitySessions?: Prisma.FacilitySessionUpdateManyWithoutTeamNestedInput
 }
 
 export type FranchiseTeamUncheckedUpdateWithoutPlayerStatsInput = {
@@ -2771,6 +2813,7 @@ export type FranchiseTeamUncheckedUpdateWithoutPlayerStatsInput = {
   awayFixtures?: Prisma.MatchFixtureUncheckedUpdateManyWithoutAwayTeamNestedInput
   proposedTrades?: Prisma.PlayerTradeUncheckedUpdateManyWithoutProposerTeamNestedInput
   receivedTrades?: Prisma.PlayerTradeUncheckedUpdateManyWithoutTargetTeamNestedInput
+  facilitySessions?: Prisma.FacilitySessionUncheckedUpdateManyWithoutTeamNestedInput
 }
 
 export type FranchiseTeamCreateWithoutUnsoldNominationsInput = {
@@ -2823,6 +2866,7 @@ export type FranchiseTeamCreateWithoutUnsoldNominationsInput = {
   playerStats?: Prisma.SeasonPlayerStatCreateNestedManyWithoutTeamInput
   proposedTrades?: Prisma.PlayerTradeCreateNestedManyWithoutProposerTeamInput
   receivedTrades?: Prisma.PlayerTradeCreateNestedManyWithoutTargetTeamInput
+  facilitySessions?: Prisma.FacilitySessionCreateNestedManyWithoutTeamInput
 }
 
 export type FranchiseTeamUncheckedCreateWithoutUnsoldNominationsInput = {
@@ -2875,6 +2919,7 @@ export type FranchiseTeamUncheckedCreateWithoutUnsoldNominationsInput = {
   playerStats?: Prisma.SeasonPlayerStatUncheckedCreateNestedManyWithoutTeamInput
   proposedTrades?: Prisma.PlayerTradeUncheckedCreateNestedManyWithoutProposerTeamInput
   receivedTrades?: Prisma.PlayerTradeUncheckedCreateNestedManyWithoutTargetTeamInput
+  facilitySessions?: Prisma.FacilitySessionUncheckedCreateNestedManyWithoutTeamInput
 }
 
 export type FranchiseTeamCreateOrConnectWithoutUnsoldNominationsInput = {
@@ -2943,6 +2988,7 @@ export type FranchiseTeamUpdateWithoutUnsoldNominationsInput = {
   playerStats?: Prisma.SeasonPlayerStatUpdateManyWithoutTeamNestedInput
   proposedTrades?: Prisma.PlayerTradeUpdateManyWithoutProposerTeamNestedInput
   receivedTrades?: Prisma.PlayerTradeUpdateManyWithoutTargetTeamNestedInput
+  facilitySessions?: Prisma.FacilitySessionUpdateManyWithoutTeamNestedInput
 }
 
 export type FranchiseTeamUncheckedUpdateWithoutUnsoldNominationsInput = {
@@ -2995,6 +3041,7 @@ export type FranchiseTeamUncheckedUpdateWithoutUnsoldNominationsInput = {
   playerStats?: Prisma.SeasonPlayerStatUncheckedUpdateManyWithoutTeamNestedInput
   proposedTrades?: Prisma.PlayerTradeUncheckedUpdateManyWithoutProposerTeamNestedInput
   receivedTrades?: Prisma.PlayerTradeUncheckedUpdateManyWithoutTargetTeamNestedInput
+  facilitySessions?: Prisma.FacilitySessionUncheckedUpdateManyWithoutTeamNestedInput
 }
 
 export type FranchiseTeamCreateWithoutProposedTradesInput = {
@@ -3047,6 +3094,7 @@ export type FranchiseTeamCreateWithoutProposedTradesInput = {
   awayFixtures?: Prisma.MatchFixtureCreateNestedManyWithoutAwayTeamInput
   playerStats?: Prisma.SeasonPlayerStatCreateNestedManyWithoutTeamInput
   receivedTrades?: Prisma.PlayerTradeCreateNestedManyWithoutTargetTeamInput
+  facilitySessions?: Prisma.FacilitySessionCreateNestedManyWithoutTeamInput
 }
 
 export type FranchiseTeamUncheckedCreateWithoutProposedTradesInput = {
@@ -3099,6 +3147,7 @@ export type FranchiseTeamUncheckedCreateWithoutProposedTradesInput = {
   awayFixtures?: Prisma.MatchFixtureUncheckedCreateNestedManyWithoutAwayTeamInput
   playerStats?: Prisma.SeasonPlayerStatUncheckedCreateNestedManyWithoutTeamInput
   receivedTrades?: Prisma.PlayerTradeUncheckedCreateNestedManyWithoutTargetTeamInput
+  facilitySessions?: Prisma.FacilitySessionUncheckedCreateNestedManyWithoutTeamInput
 }
 
 export type FranchiseTeamCreateOrConnectWithoutProposedTradesInput = {
@@ -3156,6 +3205,7 @@ export type FranchiseTeamCreateWithoutReceivedTradesInput = {
   awayFixtures?: Prisma.MatchFixtureCreateNestedManyWithoutAwayTeamInput
   playerStats?: Prisma.SeasonPlayerStatCreateNestedManyWithoutTeamInput
   proposedTrades?: Prisma.PlayerTradeCreateNestedManyWithoutProposerTeamInput
+  facilitySessions?: Prisma.FacilitySessionCreateNestedManyWithoutTeamInput
 }
 
 export type FranchiseTeamUncheckedCreateWithoutReceivedTradesInput = {
@@ -3208,6 +3258,7 @@ export type FranchiseTeamUncheckedCreateWithoutReceivedTradesInput = {
   awayFixtures?: Prisma.MatchFixtureUncheckedCreateNestedManyWithoutAwayTeamInput
   playerStats?: Prisma.SeasonPlayerStatUncheckedCreateNestedManyWithoutTeamInput
   proposedTrades?: Prisma.PlayerTradeUncheckedCreateNestedManyWithoutProposerTeamInput
+  facilitySessions?: Prisma.FacilitySessionUncheckedCreateNestedManyWithoutTeamInput
 }
 
 export type FranchiseTeamCreateOrConnectWithoutReceivedTradesInput = {
@@ -3276,6 +3327,7 @@ export type FranchiseTeamUpdateWithoutProposedTradesInput = {
   awayFixtures?: Prisma.MatchFixtureUpdateManyWithoutAwayTeamNestedInput
   playerStats?: Prisma.SeasonPlayerStatUpdateManyWithoutTeamNestedInput
   receivedTrades?: Prisma.PlayerTradeUpdateManyWithoutTargetTeamNestedInput
+  facilitySessions?: Prisma.FacilitySessionUpdateManyWithoutTeamNestedInput
 }
 
 export type FranchiseTeamUncheckedUpdateWithoutProposedTradesInput = {
@@ -3328,6 +3380,7 @@ export type FranchiseTeamUncheckedUpdateWithoutProposedTradesInput = {
   awayFixtures?: Prisma.MatchFixtureUncheckedUpdateManyWithoutAwayTeamNestedInput
   playerStats?: Prisma.SeasonPlayerStatUncheckedUpdateManyWithoutTeamNestedInput
   receivedTrades?: Prisma.PlayerTradeUncheckedUpdateManyWithoutTargetTeamNestedInput
+  facilitySessions?: Prisma.FacilitySessionUncheckedUpdateManyWithoutTeamNestedInput
 }
 
 export type FranchiseTeamUpsertWithoutReceivedTradesInput = {
@@ -3391,6 +3444,7 @@ export type FranchiseTeamUpdateWithoutReceivedTradesInput = {
   awayFixtures?: Prisma.MatchFixtureUpdateManyWithoutAwayTeamNestedInput
   playerStats?: Prisma.SeasonPlayerStatUpdateManyWithoutTeamNestedInput
   proposedTrades?: Prisma.PlayerTradeUpdateManyWithoutProposerTeamNestedInput
+  facilitySessions?: Prisma.FacilitySessionUpdateManyWithoutTeamNestedInput
 }
 
 export type FranchiseTeamUncheckedUpdateWithoutReceivedTradesInput = {
@@ -3443,6 +3497,235 @@ export type FranchiseTeamUncheckedUpdateWithoutReceivedTradesInput = {
   awayFixtures?: Prisma.MatchFixtureUncheckedUpdateManyWithoutAwayTeamNestedInput
   playerStats?: Prisma.SeasonPlayerStatUncheckedUpdateManyWithoutTeamNestedInput
   proposedTrades?: Prisma.PlayerTradeUncheckedUpdateManyWithoutProposerTeamNestedInput
+  facilitySessions?: Prisma.FacilitySessionUncheckedUpdateManyWithoutTeamNestedInput
+}
+
+export type FranchiseTeamCreateWithoutFacilitySessionsInput = {
+  id?: string
+  guildId: string
+  code: string
+  name: string
+  shortName: string
+  emoji: string
+  colorHex: string
+  logoUrl?: string | null
+  homeVenue: string
+  homePitchType?: string
+  leagueGroup?: string | null
+  managerId?: string | null
+  assistantId?: string | null
+  coManagersJson?: string
+  activeBidderId?: string | null
+  advisorAccessAllowed?: boolean
+  roleId?: string | null
+  officeChannelId?: string | null
+  stadiumChannelId?: string | null
+  totalPurseLakhs?: number
+  spentLakhs?: number
+  rtmCardsLeft?: number
+  captainPlayerId?: string | null
+  viceCaptainPlayerId?: string | null
+  wicketkeeperPlayerId?: string | null
+  playingXiJson?: string
+  impactSubsJson?: string
+  tacticsJson?: string
+  played?: number
+  won?: number
+  lost?: number
+  tied?: number
+  noResult?: number
+  points?: number
+  runsScored?: number
+  ballsFaced?: number
+  runsConceded?: number
+  ballsBowled?: number
+  formJson?: string
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  season: Prisma.LeagueSeasonCreateNestedOneWithoutTeamsInput
+  roster?: Prisma.TeamRosterPlayerCreateNestedManyWithoutTeamInput
+  highestBids?: Prisma.AuctionLotCreateNestedManyWithoutHighestTeamInput
+  unsoldNominations?: Prisma.UnsoldNominationCreateNestedManyWithoutTeamInput
+  homeFixtures?: Prisma.MatchFixtureCreateNestedManyWithoutHomeTeamInput
+  awayFixtures?: Prisma.MatchFixtureCreateNestedManyWithoutAwayTeamInput
+  playerStats?: Prisma.SeasonPlayerStatCreateNestedManyWithoutTeamInput
+  proposedTrades?: Prisma.PlayerTradeCreateNestedManyWithoutProposerTeamInput
+  receivedTrades?: Prisma.PlayerTradeCreateNestedManyWithoutTargetTeamInput
+}
+
+export type FranchiseTeamUncheckedCreateWithoutFacilitySessionsInput = {
+  id?: string
+  seasonId: string
+  guildId: string
+  code: string
+  name: string
+  shortName: string
+  emoji: string
+  colorHex: string
+  logoUrl?: string | null
+  homeVenue: string
+  homePitchType?: string
+  leagueGroup?: string | null
+  managerId?: string | null
+  assistantId?: string | null
+  coManagersJson?: string
+  activeBidderId?: string | null
+  advisorAccessAllowed?: boolean
+  roleId?: string | null
+  officeChannelId?: string | null
+  stadiumChannelId?: string | null
+  totalPurseLakhs?: number
+  spentLakhs?: number
+  rtmCardsLeft?: number
+  captainPlayerId?: string | null
+  viceCaptainPlayerId?: string | null
+  wicketkeeperPlayerId?: string | null
+  playingXiJson?: string
+  impactSubsJson?: string
+  tacticsJson?: string
+  played?: number
+  won?: number
+  lost?: number
+  tied?: number
+  noResult?: number
+  points?: number
+  runsScored?: number
+  ballsFaced?: number
+  runsConceded?: number
+  ballsBowled?: number
+  formJson?: string
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  roster?: Prisma.TeamRosterPlayerUncheckedCreateNestedManyWithoutTeamInput
+  highestBids?: Prisma.AuctionLotUncheckedCreateNestedManyWithoutHighestTeamInput
+  unsoldNominations?: Prisma.UnsoldNominationUncheckedCreateNestedManyWithoutTeamInput
+  homeFixtures?: Prisma.MatchFixtureUncheckedCreateNestedManyWithoutHomeTeamInput
+  awayFixtures?: Prisma.MatchFixtureUncheckedCreateNestedManyWithoutAwayTeamInput
+  playerStats?: Prisma.SeasonPlayerStatUncheckedCreateNestedManyWithoutTeamInput
+  proposedTrades?: Prisma.PlayerTradeUncheckedCreateNestedManyWithoutProposerTeamInput
+  receivedTrades?: Prisma.PlayerTradeUncheckedCreateNestedManyWithoutTargetTeamInput
+}
+
+export type FranchiseTeamCreateOrConnectWithoutFacilitySessionsInput = {
+  where: Prisma.FranchiseTeamWhereUniqueInput
+  create: Prisma.XOR<Prisma.FranchiseTeamCreateWithoutFacilitySessionsInput, Prisma.FranchiseTeamUncheckedCreateWithoutFacilitySessionsInput>
+}
+
+export type FranchiseTeamUpsertWithoutFacilitySessionsInput = {
+  update: Prisma.XOR<Prisma.FranchiseTeamUpdateWithoutFacilitySessionsInput, Prisma.FranchiseTeamUncheckedUpdateWithoutFacilitySessionsInput>
+  create: Prisma.XOR<Prisma.FranchiseTeamCreateWithoutFacilitySessionsInput, Prisma.FranchiseTeamUncheckedCreateWithoutFacilitySessionsInput>
+  where?: Prisma.FranchiseTeamWhereInput
+}
+
+export type FranchiseTeamUpdateToOneWithWhereWithoutFacilitySessionsInput = {
+  where?: Prisma.FranchiseTeamWhereInput
+  data: Prisma.XOR<Prisma.FranchiseTeamUpdateWithoutFacilitySessionsInput, Prisma.FranchiseTeamUncheckedUpdateWithoutFacilitySessionsInput>
+}
+
+export type FranchiseTeamUpdateWithoutFacilitySessionsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  guildId?: Prisma.StringFieldUpdateOperationsInput | string
+  code?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  shortName?: Prisma.StringFieldUpdateOperationsInput | string
+  emoji?: Prisma.StringFieldUpdateOperationsInput | string
+  colorHex?: Prisma.StringFieldUpdateOperationsInput | string
+  logoUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  homeVenue?: Prisma.StringFieldUpdateOperationsInput | string
+  homePitchType?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  managerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
+  activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  advisorAccessAllowed?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  totalPurseLakhs?: Prisma.IntFieldUpdateOperationsInput | number
+  spentLakhs?: Prisma.IntFieldUpdateOperationsInput | number
+  rtmCardsLeft?: Prisma.IntFieldUpdateOperationsInput | number
+  captainPlayerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  viceCaptainPlayerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  wicketkeeperPlayerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  playingXiJson?: Prisma.StringFieldUpdateOperationsInput | string
+  impactSubsJson?: Prisma.StringFieldUpdateOperationsInput | string
+  tacticsJson?: Prisma.StringFieldUpdateOperationsInput | string
+  played?: Prisma.IntFieldUpdateOperationsInput | number
+  won?: Prisma.IntFieldUpdateOperationsInput | number
+  lost?: Prisma.IntFieldUpdateOperationsInput | number
+  tied?: Prisma.IntFieldUpdateOperationsInput | number
+  noResult?: Prisma.IntFieldUpdateOperationsInput | number
+  points?: Prisma.IntFieldUpdateOperationsInput | number
+  runsScored?: Prisma.IntFieldUpdateOperationsInput | number
+  ballsFaced?: Prisma.IntFieldUpdateOperationsInput | number
+  runsConceded?: Prisma.IntFieldUpdateOperationsInput | number
+  ballsBowled?: Prisma.IntFieldUpdateOperationsInput | number
+  formJson?: Prisma.StringFieldUpdateOperationsInput | string
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  season?: Prisma.LeagueSeasonUpdateOneRequiredWithoutTeamsNestedInput
+  roster?: Prisma.TeamRosterPlayerUpdateManyWithoutTeamNestedInput
+  highestBids?: Prisma.AuctionLotUpdateManyWithoutHighestTeamNestedInput
+  unsoldNominations?: Prisma.UnsoldNominationUpdateManyWithoutTeamNestedInput
+  homeFixtures?: Prisma.MatchFixtureUpdateManyWithoutHomeTeamNestedInput
+  awayFixtures?: Prisma.MatchFixtureUpdateManyWithoutAwayTeamNestedInput
+  playerStats?: Prisma.SeasonPlayerStatUpdateManyWithoutTeamNestedInput
+  proposedTrades?: Prisma.PlayerTradeUpdateManyWithoutProposerTeamNestedInput
+  receivedTrades?: Prisma.PlayerTradeUpdateManyWithoutTargetTeamNestedInput
+}
+
+export type FranchiseTeamUncheckedUpdateWithoutFacilitySessionsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  seasonId?: Prisma.StringFieldUpdateOperationsInput | string
+  guildId?: Prisma.StringFieldUpdateOperationsInput | string
+  code?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  shortName?: Prisma.StringFieldUpdateOperationsInput | string
+  emoji?: Prisma.StringFieldUpdateOperationsInput | string
+  colorHex?: Prisma.StringFieldUpdateOperationsInput | string
+  logoUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  homeVenue?: Prisma.StringFieldUpdateOperationsInput | string
+  homePitchType?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  managerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
+  activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  advisorAccessAllowed?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  totalPurseLakhs?: Prisma.IntFieldUpdateOperationsInput | number
+  spentLakhs?: Prisma.IntFieldUpdateOperationsInput | number
+  rtmCardsLeft?: Prisma.IntFieldUpdateOperationsInput | number
+  captainPlayerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  viceCaptainPlayerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  wicketkeeperPlayerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  playingXiJson?: Prisma.StringFieldUpdateOperationsInput | string
+  impactSubsJson?: Prisma.StringFieldUpdateOperationsInput | string
+  tacticsJson?: Prisma.StringFieldUpdateOperationsInput | string
+  played?: Prisma.IntFieldUpdateOperationsInput | number
+  won?: Prisma.IntFieldUpdateOperationsInput | number
+  lost?: Prisma.IntFieldUpdateOperationsInput | number
+  tied?: Prisma.IntFieldUpdateOperationsInput | number
+  noResult?: Prisma.IntFieldUpdateOperationsInput | number
+  points?: Prisma.IntFieldUpdateOperationsInput | number
+  runsScored?: Prisma.IntFieldUpdateOperationsInput | number
+  ballsFaced?: Prisma.IntFieldUpdateOperationsInput | number
+  runsConceded?: Prisma.IntFieldUpdateOperationsInput | number
+  ballsBowled?: Prisma.IntFieldUpdateOperationsInput | number
+  formJson?: Prisma.StringFieldUpdateOperationsInput | string
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  roster?: Prisma.TeamRosterPlayerUncheckedUpdateManyWithoutTeamNestedInput
+  highestBids?: Prisma.AuctionLotUncheckedUpdateManyWithoutHighestTeamNestedInput
+  unsoldNominations?: Prisma.UnsoldNominationUncheckedUpdateManyWithoutTeamNestedInput
+  homeFixtures?: Prisma.MatchFixtureUncheckedUpdateManyWithoutHomeTeamNestedInput
+  awayFixtures?: Prisma.MatchFixtureUncheckedUpdateManyWithoutAwayTeamNestedInput
+  playerStats?: Prisma.SeasonPlayerStatUncheckedUpdateManyWithoutTeamNestedInput
+  proposedTrades?: Prisma.PlayerTradeUncheckedUpdateManyWithoutProposerTeamNestedInput
+  receivedTrades?: Prisma.PlayerTradeUncheckedUpdateManyWithoutTargetTeamNestedInput
 }
 
 export type FranchiseTeamCreateManySeasonInput = {
@@ -3539,6 +3822,7 @@ export type FranchiseTeamUpdateWithoutSeasonInput = {
   playerStats?: Prisma.SeasonPlayerStatUpdateManyWithoutTeamNestedInput
   proposedTrades?: Prisma.PlayerTradeUpdateManyWithoutProposerTeamNestedInput
   receivedTrades?: Prisma.PlayerTradeUpdateManyWithoutTargetTeamNestedInput
+  facilitySessions?: Prisma.FacilitySessionUpdateManyWithoutTeamNestedInput
 }
 
 export type FranchiseTeamUncheckedUpdateWithoutSeasonInput = {
@@ -3591,6 +3875,7 @@ export type FranchiseTeamUncheckedUpdateWithoutSeasonInput = {
   playerStats?: Prisma.SeasonPlayerStatUncheckedUpdateManyWithoutTeamNestedInput
   proposedTrades?: Prisma.PlayerTradeUncheckedUpdateManyWithoutProposerTeamNestedInput
   receivedTrades?: Prisma.PlayerTradeUncheckedUpdateManyWithoutTargetTeamNestedInput
+  facilitySessions?: Prisma.FacilitySessionUncheckedUpdateManyWithoutTeamNestedInput
 }
 
 export type FranchiseTeamUncheckedUpdateManyWithoutSeasonInput = {
@@ -3651,6 +3936,7 @@ export type FranchiseTeamCountOutputType = {
   playerStats: number
   proposedTrades: number
   receivedTrades: number
+  facilitySessions: number
 }
 
 export type FranchiseTeamCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -3662,6 +3948,7 @@ export type FranchiseTeamCountOutputTypeSelect<ExtArgs extends runtime.Types.Ext
   playerStats?: boolean | FranchiseTeamCountOutputTypeCountPlayerStatsArgs
   proposedTrades?: boolean | FranchiseTeamCountOutputTypeCountProposedTradesArgs
   receivedTrades?: boolean | FranchiseTeamCountOutputTypeCountReceivedTradesArgs
+  facilitySessions?: boolean | FranchiseTeamCountOutputTypeCountFacilitySessionsArgs
 }
 
 /**
@@ -3730,6 +4017,13 @@ export type FranchiseTeamCountOutputTypeCountReceivedTradesArgs<ExtArgs extends 
   where?: Prisma.PlayerTradeWhereInput
 }
 
+/**
+ * FranchiseTeamCountOutputType without action
+ */
+export type FranchiseTeamCountOutputTypeCountFacilitySessionsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.FacilitySessionWhereInput
+}
+
 
 export type FranchiseTeamSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
@@ -3783,6 +4077,7 @@ export type FranchiseTeamSelect<ExtArgs extends runtime.Types.Extensions.Interna
   playerStats?: boolean | Prisma.FranchiseTeam$playerStatsArgs<ExtArgs>
   proposedTrades?: boolean | Prisma.FranchiseTeam$proposedTradesArgs<ExtArgs>
   receivedTrades?: boolean | Prisma.FranchiseTeam$receivedTradesArgs<ExtArgs>
+  facilitySessions?: boolean | Prisma.FranchiseTeam$facilitySessionsArgs<ExtArgs>
   _count?: boolean | Prisma.FranchiseTeamCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["franchiseTeam"]>
 
@@ -3934,6 +4229,7 @@ export type FranchiseTeamInclude<ExtArgs extends runtime.Types.Extensions.Intern
   playerStats?: boolean | Prisma.FranchiseTeam$playerStatsArgs<ExtArgs>
   proposedTrades?: boolean | Prisma.FranchiseTeam$proposedTradesArgs<ExtArgs>
   receivedTrades?: boolean | Prisma.FranchiseTeam$receivedTradesArgs<ExtArgs>
+  facilitySessions?: boolean | Prisma.FranchiseTeam$facilitySessionsArgs<ExtArgs>
   _count?: boolean | Prisma.FranchiseTeamCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type FranchiseTeamIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -3955,6 +4251,7 @@ export type $FranchiseTeamPayload<ExtArgs extends runtime.Types.Extensions.Inter
     playerStats: Prisma.$SeasonPlayerStatPayload<ExtArgs>[]
     proposedTrades: Prisma.$PlayerTradePayload<ExtArgs>[]
     receivedTrades: Prisma.$PlayerTradePayload<ExtArgs>[]
+    facilitySessions: Prisma.$FacilitySessionPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -4402,6 +4699,7 @@ export interface Prisma__FranchiseTeamClient<T, Null = never, ExtArgs extends ru
   playerStats<T extends Prisma.FranchiseTeam$playerStatsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.FranchiseTeam$playerStatsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$SeasonPlayerStatPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   proposedTrades<T extends Prisma.FranchiseTeam$proposedTradesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.FranchiseTeam$proposedTradesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$PlayerTradePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   receivedTrades<T extends Prisma.FranchiseTeam$receivedTradesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.FranchiseTeam$receivedTradesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$PlayerTradePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  facilitySessions<T extends Prisma.FranchiseTeam$facilitySessionsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.FranchiseTeam$facilitySessionsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$FacilitySessionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -5063,6 +5361,30 @@ export type FranchiseTeam$receivedTradesArgs<ExtArgs extends runtime.Types.Exten
   take?: number
   skip?: number
   distinct?: Prisma.PlayerTradeScalarFieldEnum | Prisma.PlayerTradeScalarFieldEnum[]
+}
+
+/**
+ * FranchiseTeam.facilitySessions
+ */
+export type FranchiseTeam$facilitySessionsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the FacilitySession
+   */
+  select?: Prisma.FacilitySessionSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the FacilitySession
+   */
+  omit?: Prisma.FacilitySessionOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.FacilitySessionInclude<ExtArgs> | null
+  where?: Prisma.FacilitySessionWhereInput
+  orderBy?: Prisma.FacilitySessionOrderByWithRelationInput | Prisma.FacilitySessionOrderByWithRelationInput[]
+  cursor?: Prisma.FacilitySessionWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.FacilitySessionScalarFieldEnum | Prisma.FacilitySessionScalarFieldEnum[]
 }
 
 /**

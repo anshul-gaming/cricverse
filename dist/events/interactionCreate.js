@@ -20,7 +20,8 @@ import { respondToPlayerTrade } from '../services/tradeService.js';
 import { handleLiveMatchInteraction } from '../services/liveMatchConsole.js';
 import { renderFieldSettingMap } from '../renderers/cricketGifRenderer.js';
 import { assignBowlerToOvers, assignTeamLeadershipRole, autoConfigurePlayingXi, buildAutoPlayingXi, deleteTacticsPreset, loadTacticsPreset, parseJsonIdList, parseTeamTactics, renameTacticsPreset, reorderPlayingXiPlayer, resetTeamTacticsToDefault, resolveAuthorizedTeam, resolvePlannedOverTactics, saveTacticsPreset, setBatterTacticalPlan, setBowlerTacticalPlan, setImpactSubsFromIds, setOppositionMatchupPlan, setPlayingXiFromIds, setSituationalImpactPlan, swapPlayingXiPlayers, updateTeamTactics, } from '../services/squadService.js';
-import { buildCoManagerPanelPayload, buildLineupBuilderPayload, buildLineupCardPayload, buildTacticsMessagePayload, cmdCoManagerAdvisor, cmdCoManagerAssign, cmdCoManagerLeave, cmdCoManagerPanel, cmdCoManagerRemove, cmdCoManagerWork, cmdForm, cmdGuide, cmdHelp, cmdIconBoard, cmdIconList, cmdIconPick, cmdIconRelease, cmdIconToggle, cmdLeagueAutoUnlock, cmdLeagueList, cmdLeagueSetup, cmdLeagueSwitch, cmdLeagueUnlock, cmdLineupAuto, cmdLineupBuilder, cmdLineupLeadership, cmdLineupSet, cmdLineupView, cmdPlayerSearch, cmdPlayerView, cmdRegister, cmdRelease, cmdRetain, cmdRetainables, cmdRetentionsList, cmdSetup, cmdSquad, cmdStaffDirectory, cmdTactics, cmdAnalyzer, cmdTeamInfo, cmdTeams, cmdTradeList, cmdTradePropose, cmdTradeRespond, computeBalancedOverBowlerPlan, } from '../handlers/leagueHandlers.js';
+import { cancelFacilitySession, hydrateRosterWithBoosts, startMedicalSession, startTrainingSession, } from '../services/facilityService.js';
+import { buildCoManagerPanelPayload, buildLineupBuilderPayload, buildLineupCardPayload, buildMedicalRoomPayload, buildTacticsMessagePayload, buildTrainingRoomPayload, cmdCoManagerAdvisor, cmdCoManagerAssign, cmdCoManagerLeave, cmdCoManagerPanel, cmdCoManagerRemove, cmdCoManagerWork, cmdForm, cmdGuide, cmdHelp, cmdIconBoard, cmdIconList, cmdIconPick, cmdIconRelease, cmdIconToggle, cmdLeagueAutoUnlock, cmdLeagueList, cmdLeagueSetup, cmdLeagueSwitch, cmdLeagueUnlock, cmdLineupAuto, cmdLineupBuilder, cmdLineupLeadership, cmdLineupSet, cmdLineupView, cmdMedicalRoom, cmdPlayerSearch, cmdPlayerView, cmdRegister, cmdRelease, cmdRetain, cmdRetainables, cmdRetentionsList, cmdSetup, cmdSquad, cmdStaffDirectory, cmdTactics, cmdTrainingRoom, cmdAnalyzer, cmdTeamInfo, cmdTeams, cmdTradeList, cmdTradePropose, cmdTradeRespond, computeBalancedOverBowlerPlan, } from '../handlers/leagueHandlers.js';
 import { buildMatchdaySchedulePayload, buildTeamFixturesPayload, cmdAuctionBidder, cmdAuctionCallPlayer, cmdAuctionContinue, cmdAuctionHelper, cmdAuctionNext, cmdAuctionNominate, cmdAuctionPause, cmdAuctionPick, cmdAuctionPoolMode, cmdAuctionPools, cmdAuctionRoomLock, cmdAuctionSneakPeek, cmdAuctionSold, cmdAuctionStart, cmdAuctionStatus, cmdAuctionStop, cmdAuctionTimer, cmdAuctionUnsold, cmdBid, cmdCaps, cmdFantasyLb, cmdFantasyMy, cmdFantasyPick, cmdH2H, cmdLineupLock, cmdMatchFriendly, cmdMatchScorecard, cmdMatchSim, cmdMatchSimMatchday, cmdMatchStop, cmdMatchdayDigest, cmdOdds, cmdPredictLeaderboard, cmdPredictPlace, cmdPredictWallet, cmdQuiz, cmdRecords, cmdScheduleAutopilot, cmdScheduleAutoSeason, cmdScheduleBracket, cmdScheduleCalendar, cmdScheduleGenerate, cmdScheduleGroups, cmdScheduleList, cmdSchedulePlayoffs, cmdSchedulePostpone, cmdScheduleSetGroup, cmdScheduleSetTime, cmdStandings, cmdSuperOver, cmdChallenge, cmdDaily, } from '../handlers/auctionAndMatchHandlers.js';
 import { cmdAdminAdvisor, cmdAdminAntiPing, cmdAdminAssign, cmdAdminAssistant, cmdAdminAuctioneer, cmdAdminAuctioneerRole, cmdAdminAutoFillSquads, cmdAdminFormEmojis, cmdAdminFriendlyHost, cmdAdminFriendlyRole, cmdAdminLoadEftp, cmdAdminLockRetentions, cmdAdminMegaAuction, cmdAdminNewSeason, cmdAdminNewspaper, cmdAdminPostDocs, cmdAdminPostGuide, cmdAdminPostOwner, cmdAdminPurse, cmdOwnerHelp, cmdAdminRegistration, cmdAdminResetAuction, cmdAdminResetMatches, cmdAdminSack, cmdAdminSetLogo, cmdAdminStimulus, cmdAdminTradeDeadline, cmdAdminTrades, } from '../handlers/adminHandlers.js';
 function resolveInitialSlashEphemeral(interaction) {
@@ -37,7 +38,7 @@ function resolveInitialSlashEphemeral(interaction) {
         const inOwnerConsole = ['owner-console', 'owner-hq', 'owner-zone', 'admin-hq', 'staff-chat'].some((k) => chName.includes(k));
         return !inOwnerConsole;
     }
-    if (cmd === 'lineup' || cmd === 'tactics')
+    if (cmd === 'lineup' || cmd === 'tactics' || cmd === 'training' || cmd === 'medical')
         return !inWarRoom;
     if (cmd === 'analyzer') {
         const sub = interaction.options.getSubcommand(false);
@@ -453,6 +454,12 @@ export async function onInteractionCreate(interaction) {
                 }
                 case 'tactics':
                     await cmdTactics(interaction);
+                    return;
+                case 'training':
+                    await cmdTrainingRoom(interaction, interaction.options.getString('player') || undefined, interaction.options.getString('stat') || undefined);
+                    return;
+                case 'medical':
+                    await cmdMedicalRoom(interaction, interaction.options.getString('player') || undefined);
                     return;
                 case 'analyzer': {
                     const sub = interaction.options.getSubcommand();
@@ -1576,7 +1583,7 @@ export async function onInteractionCreate(interaction) {
                     });
                     if (!refreshed)
                         return;
-                    const payload = buildSquadAnalyzerPayload(refreshed, {
+                    const payload = buildSquadAnalyzerPayload({ ...refreshed, roster: hydrateRosterWithBoosts(refreshed.roster) }, {
                         pitch,
                         canApply: true,
                         notice: `✅ **Recommended Tactics Applied for ${refreshed.code}!**\n` + applied.summaryLines.join('\n'),
@@ -1591,6 +1598,15 @@ export async function onInteractionCreate(interaction) {
                     if (!team)
                         return;
                     await interaction.editReply(await buildTacticsMessagePayload(teamId, { tab: 'MAIN' })).catch(() => { });
+                    return;
+                }
+                if (sub === 'open_medical') {
+                    const teamId = parts[2];
+                    await interaction.deferReply({ ephemeral: true }).catch(() => { });
+                    const team = await authorizeTacticsInteraction(interaction, teamId);
+                    if (!team)
+                        return;
+                    await interaction.editReply(await buildMedicalRoomPayload(teamId)).catch(() => { });
                     return;
                 }
                 if (sub === 'latest_match') {
@@ -1624,7 +1640,7 @@ export async function onInteractionCreate(interaction) {
                         memberRoleIds: roleIds,
                         isAdvisor: isMemberAdvisor(interaction.member, config.advisorRoleId),
                     }).allowed;
-                    const payload = buildSquadAnalyzerPayload(team, { canApply });
+                    const payload = buildSquadAnalyzerPayload({ ...team, roster: hydrateRosterWithBoosts(team.roster) }, { canApply });
                     await interaction.editReply(payload).catch(() => { });
                     return;
                 }
@@ -1645,6 +1661,33 @@ export async function onInteractionCreate(interaction) {
                     await interaction.editReply({ embeds: res.embeds, components: res.components || [] }).catch(() => { });
                     return;
                 }
+            }
+            if (parts[0] === 'facbtn' && interaction.guildId) {
+                const sub = parts[1];
+                const teamId = parts[2];
+                await interaction.deferUpdate().catch(() => { });
+                const team = await authorizeTacticsInteraction(interaction, teamId);
+                if (!team)
+                    return;
+                if (sub === 'cancel') {
+                    const sessionId = parts[3];
+                    const backView = parts[4] || 'TRAIN';
+                    const res = await cancelFacilitySession(teamId, sessionId);
+                    const payload = backView === 'MED'
+                        ? await buildMedicalRoomPayload(teamId, { notice: res.message })
+                        : await buildTrainingRoomPayload(teamId, { notice: res.message });
+                    await interaction.editReply(payload).catch(() => { });
+                    return;
+                }
+                if (sub === 'open_medical' || sub === 'refresh_med') {
+                    await interaction.editReply(await buildMedicalRoomPayload(teamId)).catch(() => { });
+                    return;
+                }
+                if (sub === 'open_train' || sub === 'refresh_train') {
+                    await interaction.editReply(await buildTrainingRoomPayload(teamId)).catch(() => { });
+                    return;
+                }
+                return;
             }
             if ((parts[0] === 'tacnav' || parts[0] === 'tacphase' || parts[0] === 'tacimpact_tab' || parts[0] === 'tacbtn') && interaction.guildId) {
                 const sub = parts[1];
@@ -2135,6 +2178,44 @@ export async function onInteractionCreate(interaction) {
                     }
                     return;
                 }
+            }
+            if (parts[0] === 'facsel' && interaction.guildId) {
+                const sub = parts[1];
+                const teamId = parts[2];
+                await interaction.deferUpdate().catch(() => { });
+                const team = await authorizeTacticsInteraction(interaction, teamId);
+                if (!team)
+                    return;
+                const selected = interaction.values[0];
+                if (sub === 'train_player') {
+                    await interaction
+                        .editReply(await buildTrainingRoomPayload(teamId, { selectedPlayerId: selected }))
+                        .catch(() => { });
+                    return;
+                }
+                if (sub === 'train_drill') {
+                    const playerId = parts[3];
+                    const res = await startTrainingSession({
+                        teamId,
+                        playerId,
+                        statKey: selected,
+                    });
+                    await interaction
+                        .editReply(await buildTrainingRoomPayload(teamId, {
+                        notice: res.message,
+                        selectedPlayerId: res.success ? undefined : playerId,
+                    }))
+                        .catch(() => { });
+                    return;
+                }
+                if (sub === 'med_send') {
+                    const res = await startMedicalSession({ teamId, playerId: selected });
+                    await interaction
+                        .editReply(await buildMedicalRoomPayload(teamId, { notice: res.message }))
+                        .catch(() => { });
+                    return;
+                }
+                return;
             }
             if (parts[0] === 'reg' && parts[1] === 'pick_team' && interaction.guildId) {
                 const teamCode = interaction.values[0];

@@ -81,7 +81,8 @@ export const ModelName = {
     PredictionWallet: 'PredictionWallet',
     MatchPrediction: 'MatchPrediction',
     UnsoldNomination: 'UnsoldNomination',
-    PlayerTrade: 'PlayerTrade'
+    PlayerTrade: 'PlayerTrade',
+    FacilitySession: 'FacilitySession'
 };
 /**
  * Enums
@@ -273,6 +274,8 @@ export const TeamRosterPlayerScalarFieldEnum = {
     formScore: 'formScore',
     recentFormJson: 'recentFormJson',
     fatigueLoad: 'fatigueLoad',
+    statBoostsJson: 'statBoostsJson',
+    trainingTotalBoosts: 'trainingTotalBoosts',
     createdAt: 'createdAt'
 };
 export const AuctionStateScalarFieldEnum = {
@@ -436,6 +439,20 @@ export const PlayerTradeScalarFieldEnum = {
     messageId: 'messageId',
     respondedByUserId: 'respondedByUserId',
     resolvedAt: 'resolvedAt',
+    createdAt: 'createdAt',
+    updatedAt: 'updatedAt'
+};
+export const FacilitySessionScalarFieldEnum = {
+    id: 'id',
+    seasonId: 'seasonId',
+    teamId: 'teamId',
+    playerId: 'playerId',
+    facilityType: 'facilityType',
+    targetStat: 'targetStat',
+    status: 'status',
+    startedAt: 'startedAt',
+    completesAt: 'completesAt',
+    notified: 'notified',
     createdAt: 'createdAt',
     updatedAt: 'updatedAt'
 };

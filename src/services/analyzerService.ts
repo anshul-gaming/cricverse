@@ -11,6 +11,7 @@ import {
   type FieldPresetKey,
 } from '../config/fieldPresets.js';
 import { getBoundedMapEntry, setBoundedMapEntry } from '../utils/boundedCache.js';
+import { hydrateRosterWithBoosts } from './facilityService.js';
 import type { InningsResult, MatchTeamTacticalMeta, SimulatedMatchResult, TeamInput } from './matchEngine.js';
 import {
   buildAutoPlayingXi,
@@ -468,10 +469,11 @@ export async function applyRecommendedTeamTactics(
   team: TeamWithFullRoster;
   summaryLines: string[];
 }> {
-  const team = await prisma.franchiseTeam.findUniqueOrThrow({
+  const teamRaw = await prisma.franchiseTeam.findUniqueOrThrow({
     where: { id: teamId },
     include: { roster: { include: { player: true } } },
   });
+  const team = { ...teamRaw, roster: hydrateRosterWithBoosts(teamRaw.roster) };
   const built = buildRecommendedTeamTacticsConfig(team, pitchOverride);
   await updateTeamTactics(team.id, built.nextTactics);
 
@@ -539,6 +541,19 @@ export function buildSquadAnalyzerPayload(
   if (built.pitchUsed === 'FLAT_HIGHWAY' && (t.powerplayBat === 'ANCHOR' || t.middleBat === 'ANCHOR')) {
     mistakes.push(
       `• **Too Defensive on Flat Highway:** Home pitch favors high scoring — switch PP/Middle batting from \`ANCHOR\` to \`BALANCED\` or \`AGGRESSIVE\`.`
+    );
+  }
+
+  const fatiguedXi = team.roster.filter(
+    (r) => xi.some((x) => x.id === r.playerId) && r.fatigueLoad >= 55
+  );
+  if (fatiguedXi.length > 0) {
+    const names = fatiguedXi
+      .slice(0, 3)
+      .map((r) => `${r.player.name} (${r.fatigueLoad}%)`)
+      .join(', ');
+    mistakes.push(
+      `• **High Fatigue in Playing XI:** ${names}${fatiguedXi.length > 3 ? ` +${fatiguedXi.length - 3} more` : ''} carry a **-1/-2 OVR match penalty**! Send them to \`/medical\` (5h full reset) or rotate fresh bench options.`
     );
   }
 
@@ -683,6 +698,10 @@ export function buildSquadAnalyzerPayload(
         new ButtonBuilder()
           .setCustomId(`anabtn:latest_match:${team.id}`)
           .setLabel('🔬 Analyze Last Match')
+          .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId(`anabtn:open_medical:${team.id}`)
+          .setLabel('🏥 Medical Room')
           .setStyle(ButtonStyle.Secondary)
       )
     );
@@ -995,10 +1014,12 @@ export async function analyzeCompletedMatch(opts: {
     };
   }
 
-  const [homeFull, awayFull] = await Promise.all([
+  const [homeRaw, awayRaw] = await Promise.all([
     prisma.franchiseTeam.findUnique({ where: { id: record.homeTeamId }, include: { roster: { include: { player: true } } } }),
     prisma.franchiseTeam.findUnique({ where: { id: record.awayTeamId }, include: { roster: { include: { player: true } } } }),
   ]);
+  const homeFull = homeRaw ? { ...homeRaw, roster: hydrateRosterWithBoosts(homeRaw.roster) } : null;
+  const awayFull = awayRaw ? { ...awayRaw, roster: hydrateRosterWithBoosts(awayRaw.roster) } : null;
 
   const homeDebrief = buildSideDebrief({ record, side: 'HOME', teamRoster: homeFull });
   const awayDebrief = buildSideDebrief({ record, side: 'AWAY', teamRoster: awayFull });

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { ChannelType, PermissionFlagsBits, REST, Routes, SlashCommandBuilder, } from 'discord.js';
 import { LEAGUE_CATALOG } from '../config/teams.js';
 import { AUCTION_SET_LABELS, AUCTION_SET_ORDER } from '../config/constants.js';
+import { TRAINING_DRILLS } from '../services/facilityService.js';
 import { prisma } from '../database/prisma.js';
 import { logger } from '../utils/logger.js';
 const LEAGUE_CHOICES = LEAGUE_CATALOG.map((l) => ({
@@ -398,6 +399,22 @@ export function buildSlashCommands() {
         new SlashCommandBuilder()
             .setName('tactics')
             .setDescription('Open interactive tactical control panel for Batting, Bowling & Impact Sub'),
+        new SlashCommandBuilder()
+            .setName('training')
+            .setDescription('Open Training Room (2h drill for +1 stat point, 1 player max, adds fatigue)')
+            .addStringOption((o) => o.setName('player').setDescription('Optional player name from your squad').setRequired(false))
+            .addStringOption((o) => o
+            .setName('stat')
+            .setDescription('Optional stat drill (+1 point)')
+            .setRequired(false)
+            .addChoices(...TRAINING_DRILLS.map((d) => ({
+            name: `${d.emoji} ${d.label} (+1 ${d.key})`.slice(0, 100),
+            value: d.key,
+        })))),
+        new SlashCommandBuilder()
+            .setName('medical')
+            .setDescription('Open Medical Room (5h rehab resets fatigue to 0% & helps heal form slumps)')
+            .addStringOption((o) => o.setName('player').setDescription('Optional tired player name').setRequired(false)),
         new SlashCommandBuilder()
             .setName('analyzer')
             .setDescription('Beginner-friendly AI Advisor: natural player roles, mistakes made & match buffs breakdown')
