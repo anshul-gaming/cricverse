@@ -38,6 +38,7 @@ export interface SituationalImpactPlan {
   triggerWickets: number;
   subInPlayerId?: string;
   subOutPlayerId?: string;
+  targetBatPos?: number | null;
 }
 
 export interface BowlerTacticalPlan {
@@ -317,6 +318,9 @@ function sanitizeSituationalImpactPlan(raw: unknown): SituationalImpactPlan {
   const triggerWickets = Number.isInteger(rawWkts) ? Math.min(8, Math.max(1, rawWkts)) : base.triggerWickets;
   const subInPlayerId = typeof r.subInPlayerId === 'string' && r.subInPlayerId.trim() ? r.subInPlayerId.trim() : undefined;
   const subOutPlayerId = typeof r.subOutPlayerId === 'string' && r.subOutPlayerId.trim() ? r.subOutPlayerId.trim() : undefined;
+  const rawBatPos = Number(r.targetBatPos);
+  const targetBatPos =
+    Number.isInteger(rawBatPos) && rawBatPos >= 1 && rawBatPos <= 11 ? rawBatPos : undefined;
   const enabled = Boolean(r.enabled ?? (triggerMode !== 'AUTO' || Boolean(subInPlayerId) || Boolean(subOutPlayerId)));
   return {
     enabled,
@@ -325,6 +329,7 @@ function sanitizeSituationalImpactPlan(raw: unknown): SituationalImpactPlan {
     triggerWickets,
     ...(subInPlayerId ? { subInPlayerId } : {}),
     ...(subOutPlayerId ? { subOutPlayerId } : {}),
+    ...(targetBatPos ? { targetBatPos } : {}),
   };
 }
 
@@ -437,7 +442,7 @@ export function parseJsonIdList(raw: string | null | undefined): string[] {
 
 export type RosterWithPlayer = TeamRosterPlayer & { player: CricketPlayer };
 
-function battingOrderScore(p: CricketPlayer): number {
+export function battingOrderScore(p: CricketPlayer): number {
   const orderBase: Record<string, number> = {
     OPENER: 100,
     TOP_ORDER: 85,
@@ -1170,7 +1175,12 @@ export async function assignBowlerToOvers(
 export async function setSituationalImpactPlan(
   teamId: string,
   scenario: ImpactScenarioKey,
-  patch: Partial<SituationalImpactPlan> & { clearSubIn?: boolean; clearSubOut?: boolean; reset?: boolean }
+  patch: Partial<SituationalImpactPlan> & {
+    clearSubIn?: boolean;
+    clearSubOut?: boolean;
+    clearBatPos?: boolean;
+    reset?: boolean;
+  }
 ): Promise<TeamTacticsConfig> {
   const team = await prisma.franchiseTeam.findUniqueOrThrow({ where: { id: teamId } });
   const current = parseTeamTactics(team.tacticsJson);
@@ -1189,6 +1199,11 @@ export async function setSituationalImpactPlan(
     : patch.subOutPlayerId !== undefined
     ? patch.subOutPlayerId || undefined
     : prev.subOutPlayerId;
+  const targetBatPos = patch.clearBatPos
+    ? undefined
+    : patch.targetBatPos !== undefined
+    ? patch.targetBatPos || undefined
+    : prev.targetBatPos;
   const triggerMode = patch.triggerMode ?? prev.triggerMode;
   const nextPlan = sanitizeSituationalImpactPlan({
     enabled:
@@ -1199,6 +1214,7 @@ export async function setSituationalImpactPlan(
     triggerWickets: patch.triggerWickets ?? prev.triggerWickets,
     subInPlayerId,
     subOutPlayerId,
+    targetBatPos,
   });
   return updateTeamTactics(teamId, { [key]: nextPlan });
 }

@@ -10,7 +10,7 @@ import {
   UserSelectMenuBuilder,
 } from 'discord.js';
 import { prisma } from '../database/prisma.js';
-import { FRANCHISE_MAP, IPL_FRANCHISES, resolveTeamCode } from '../config/teams.js';
+import { FRANCHISE_MAP, IPL_FRANCHISES, resolveTeamCode, type PitchType } from '../config/teams.js';
 import {
   BOWLING_LINE_MAP,
   BOWLING_LINE_ORDER,
@@ -45,6 +45,11 @@ import { getTeamLogoAttachment } from '../utils/teamAssets.js';
 import { getPlayerPhotoUrl } from '../services/playerImageService.js';
 import { syncEftpServerStructure } from '../services/serverSetupService.js';
 import { buildGuidePanelPayload } from '../services/guideDeployService.js';
+import {
+  analyzeCompletedMatch,
+  applyRecommendedTeamTactics,
+  buildSquadAnalyzerPayload,
+} from '../services/analyzerService.js';
 import {
   deferIfSlash,
   getSourceGuildId,
@@ -176,7 +181,8 @@ export async function cmdHelp(src: CommandSource): Promise<void> {
           '• `/comanager [assign|work|remove|leave]` (`-comanager`) — Appoint Co-Managers & distribute Auction, Retentions, Lineup & Tactics duties!\n' +
           '• `/lineup builder` / `/lineup order` (`-lineup edit`, `-lineup order`) — **Click-and-Pick XI Builder & Drag Batting Order** *(no typing lists!)*\n' +
           '• `/lineup view|auto` (`-lineup`) — Broadcast XI PNG graphic & Auto-Optimal XI *(max 4 Overseas + 5th Impact Sub)*\n' +
-          '• `/tactics` (`-tactics`, `-tactics 1|2|3|save 1`) — **Private War Room** phase/player plans, Over 1–20 planner, **3 Saved Tactics Presets** & Impact Sub triggers *(plus Live Match `🔄 Live Impact Sub`)*',
+          '• `/tactics` (`-tactics`, `-tactics 1|2|3|save 1`) — **Private War Room** phase/player plans, Over 1–20 planner, **3 Saved Tactics Presets** & Impact Sub triggers *(plus Live Match `🔄 Live Impact Sub`)*\n' +
+          '• `/analyzer squad|match|apply` (`-analyze`, `-analyze match`) — **AI Tactics Advisor & Match Analyzer!** See natural player roles, mistakes made & opponent buffs in plain English',
       },
       {
         name: '🏆 Season, Matchday Fun, Quiz & Predictions',
@@ -1714,9 +1720,12 @@ export async function buildTacticsMessagePayload(teamId: string, opts: BuildTact
   const t: TeamTacticsConfig = parseTeamTactics(team.tacticsJson);
 
   const storedXiIds = parseJsonIdList(team.playingXiJson);
+  const storedSubIds = parseJsonIdList(team.impactSubsJson);
   const autoPick = buildAutoPlayingXi(team.roster);
   const xiIds: string[] = storedXiIds.length >= 11 ? storedXiIds.slice(0, 11) : autoPick.xi.map((p) => p.id);
   const xiSet = new Set(xiIds);
+  const impactSubIds = storedSubIds.length > 0 ? storedSubIds : autoPick.impactSubs.map((p) => p.id);
+  const impactSubSet = new Set(impactSubIds.filter((id) => !xiSet.has(id)));
   const playerById = new Map(team.roster.map((r) => [r.playerId, r.player]));
   const xiPlayers = xiIds.map((id) => playerById.get(id)).filter((p): p is NonNullable<typeof p> => Boolean(p));
   const impactSub = autoPick.impactSubs[0] || null;
@@ -1724,23 +1733,27 @@ export async function buildTacticsMessagePayload(teamId: string, opts: BuildTact
   const bowlerCandidates = [...team.roster]
     .filter(
       (r) =>
-        xiSet.has(r.playerId)
-          ? r.player.bowlingOvr >= 48 || r.player.primaryRole === 'BOWLER' || r.player.primaryRole === 'ALL_ROUNDER'
-          : r.player.bowlingOvr >= 60 || r.player.primaryRole === 'BOWLER'
+        xiSet.has(r.playerId) || impactSubSet.has(r.playerId)
+          ? r.player.bowlingOvr >= 44 || r.player.primaryRole === 'BOWLER' || r.player.primaryRole === 'ALL_ROUNDER'
+          : r.player.bowlingOvr >= 58 || r.player.primaryRole === 'BOWLER'
     )
     .sort((a, b) => {
-      const aXi = xiSet.has(a.playerId) ? 0 : 1;
-      const bXi = xiSet.has(b.playerId) ? 0 : 1;
-      return aXi - bXi || b.player.bowlingOvr - a.player.bowlingOvr;
+      const aTier = xiSet.has(a.playerId) ? 0 : impactSubSet.has(a.playerId) ? 1 : 2;
+      const bTier = xiSet.has(b.playerId) ? 0 : impactSubSet.has(b.playerId) ? 1 : 2;
+      return aTier - bTier || b.player.bowlingOvr - a.player.bowlingOvr;
     })
-    .slice(0, 15)
+    .slice(0, 22)
     .map((r) => r.player);
 
   const batterCandidates = [
     ...xiPlayers,
     ...team.roster
       .filter((r) => !xiSet.has(r.playerId))
-      .sort((a, b) => b.player.battingOvr - a.player.battingOvr)
+      .sort((a, b) => {
+        const aSub = impactSubSet.has(a.playerId) ? 0 : 1;
+        const bSub = impactSubSet.has(b.playerId) ? 0 : 1;
+        return aSub - bSub || b.player.battingOvr - a.player.battingOvr;
+      })
       .map((r) => r.player),
   ].slice(0, 25);
 
@@ -1945,7 +1958,12 @@ export async function buildTacticsMessagePayload(teamId: string, opts: BuildTact
         .setCustomId(`tacbtn:clear_all_batters:${team.id}`)
         .setLabel('Clear All Batter Plans')
         .setEmoji('♻️')
-        .setStyle(ButtonStyle.Danger)
+        .setStyle(ButtonStyle.Danger),
+      new ButtonBuilder()
+        .setCustomId(`tacbtn:squad_analyzer:${team.id}`)
+        .setLabel('Squad Analyzer')
+        .setEmoji('🧠')
+        .setStyle(ButtonStyle.Primary)
     );
 
     return { embeds: [embed], components: [rowPickBatter, rowBatterTempo, rowBatterIntent, rowBatterBtns, navRow] };
@@ -2305,8 +2323,11 @@ export async function buildTacticsMessagePayload(teamId: string, opts: BuildTact
     };
 
     const quotaSummary = bowlerCandidates
-      .slice(0, 7)
-      .map((b) => `• ${b.bowlingCategory === 'SPIN' ? '🌀' : '⚡'} **${b.name}**: **${overCounts.get(b.id) ?? 0}/4** ov`)
+      .slice(0, 10)
+      .map(
+        (b) =>
+          `• ${b.bowlingCategory === 'SPIN' ? '🌀' : '⚡'} **${b.name}**${impactSubSet.has(b.id) ? ' *(🔄 Sub)*' : ''}: **${overCounts.get(b.id) ?? 0}/4** ov`
+      )
       .join('\n');
 
     const warningsText = [
@@ -2322,7 +2343,7 @@ export async function buildTacticsMessagePayload(teamId: string, opts: BuildTact
       .setTitle(`📅 Over 1–20 Bowler Planner — ${team.emoji} ${team.code}`)
       .setDescription(
         `**Currently Assigning:** ${selectedBowlerObj ? `🎯 **${selectedBowlerObj.name}** *(pick up to 4 overs below)*` : '🤖 **Auto-Captain (Unassign Selected Overs)**'}\n` +
-          `*Any unassigned overs (or unavailable bowlers due to quota/back-to-back) are filled smartly by Auto-Captain.*\n\n` +
+          `*Any unassigned overs (or Impact Sub bowlers scheduled here) are handled seamlessly — Impact Subs scheduled for an over enter automatically!*\n\n` +
           `🔥 **Powerplay (1–6):**\n${formatPhaseBlock(1, 6)}\n\n` +
           `🧠 **Middle (7–15):**\n${formatPhaseBlock(7, 15)}\n\n` +
           `💀 **Death (16–20):**\n${formatPhaseBlock(16, 20)}` +
@@ -2343,7 +2364,7 @@ export async function buildTacticsMessagePayload(teamId: string, opts: BuildTact
       ...bowlerCandidates.map((b) => ({
         label: `${b.bowlingCategory === 'SPIN' ? '🌀' : '⚡'} ${b.name} (BWL ${b.bowlingOvr}) — ${overCounts.get(b.id) ?? 0}/4 ov`.slice(0, 95),
         value: b.id,
-        description: `${xiSet.has(b.id) ? 'Active XI' : 'Bench'} • ${b.bowlingCategory}`.slice(0, 95),
+        description: `${xiSet.has(b.id) ? 'Active XI' : impactSubSet.has(b.id) ? '🔄 Impact Sub' : 'Bench'} • ${b.bowlingCategory}`.slice(0, 95),
         default: activeOverBowler === b.id,
       })),
     ];
@@ -2382,7 +2403,8 @@ export async function buildTacticsMessagePayload(teamId: string, opts: BuildTact
 
     const rowOverBtns = new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder().setCustomId(`tacbtn:autofill_overs:${team.id}`).setLabel('Auto-Fill Smart 20 Overs').setEmoji('⚡').setStyle(ButtonStyle.Success),
-      new ButtonBuilder().setCustomId(`tacbtn:clear_overs:${team.id}`).setLabel('Clear All Over Plans').setEmoji('🧹').setStyle(ButtonStyle.Secondary)
+      new ButtonBuilder().setCustomId(`tacbtn:clear_overs:${team.id}`).setLabel('Clear All Over Plans').setEmoji('🧹').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId(`tacbtn:squad_analyzer:${team.id}`).setLabel('Squad Analyzer').setEmoji('🧠').setStyle(ButtonStyle.Primary)
     );
 
     return { embeds: [embed], components: [rowPickBowler, rowAssignOvers, rowOverBtns, navRow] };
@@ -2617,7 +2639,8 @@ export async function buildTacticsMessagePayload(teamId: string, opts: BuildTact
       const outName = plan.subOutPlayerId
         ? playerById.get(plan.subOutPlayerId)?.name || '*XI Player*'
         : '*Lowest Role Fit in XI*';
-      return `✅ **ACTIVE**\n• **Trigger:** ${trig}\n• **Swap:** 🟢 **${inName}** IN ⇄ 🔴 ~~${outName}~~ OUT`;
+      const batSlotLine = plan.targetBatPos ? `\n• **Target Bat Pos:** **#${plan.targetBatPos}**` : '\n• **Target Bat Pos:** *Auto Role Slot*';
+      return `✅ **ACTIVE**\n• **Trigger:** ${trig}\n• **Swap:** 🟢 **${inName}** IN ⇄ 🔴 ~~${outName}~~ OUT${batSlotLine}`;
     };
 
     const curPlan = scenario === 'BAT_FIRST' ? t.impactBatFirstPlan : t.impactBowlFirstPlan;
@@ -2665,6 +2688,11 @@ export async function buildTacticsMessagePayload(teamId: string, opts: BuildTact
         .setLabel('Bowl-First Plan')
         .setEmoji('🎯')
         .setStyle(scenario === 'BOWL_FIRST' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+      new ButtonBuilder()
+        .setCustomId(`tacbtn:impact_batpos:${team.id}:${scenario}`)
+        .setLabel(curPlan.targetBatPos ? `Bat Slot: #${curPlan.targetBatPos}` : 'Bat Slot: Auto')
+        .setEmoji('🔢')
+        .setStyle(curPlan.targetBatPos ? ButtonStyle.Success : ButtonStyle.Secondary),
       new ButtonBuilder()
         .setCustomId(`tacbtn:cycle_impact_tab:${team.id}:${scenario}`)
         .setLabel(`Fallback: ${impactShortLabel}`)
@@ -3442,4 +3470,182 @@ export async function cmdForm(src: CommandSource, targetArg?: string): Promise<v
   } else {
     await replySource(src, { embeds: [embed] });
   }
+}
+
+function parsePitchKeyword(raw?: string): PitchType | undefined {
+  if (!raw) return undefined;
+  const k = raw.trim().toLowerCase();
+  if (k === 'flat' || k === 'flat_highway' || k === 'batting' || k === 'highway') return 'FLAT_HIGHWAY';
+  if (k === 'pace' || k === 'pace_bounce' || k === 'fast' || k === 'bounce') return 'PACE_BOUNCE';
+  if (k === 'spin' || k === 'spin_turner' || k === 'turner') return 'SPIN_TURNER';
+  if (k === 'balanced' || k === 'bal') return 'BALANCED';
+  return undefined;
+}
+
+export function parseAnalyzerPrefixArgs(args: string[]): {
+  mode: 'SQUAD' | 'MATCH' | 'APPLY';
+  teamCode?: string;
+  matchNumber?: number;
+  pitch?: PitchType;
+} {
+  const clean = args.map((a) => a.trim()).filter(Boolean);
+  let mode: 'SQUAD' | 'MATCH' | 'APPLY' = 'SQUAD';
+  let teamCode: string | undefined;
+  let matchNumber: number | undefined;
+  let pitch: PitchType | undefined;
+
+  for (const tok of clean) {
+    const lower = tok.toLowerCase();
+    if (lower === 'match' || lower === 'game' || lower === 'debrief' || lower === 'last') {
+      mode = 'MATCH';
+      continue;
+    }
+    if (lower === 'apply' || lower === 'auto' || lower === 'autofix' || lower === 'fix') {
+      mode = 'APPLY';
+      continue;
+    }
+    if (lower === 'squad' || lower === 'team' || lower === 'players' || lower === 'tactics') {
+      mode = 'SQUAD';
+      continue;
+    }
+    if (/^\d+$/.test(tok)) {
+      matchNumber = Number(tok);
+      mode = 'MATCH';
+      continue;
+    }
+    const pMatch = parsePitchKeyword(tok);
+    if (pMatch) {
+      pitch = pMatch;
+      continue;
+    }
+    const tCode = resolveTeamCode(tok);
+    if (tCode) teamCode = tCode;
+  }
+
+  return { mode, teamCode, matchNumber, pitch };
+}
+
+export async function cmdAnalyzer(
+  src: CommandSource,
+  opts: {
+    mode?: 'SQUAD' | 'MATCH' | 'APPLY';
+    teamCode?: string;
+    matchNumber?: number;
+    pitch?: PitchType;
+  } = {}
+): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const user = getSourceUser(src);
+  const roleIds = getSourceRoleIds(src);
+  const { config, season } = await getOrCreateActiveSeason(guildId);
+  const admin = isStaffOrAdmin(src, config.staffRoleId);
+  const mode = opts.mode || (opts.matchNumber ? 'MATCH' : 'SQUAD');
+
+  if (mode === 'MATCH') {
+    await deferIfSlash(src, false);
+    const managed = await resolveUserTeam(season.id, user.id, roleIds);
+    const targetCode = opts.teamCode ? resolveTeamCode(opts.teamCode) || undefined : undefined;
+    const res = await analyzeCompletedMatch({
+      seasonId: season.id,
+      matchNumber: opts.matchNumber,
+      userTeamId: managed?.id || null,
+      targetTeamCode: targetCode,
+    });
+    if (!res.success || !res.embeds) {
+      await replySource(src, { content: res.message || '❌ No completed match found to analyze.', ephemeral: true });
+      return;
+    }
+    await replySource(src, { embeds: res.embeds, components: res.components || [] });
+    return;
+  }
+
+  if (mode === 'APPLY') {
+    const auth = await resolveAuthorizedTeam(
+      season.id,
+      user.id,
+      admin,
+      opts.teamCode,
+      roleIds,
+      'TACTICS',
+      src.channelId
+    );
+    if (!auth.team) {
+      await replySource(src, { content: auth.error || '❌ Unauthorized.', ephemeral: true });
+      return;
+    }
+    const outsideWarRoom = Boolean(auth.team.officeChannelId && src.channelId !== auth.team.officeChannelId);
+    if (outsideWarRoom && !(src instanceof ChatInputCommandInteraction)) {
+      await replySource(
+        src,
+        `🔒 Use <#${auth.team.officeChannelId}> or slash \`/analyzer apply\` so your tactics stay private!`
+      );
+      return;
+    }
+    await deferIfSlash(src, outsideWarRoom);
+    const applied = await applyRecommendedTeamTactics(auth.team.id, opts.pitch);
+    const refreshed = await getTeamWithSquad(season.id, applied.team.code);
+    if (!refreshed) return;
+    const payload = buildSquadAnalyzerPayload(refreshed, {
+      pitch: opts.pitch,
+      canApply: true,
+      notice: `✅ **Recommended Tactics Applied for ${refreshed.code}!**\n` + applied.summaryLines.join('\n'),
+    });
+    await replySource(src, { ...payload, ephemeral: outsideWarRoom });
+    return;
+  }
+
+  // SQUAD mode
+  const requestedCode = opts.teamCode ? resolveTeamCode(opts.teamCode) : null;
+  if (opts.teamCode && !requestedCode) {
+    await replySource(src, { content: `❌ Unknown IPL franchise \`${opts.teamCode}\`.`, ephemeral: true });
+    return;
+  }
+
+  let targetTeam = requestedCode ? await getTeamWithSquad(season.id, requestedCode) : null;
+  let canApply = false;
+  if (!targetTeam) {
+    const auth = await resolveAuthorizedTeam(
+      season.id,
+      user.id,
+      admin,
+      undefined,
+      roleIds,
+      'TACTICS',
+      src.channelId
+    );
+    if (auth.team) {
+      targetTeam = auth.team;
+      canApply = true;
+    } else {
+      const anyTeam = await resolveUserTeam(season.id, user.id, roleIds);
+      if (anyTeam) {
+        targetTeam = await getTeamWithSquad(season.id, anyTeam.code);
+      }
+    }
+  } else {
+    const authCheck = await resolveAuthorizedTeam(
+      season.id,
+      user.id,
+      admin,
+      targetTeam.code,
+      roleIds,
+      'TACTICS',
+      src.channelId
+    );
+    canApply = Boolean(authCheck.team);
+  }
+
+  if (!targetTeam) {
+    await replySource(src, {
+      content: '❌ Specify a team (`/analyzer squad team:MI`) or join/manage a franchise first!',
+      ephemeral: true,
+    });
+    return;
+  }
+
+  const outsideOwnWarRoom = Boolean(targetTeam.officeChannelId && src.channelId !== targetTeam.officeChannelId);
+  await deferIfSlash(src, canApply && outsideOwnWarRoom);
+  const payload = buildSquadAnalyzerPayload(targetTeam, { pitch: opts.pitch, canApply });
+  await replySource(src, { ...payload, ephemeral: canApply && outsideOwnWarRoom });
 }

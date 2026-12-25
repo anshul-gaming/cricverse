@@ -205,6 +205,8 @@ function sanitizeSituationalImpactPlan(raw) {
     const triggerWickets = Number.isInteger(rawWkts) ? Math.min(8, Math.max(1, rawWkts)) : base.triggerWickets;
     const subInPlayerId = typeof r.subInPlayerId === 'string' && r.subInPlayerId.trim() ? r.subInPlayerId.trim() : undefined;
     const subOutPlayerId = typeof r.subOutPlayerId === 'string' && r.subOutPlayerId.trim() ? r.subOutPlayerId.trim() : undefined;
+    const rawBatPos = Number(r.targetBatPos);
+    const targetBatPos = Number.isInteger(rawBatPos) && rawBatPos >= 1 && rawBatPos <= 11 ? rawBatPos : undefined;
     const enabled = Boolean(r.enabled ?? (triggerMode !== 'AUTO' || Boolean(subInPlayerId) || Boolean(subOutPlayerId)));
     return {
         enabled,
@@ -213,6 +215,7 @@ function sanitizeSituationalImpactPlan(raw) {
         triggerWickets,
         ...(subInPlayerId ? { subInPlayerId } : {}),
         ...(subOutPlayerId ? { subOutPlayerId } : {}),
+        ...(targetBatPos ? { targetBatPos } : {}),
     };
 }
 function parseTacticsSnapshot(raw) {
@@ -317,7 +320,7 @@ export function parseJsonIdList(raw) {
         return [];
     }
 }
-function battingOrderScore(p) {
+export function battingOrderScore(p) {
     const orderBase = {
         OPENER: 100,
         TOP_ORDER: 85,
@@ -942,6 +945,11 @@ export async function setSituationalImpactPlan(teamId, scenario, patch) {
         : patch.subOutPlayerId !== undefined
             ? patch.subOutPlayerId || undefined
             : prev.subOutPlayerId;
+    const targetBatPos = patch.clearBatPos
+        ? undefined
+        : patch.targetBatPos !== undefined
+            ? patch.targetBatPos || undefined
+            : prev.targetBatPos;
     const triggerMode = patch.triggerMode ?? prev.triggerMode;
     const nextPlan = sanitizeSituationalImpactPlan({
         enabled: patch.enabled ??
@@ -951,6 +959,7 @@ export async function setSituationalImpactPlan(teamId, scenario, patch) {
         triggerWickets: patch.triggerWickets ?? prev.triggerWickets,
         subInPlayerId,
         subOutPlayerId,
+        targetBatPos,
     });
     return updateTeamTactics(teamId, { [key]: nextPlan });
 }

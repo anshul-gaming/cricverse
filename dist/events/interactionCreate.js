@@ -9,6 +9,7 @@ import { findPlayerByQuery } from '../services/playerService.js';
 import { resolveTeamCode } from '../config/teams.js';
 import { getTeamWithSquad } from '../services/squadService.js';
 import { buildMatchResultEmbed, runScheduledOrFriendlyMatch } from '../services/tournamentService.js';
+import { analyzeCompletedMatch, applyRecommendedTeamTactics, buildSquadAnalyzerPayload, } from '../services/analyzerService.js';
 import { enhanceFriendlyEmbedWithTurningPoints, handleQuizButtonPress, respondToFriendlyChallenge, simulateSuperOverDuel, } from '../services/miniGamesService.js';
 import { CO_MANAGER_PRESETS, approveApplication, assignOrUpdateTeamCoManager, findServerOnboardingRoles, hasTeamDuty, isMemberAdvisor, rejectApplication, removeTeamCoManager, resolveUserTeam, submitManagerApplication, switchTeamActiveBidder, updateCoManagerDuties, } from '../services/registrationService.js';
 import { buildPoolPickerPanelPayload, buildPoolShortlistBoardEmbed, clearMyPoolPicks, toggleManyPlayersInPool, } from '../services/poolPickService.js';
@@ -18,7 +19,7 @@ import { respondToPlayerTrade } from '../services/tradeService.js';
 import { handleLiveMatchInteraction } from '../services/liveMatchConsole.js';
 import { renderFieldSettingMap } from '../renderers/cricketGifRenderer.js';
 import { assignBowlerToOvers, assignTeamLeadershipRole, autoConfigurePlayingXi, buildAutoPlayingXi, deleteTacticsPreset, loadTacticsPreset, parseJsonIdList, parseTeamTactics, renameTacticsPreset, reorderPlayingXiPlayer, resetTeamTacticsToDefault, resolveAuthorizedTeam, resolvePlannedOverTactics, saveTacticsPreset, setBatterTacticalPlan, setBowlerTacticalPlan, setImpactSubsFromIds, setOppositionMatchupPlan, setPlayingXiFromIds, setSituationalImpactPlan, swapPlayingXiPlayers, updateTeamTactics, } from '../services/squadService.js';
-import { buildCoManagerPanelPayload, buildLineupBuilderPayload, buildLineupCardPayload, buildTacticsMessagePayload, cmdCoManagerAssign, cmdCoManagerLeave, cmdCoManagerPanel, cmdCoManagerRemove, cmdCoManagerWork, cmdForm, cmdGuide, cmdHelp, cmdIconBoard, cmdIconList, cmdIconPick, cmdIconRelease, cmdIconToggle, cmdLineupAuto, cmdLineupBuilder, cmdLineupLeadership, cmdLineupSet, cmdLineupView, cmdPlayerSearch, cmdPlayerView, cmdRegister, cmdRelease, cmdRetain, cmdRetainables, cmdRetentionsList, cmdSetup, cmdSquad, cmdTactics, cmdTeamInfo, cmdTeams, cmdTradeList, cmdTradePropose, cmdTradeRespond, computeBalancedOverBowlerPlan, } from '../handlers/leagueHandlers.js';
+import { buildCoManagerPanelPayload, buildLineupBuilderPayload, buildLineupCardPayload, buildTacticsMessagePayload, cmdCoManagerAssign, cmdCoManagerLeave, cmdCoManagerPanel, cmdCoManagerRemove, cmdCoManagerWork, cmdForm, cmdGuide, cmdHelp, cmdIconBoard, cmdIconList, cmdIconPick, cmdIconRelease, cmdIconToggle, cmdLineupAuto, cmdLineupBuilder, cmdLineupLeadership, cmdLineupSet, cmdLineupView, cmdPlayerSearch, cmdPlayerView, cmdRegister, cmdRelease, cmdRetain, cmdRetainables, cmdRetentionsList, cmdSetup, cmdSquad, cmdTactics, cmdAnalyzer, cmdTeamInfo, cmdTeams, cmdTradeList, cmdTradePropose, cmdTradeRespond, computeBalancedOverBowlerPlan, } from '../handlers/leagueHandlers.js';
 import { buildMatchdaySchedulePayload, buildTeamFixturesPayload, cmdAuctionBidder, cmdAuctionCallPlayer, cmdAuctionContinue, cmdAuctionHelper, cmdAuctionNext, cmdAuctionNominate, cmdAuctionPause, cmdAuctionPick, cmdAuctionPoolMode, cmdAuctionPools, cmdAuctionRoomLock, cmdAuctionSneakPeek, cmdAuctionSold, cmdAuctionStart, cmdAuctionStatus, cmdAuctionStop, cmdAuctionTimer, cmdAuctionUnsold, cmdBid, cmdCaps, cmdFantasyLb, cmdFantasyMy, cmdFantasyPick, cmdH2H, cmdLineupLock, cmdMatchFriendly, cmdMatchScorecard, cmdMatchSim, cmdMatchSimMatchday, cmdMatchStop, cmdMatchdayDigest, cmdOdds, cmdPredictLeaderboard, cmdPredictPlace, cmdPredictWallet, cmdQuiz, cmdRecords, cmdScheduleAutopilot, cmdScheduleAutoSeason, cmdScheduleBracket, cmdScheduleCalendar, cmdScheduleGenerate, cmdScheduleGroups, cmdScheduleList, cmdSchedulePlayoffs, cmdSchedulePostpone, cmdScheduleSetGroup, cmdScheduleSetTime, cmdStandings, cmdSuperOver, cmdChallenge, cmdDaily, } from '../handlers/auctionAndMatchHandlers.js';
 import { cmdAdminAdvisor, cmdAdminAntiPing, cmdAdminAssign, cmdAdminAssistant, cmdAdminAutoFillSquads, cmdAdminFormEmojis, cmdAdminFriendlyHost, cmdAdminFriendlyRole, cmdAdminLoadEftp, cmdAdminLockRetentions, cmdAdminMegaAuction, cmdAdminNewSeason, cmdAdminNewspaper, cmdAdminPostDocs, cmdAdminPostGuide, cmdAdminPostOwner, cmdAdminPurse, cmdOwnerHelp, cmdAdminRegistration, cmdAdminResetAuction, cmdAdminResetMatches, cmdAdminSack, cmdAdminSetLogo, cmdAdminStimulus, cmdAdminTradeDeadline, cmdAdminTrades, } from '../handlers/adminHandlers.js';
 function resolveInitialSlashEphemeral(interaction) {
@@ -37,6 +38,10 @@ function resolveInitialSlashEphemeral(interaction) {
     }
     if (cmd === 'lineup' || cmd === 'tactics')
         return !inWarRoom;
+    if (cmd === 'analyzer') {
+        const sub = interaction.options.getSubcommand(false);
+        return sub === 'squad' || sub === 'apply' ? !inWarRoom : false;
+    }
     if (cmd === 'comanager') {
         const sub = interaction.options.getSubcommand(false);
         return sub === 'panel' || sub === 'assign' ? !inWarRoom : false;
@@ -346,6 +351,31 @@ export async function onInteractionCreate(interaction) {
                 case 'tactics':
                     await cmdTactics(interaction);
                     return;
+                case 'analyzer': {
+                    const sub = interaction.options.getSubcommand();
+                    if (sub === 'match') {
+                        await cmdAnalyzer(interaction, {
+                            mode: 'MATCH',
+                            matchNumber: interaction.options.getInteger('number') || undefined,
+                            teamCode: interaction.options.getString('team') || undefined,
+                        });
+                    }
+                    else if (sub === 'apply') {
+                        await cmdAnalyzer(interaction, {
+                            mode: 'APPLY',
+                            teamCode: interaction.options.getString('team') || undefined,
+                            pitch: interaction.options.getString('pitch') || undefined,
+                        });
+                    }
+                    else {
+                        await cmdAnalyzer(interaction, {
+                            mode: 'SQUAD',
+                            teamCode: interaction.options.getString('team') || undefined,
+                            pitch: interaction.options.getString('pitch') || undefined,
+                        });
+                    }
+                    return;
+                }
                 case 'schedule': {
                     const sub = interaction.options.getSubcommand();
                     if (sub === 'generate') {
@@ -1207,6 +1237,29 @@ export async function onInteractionCreate(interaction) {
                     await interaction.editReply(payload).catch(() => { });
                     return;
                 }
+                if (parts[0] === 'frbtn' && parts[1] === 'analyze') {
+                    const cacheId = parts[2];
+                    await interaction.deferReply({ ephemeral: true }).catch(() => { });
+                    const roleIds = interaction.member && 'roles' in interaction.member && interaction.member.roles && 'cache' in interaction.member.roles
+                        ? Array.from(interaction.member.roles.cache.keys())
+                        : [];
+                    const userTeam = await resolveUserTeam(season.id, interaction.user.id, roleIds);
+                    const res = await analyzeCompletedMatch({
+                        seasonId: season.id,
+                        cacheId,
+                        userTeamId: userTeam?.id || null,
+                    });
+                    if (!res.success || !res.embeds) {
+                        await interaction
+                            .editReply({
+                            content: res.message || '❌ Match data expired from memory — play a new friendly or run `/analyzer match`!',
+                        })
+                            .catch(() => { });
+                        return;
+                    }
+                    await interaction.editReply({ embeds: res.embeds, components: res.components || [] }).catch(() => { });
+                    return;
+                }
                 // frbtn:rematch:<h>:<a >:<pitch> or frbtn:flip:<a>:<h>
                 if (!isFriendlyHostOrAdmin(interaction, config.friendlyRoleId)) {
                     await interaction.reply({
@@ -1371,6 +1424,92 @@ export async function onInteractionCreate(interaction) {
                 }
                 return;
             }
+            if (parts[0] === 'anabtn' && interaction.guildId) {
+                const sub = parts[1];
+                const { season } = await getOrCreateActiveSeason(interaction.guildId);
+                if (sub === 'apply_squad') {
+                    const teamId = parts[2];
+                    const pitch = parts[3];
+                    await interaction.deferUpdate().catch(() => { });
+                    const team = await authorizeTacticsInteraction(interaction, teamId);
+                    if (!team)
+                        return;
+                    const applied = await applyRecommendedTeamTactics(teamId, pitch);
+                    const refreshed = await prisma.franchiseTeam.findUnique({
+                        where: { id: teamId },
+                        include: { roster: { include: { player: true } } },
+                    });
+                    if (!refreshed)
+                        return;
+                    const payload = buildSquadAnalyzerPayload(refreshed, {
+                        pitch,
+                        canApply: true,
+                        notice: `✅ **Recommended Tactics Applied for ${refreshed.code}!**\n` + applied.summaryLines.join('\n'),
+                    });
+                    await interaction.editReply(payload).catch(() => { });
+                    return;
+                }
+                if (sub === 'open_tactics') {
+                    const teamId = parts[2];
+                    await interaction.deferReply({ ephemeral: true }).catch(() => { });
+                    const team = await authorizeTacticsInteraction(interaction, teamId);
+                    if (!team)
+                        return;
+                    await interaction.editReply(await buildTacticsMessagePayload(teamId, { tab: 'MAIN' })).catch(() => { });
+                    return;
+                }
+                if (sub === 'latest_match') {
+                    const teamId = parts[2];
+                    await interaction.deferReply({ ephemeral: true }).catch(() => { });
+                    const res = await analyzeCompletedMatch({ seasonId: season.id, userTeamId: teamId });
+                    if (!res.success || !res.embeds) {
+                        await interaction.editReply({ content: res.message || '❌ No recent match found for this franchise yet.' }).catch(() => { });
+                        return;
+                    }
+                    await interaction.editReply({ embeds: res.embeds, components: res.components || [] }).catch(() => { });
+                    return;
+                }
+                if (sub === 'view_squad') {
+                    const teamId = parts[2];
+                    await interaction.deferReply({ ephemeral: true }).catch(() => { });
+                    const team = await prisma.franchiseTeam.findUnique({
+                        where: { id: teamId },
+                        include: { roster: { include: { player: true } } },
+                    });
+                    if (!team) {
+                        await interaction.editReply({ content: '❌ Team not found.' }).catch(() => { });
+                        return;
+                    }
+                    const { config } = await getOrCreateActiveSeason(interaction.guildId);
+                    const roleIds = interaction.member && 'roles' in interaction.member && interaction.member.roles && 'cache' in interaction.member.roles
+                        ? Array.from(interaction.member.roles.cache.keys())
+                        : [];
+                    const canApply = hasTeamDuty(team, interaction.user.id, 'TACTICS', {
+                        isAdmin: isStaffOrAdmin(interaction, config.staffRoleId),
+                        memberRoleIds: roleIds,
+                    }).allowed;
+                    const payload = buildSquadAnalyzerPayload(team, { canApply });
+                    await interaction.editReply(payload).catch(() => { });
+                    return;
+                }
+                if (sub === 'flip_side') {
+                    const cacheIdOrFix = parts[2];
+                    const oppCode = parts[3];
+                    await interaction.deferUpdate().catch(() => { });
+                    const isFix = cacheIdOrFix.startsWith('fix_');
+                    const res = await analyzeCompletedMatch({
+                        seasonId: season.id,
+                        ...(isFix ? { matchNumber: Number(cacheIdOrFix.slice(4)) } : { cacheId: cacheIdOrFix }),
+                        targetTeamCode: oppCode,
+                    });
+                    if (!res.success || !res.embeds) {
+                        await interaction.followUp({ content: res.message || '❌ Match data no longer cached.', ephemeral: true }).catch(() => { });
+                        return;
+                    }
+                    await interaction.editReply({ embeds: res.embeds, components: res.components || [] }).catch(() => { });
+                    return;
+                }
+            }
             if ((parts[0] === 'tacnav' || parts[0] === 'tacphase' || parts[0] === 'tacimpact_tab' || parts[0] === 'tacbtn') && interaction.guildId) {
                 const sub = parts[1];
                 const teamId = parts[2];
@@ -1395,7 +1534,28 @@ export async function onInteractionCreate(interaction) {
                     await interaction.showModal(modal);
                     return;
                 }
-                if (sub === 'preview_phase' || sub === 'preview_bowler') {
+                if (parts[0] === 'tacbtn' && sub === 'impact_batpos') {
+                    const team = await authorizeTacticsInteraction(interaction, teamId);
+                    if (!team)
+                        return;
+                    const scenario = parts[3] || 'BAT_FIRST';
+                    const t = parseTeamTactics(team.tacticsJson);
+                    const curPos = (scenario === 'BAT_FIRST' ? t.impactBatFirstPlan : t.impactBowlFirstPlan).targetBatPos;
+                    const modal = new ModalBuilder()
+                        .setCustomId(`tacmodal:impact_batpos:${teamId}:${scenario}`)
+                        .setTitle(`Impact Batter Position (${scenario === 'BAT_FIRST' ? 'Bat 1st' : 'Bowl 1st'})`);
+                    const posInput = new TextInputBuilder()
+                        .setCustomId('bat_pos')
+                        .setLabel('Batting Position (1-11, or AUTO for Role Fit)')
+                        .setStyle(TextInputStyle.Short)
+                        .setValue(curPos ? String(curPos) : 'AUTO')
+                        .setRequired(true)
+                        .setMaxLength(8);
+                    modal.addComponents(new ActionRowBuilder().addComponents(posInput));
+                    await interaction.showModal(modal);
+                    return;
+                }
+                if (sub === 'preview_phase' || sub === 'preview_bowler' || sub === 'squad_analyzer') {
                     await interaction.deferReply({ ephemeral: true }).catch(() => { });
                 }
                 else {
@@ -1404,6 +1564,10 @@ export async function onInteractionCreate(interaction) {
                 const team = await authorizeTacticsInteraction(interaction, teamId);
                 if (!team)
                     return;
+                if (parts[0] === 'tacbtn' && sub === 'squad_analyzer') {
+                    await interaction.editReply(buildSquadAnalyzerPayload(team, { canApply: true })).catch(() => { });
+                    return;
+                }
                 if (parts[0] === 'tacnav') {
                     const payload = await buildTacticsMessagePayload(teamId, { tab: sub });
                     await interaction.editReply(payload);
@@ -1444,10 +1608,12 @@ export async function onInteractionCreate(interaction) {
                     return;
                 }
                 if (sub === 'autofill_overs') {
+                    const tNow = parseTeamTactics(team.tacticsJson);
                     const storedXiIds = parseJsonIdList(team.playingXiJson);
                     const autoPick = buildAutoPlayingXi(team.roster);
                     const xiSet = new Set(storedXiIds.length >= 11 ? storedXiIds.slice(0, 11) : autoPick.xi.map((p) => p.id));
-                    const xiRoster = team.roster.filter((r) => xiSet.has(r.playerId));
+                    const plannedSubBowlerIds = new Set([tNow.impactBatFirstPlan.subInPlayerId, tNow.impactBowlFirstPlan.subInPlayerId].filter(Boolean));
+                    const xiRoster = team.roster.filter((r) => xiSet.has(r.playerId) || plannedSubBowlerIds.has(r.playerId));
                     const primaryBowlers = xiRoster
                         .filter((r) => r.player.bowlingOvr >= 48 || r.player.primaryRole === 'BOWLER' || r.player.primaryRole === 'ALL_ROUNDER')
                         .sort((a, b) => b.player.bowlingOvr - a.player.bowlingOvr);
@@ -2186,6 +2352,36 @@ export async function onInteractionCreate(interaction) {
         // ================= MODAL SUBMIT INTERACTIONS =================
         if (interaction.isModalSubmit() && interaction.guildId) {
             const parts = interaction.customId.split(':');
+            if (parts[0] === 'tacmodal' && parts[1] === 'impact_batpos') {
+                const teamId = parts[2];
+                const scenario = parts[3] || 'BAT_FIRST';
+                const team = await authorizeTacticsInteraction(interaction, teamId);
+                if (!team)
+                    return;
+                const raw = interaction.fields.getTextInputValue('bat_pos').trim().toUpperCase();
+                const parsedNum = Number(raw);
+                if (raw === 'AUTO' || raw === 'CLEAR' || raw === '0') {
+                    await setSituationalImpactPlan(teamId, scenario, { clearBatPos: true });
+                }
+                else if (Number.isInteger(parsedNum) && parsedNum >= 1 && parsedNum <= 11) {
+                    await setSituationalImpactPlan(teamId, scenario, { targetBatPos: parsedNum });
+                }
+                else {
+                    await interaction.reply({
+                        content: '❌ Enter a valid Batting Position from **1** to **11** (or type **AUTO**).',
+                        ephemeral: true,
+                    });
+                    return;
+                }
+                const payload = await buildTacticsMessagePayload(teamId, { tab: 'IMPACT', impactScenario: scenario });
+                if (interaction.isFromMessage()) {
+                    await interaction.update(payload);
+                }
+                else {
+                    await interaction.reply({ ...payload, ephemeral: true });
+                }
+                return;
+            }
             if (parts[0] === 'tacmodal' && parts[1] === 'impact_over') {
                 const teamId = parts[2];
                 const scenario = parts[3] || 'BAT_FIRST';

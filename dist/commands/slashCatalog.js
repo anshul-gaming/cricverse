@@ -337,6 +337,32 @@ export function buildSlashCommands() {
             .setName('tactics')
             .setDescription('Open interactive tactical control panel for Batting, Bowling & Impact Sub'),
         new SlashCommandBuilder()
+            .setName('analyzer')
+            .setDescription('Beginner-friendly AI Advisor: natural player roles, mistakes made & match buffs breakdown')
+            .addSubcommand((sc) => sc
+            .setName('squad')
+            .setDescription('Analyze your Playing XI + Impact Subs, get exact player instructions & spot mistakes')
+            .addStringOption((o) => o.setName('team').setDescription('Optional team code (defaults to your franchise)').setRequired(false).addChoices(...TEAM_CHOICES))
+            .addStringOption((o) => o
+            .setName('pitch')
+            .setDescription('Optional pitch type to optimize against')
+            .setRequired(false)
+            .addChoices({ name: 'Flat Batting Highway', value: 'FLAT_HIGHWAY' }, { name: 'Pace & Bounce Deck', value: 'PACE_BOUNCE' }, { name: 'Dry Spin Turner', value: 'SPIN_TURNER' }, { name: 'Balanced Surface', value: 'BALANCED' })))
+            .addSubcommand((sc) => sc
+            .setName('match')
+            .setDescription('Analyze a completed match or latest friendly: mistakes made & opponent buffs')
+            .addIntegerOption((o) => o.setName('number').setDescription('Optional Match # (defaults to your latest game/friendly)').setRequired(false).setMinValue(1))
+            .addStringOption((o) => o.setName('team').setDescription('Optional team perspective').setRequired(false).addChoices(...TEAM_CHOICES)))
+            .addSubcommand((sc) => sc
+            .setName('apply')
+            .setDescription('1-click apply AI recommended Player Plans, Phase Fields/Lines & Smart 20 Overs')
+            .addStringOption((o) => o
+            .setName('pitch')
+            .setDescription('Optional pitch condition to tailor batting tempos')
+            .setRequired(false)
+            .addChoices({ name: 'Flat Batting Highway', value: 'FLAT_HIGHWAY' }, { name: 'Pace & Bounce Deck', value: 'PACE_BOUNCE' }, { name: 'Dry Spin Turner', value: 'SPIN_TURNER' }, { name: 'Balanced Surface', value: 'BALANCED' }))
+            .addStringOption((o) => o.setName('team').setDescription('Optional team override (Admin)').setRequired(false).addChoices(...TEAM_CHOICES))),
+        new SlashCommandBuilder()
             .setName('schedule')
             .setDescription('View IPL fixtures, groups & bracket (generate/playoffs: Head Admin & Owner only)')
             .addSubcommand((sc) => sc

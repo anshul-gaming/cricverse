@@ -46,6 +46,8 @@ import {
   cmdSetup,
   cmdSquad,
   cmdTactics,
+  cmdAnalyzer,
+  parseAnalyzerPrefixArgs,
   cmdTeamInfo,
   cmdTeams,
   cmdTradeList,
@@ -704,6 +706,14 @@ export async function onMessageCreate(message: Message): Promise<void> {
 
       case 'tactics':
         await cmdTactics(message, args);
+        return;
+
+      case 'analyze':
+      case 'analyzer':
+      case 'analyse':
+      case 'matchanalyze':
+      case 'tacticsai':
+        await cmdAnalyzer(message, parseAnalyzerPrefixArgs(args));
         return;
 
       case 'schedule': {

@@ -16,6 +16,7 @@ import { scoreFantasyAfterMatch } from './fantasyService.js';
 import { settlePredictionsForMatch } from './predictionService.js';
 import { applyMatchFormUpdates, clampFormTier, resolveGuildFormEmojis, } from './formService.js';
 import { onOfficialMatchCompletedPostHooks } from './tournamentReportService.js';
+import { recordRecentMatchForAnalysis } from './analyzerService.js';
 const PLAYOFF_STAGE_SET = new Set([
     'QUALIFIER_1',
     'ELIMINATOR_1',
@@ -766,6 +767,7 @@ async function persistMatchOutcome(opts) {
                         innings1: sim.innings1,
                         innings2: sim.innings2,
                         superOverNote: sim.superOverNote || null,
+                        tacticalMeta: sim.tacticalMeta || null,
                     }),
                     playedAt: new Date(),
                 },
@@ -2945,6 +2947,15 @@ export async function runScheduledOrFriendlyMatch(opts) {
             throw err;
         }
         const { finalEmbed, sim, resultThreadId } = liveResult;
+        recordRecentMatchForAnalysis({
+            seasonId: opts.seasonId,
+            guildId,
+            matchLabel,
+            venue,
+            homeTeam,
+            awayTeam,
+            sim,
+        });
         await persistMatchOutcome({
             seasonId: opts.seasonId,
             fixtureId: fixture?.id,
@@ -2995,6 +3006,15 @@ export async function runScheduledOrFriendlyMatch(opts) {
         pitchType: resolvedPitch,
         dewActive: fixture?.dewActive,
         isNeutralVenue: isNeutral,
+    });
+    recordRecentMatchForAnalysis({
+        seasonId: opts.seasonId,
+        guildId,
+        matchLabel,
+        venue,
+        homeTeam,
+        awayTeam,
+        sim,
     });
     await persistMatchOutcome({
         seasonId: opts.seasonId,

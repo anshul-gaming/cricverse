@@ -7,6 +7,7 @@ import { setBoundedMapEntry } from '../utils/boundedCache.js';
 import { formatLakhs } from '../utils/formatters.js';
 import { resolveLineup, simulateT20Match, } from './matchEngine.js';
 import { getOrCreatePredictionWallet } from './predictionService.js';
+import { recordRecentMatchForAnalysis } from './analyzerService.js';
 const DAILY_BASE_COINS = 2500;
 const DAILY_STREAK_STEP_COINS = 500;
 const DAILY_MAX_STREAK_BONUS = 3000;
@@ -26,6 +27,14 @@ const quizUserCooldownCache = new Map();
  */
 export function enhanceFriendlyEmbedWithTurningPoints(opts) {
     const { embed, homeTeam, awayTeam, sim, forcedFastNote } = opts;
+    const cacheId = recordRecentMatchForAnalysis({
+        seasonId: homeTeam.seasonId,
+        matchLabel: opts.matchLabel || 'FRIENDLY SCRIMMAGE',
+        venue: homeTeam.homeVenue,
+        homeTeam,
+        awayTeam,
+        sim,
+    });
     const allOvers = [
         ...sim.innings1.overSummaries.map((o) => ({ team: sim.innings1.battingTeamCode, o })),
         ...sim.innings2.overSummaries.map((o) => ({ team: sim.innings2.battingTeamCode, o })),
@@ -62,8 +71,11 @@ export function enhanceFriendlyEmbedWithTurningPoints(opts) {
         .setStyle(ButtonStyle.Primary), new ButtonBuilder()
         .setCustomId(`frbtn:flip:${awayTeam.code}:${homeTeam.code}`)
         .setLabel(`🏟️ Flip @ ${awayTeam.code}`)
-        .setStyle(ButtonStyle.Secondary));
-    return { embed, components: [actionRow] };
+        .setStyle(ButtonStyle.Secondary), new ButtonBuilder()
+        .setCustomId(`frbtn:analyze:${cacheId}`)
+        .setLabel('🔬 Match Analyzer')
+        .setStyle(ButtonStyle.Success));
+    return { embed, components: [actionRow], cacheId };
 }
 function playSingleTeamSuperOver(opts) {
     const batSetup = resolveLineup(opts.batTeam);
@@ -581,12 +593,17 @@ export async function respondToFriendlyChallenge(opts) {
         homeTeam: defTeamFull,
         awayTeam: chalTeamFull,
         sim,
+        matchLabel: 'MANAGER SCRIMMAGE DUEL',
     });
+    const analyzeOnlyRow = new ActionRowBuilder().addComponents(new ButtonBuilder()
+        .setCustomId(`frbtn:analyze:${upgraded.cacheId}`)
+        .setLabel('🔬 Match Analyzer (Debrief)')
+        .setStyle(ButtonStyle.Success));
     return {
         updatePayload: {
             content: `⚔️ **Scrimmage Complete!**${wagerNote}`,
             embeds: [upgraded.embed],
-            components: [],
+            components: [analyzeOnlyRow],
         },
     };
 }
