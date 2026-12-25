@@ -17,6 +17,7 @@ import {
   type TeamInput,
 } from './matchEngine.js';
 import { getOrCreatePredictionWallet } from './predictionService.js';
+import { recordRecentMatchForAnalysis } from './analyzerService.js';
 
 const DAILY_BASE_COINS = 2500;
 const DAILY_STREAK_STEP_COINS = 500;
@@ -77,11 +78,21 @@ export function enhanceFriendlyEmbedWithTurningPoints(opts: {
   awayTeam: TeamInput;
   sim: SimulatedMatchResult;
   forcedFastNote?: boolean;
+  matchLabel?: string;
 }): {
   embed: EmbedBuilder;
   components: ActionRowBuilder<ButtonBuilder>[];
+  cacheId: string;
 } {
   const { embed, homeTeam, awayTeam, sim, forcedFastNote } = opts;
+  const cacheId = recordRecentMatchForAnalysis({
+    seasonId: homeTeam.seasonId,
+    matchLabel: opts.matchLabel || 'FRIENDLY SCRIMMAGE',
+    venue: homeTeam.homeVenue,
+    homeTeam,
+    awayTeam,
+    sim,
+  });
   const allOvers = [
     ...sim.innings1.overSummaries.map((o) => ({ team: sim.innings1.battingTeamCode, o })),
     ...sim.innings2.overSummaries.map((o) => ({ team: sim.innings2.battingTeamCode, o })),
@@ -134,10 +145,14 @@ export function enhanceFriendlyEmbedWithTurningPoints(opts: {
     new ButtonBuilder()
       .setCustomId(`frbtn:flip:${awayTeam.code}:${homeTeam.code}`)
       .setLabel(`🏟️ Flip @ ${awayTeam.code}`)
-      .setStyle(ButtonStyle.Secondary)
+      .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId(`frbtn:analyze:${cacheId}`)
+      .setLabel('🔬 Match Analyzer')
+      .setStyle(ButtonStyle.Success)
   );
 
-  return { embed, components: [actionRow] };
+  return { embed, components: [actionRow], cacheId };
 }
 
 interface SuperOverInnings {
@@ -807,13 +822,21 @@ export async function respondToFriendlyChallenge(opts: {
     homeTeam: defTeamFull as TeamInput,
     awayTeam: chalTeamFull as TeamInput,
     sim,
+    matchLabel: 'MANAGER SCRIMMAGE DUEL',
   });
+
+  const analyzeOnlyRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`frbtn:analyze:${upgraded.cacheId}`)
+      .setLabel('🔬 Match Analyzer (Debrief)')
+      .setStyle(ButtonStyle.Success)
+  );
 
   return {
     updatePayload: {
       content: `⚔️ **Scrimmage Complete!**${wagerNote}`,
       embeds: [upgraded.embed],
-      components: [],
+      components: [analyzeOnlyRow],
     },
   };
 }

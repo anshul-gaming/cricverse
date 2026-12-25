@@ -10,10 +10,12 @@ import {
 import { MAX_MATCH_OVERSEAS_WITH_IMPACT, MAX_XI_OVERSEAS } from '../config/constants.js';
 import { formatOversFromBalls } from '../utils/formatters.js';
 import {
+  battingOrderScore,
   buildAutoPlayingXi,
   parseJsonIdList,
   parseTeamTactics,
   resolvePlannedOverTactics,
+  type ImpactSubMode,
   type PhaseBattingAggression,
   type PhaseBowlingPlan,
   type SituationalImpactPlan,
@@ -99,6 +101,7 @@ export interface OverSnapshot {
   wicketsInOver: number;
   scoreAfterOver: number;
   wicketsAfterOver: number;
+  bowlerId?: string;
   bowlerName: string;
   bowlerFigures: string;
   strikerLine: string;
@@ -155,6 +158,35 @@ export interface MatchFactorsTelemetry {
   underdogSide: 'HOME' | 'AWAY' | null;
 }
 
+export interface MatchTeamTacticalMeta {
+  teamId: string;
+  teamCode: string;
+  captainName: string | null;
+  captainTemperament: number;
+  formTag: string;
+  avgOvr: number;
+  powerplayBat: PhaseBattingAggression;
+  middleBat: PhaseBattingAggression;
+  deathBat: PhaseBattingAggression;
+  powerplayBowl: PhaseBowlingPlan;
+  middleBowl: PhaseBowlingPlan;
+  deathBowl: PhaseBowlingPlan;
+  powerplayField: FieldPresetKey;
+  middleField: FieldPresetKey;
+  deathField: FieldPresetKey;
+  powerplayLine: BowlingLinePlan;
+  middleLine: BowlingLinePlan;
+  deathLine: BowlingLinePlan;
+  impactSubMode: ImpactSubMode;
+  batterPlansCount: number;
+  bowlerPlansCount: number;
+  matchupPlansCount: number;
+  scheduledOversCount: number;
+  presetName?: string | null;
+  ppPenaltyOvers: number;
+  synergyOvers: number;
+}
+
 export interface SimulatedMatchResult {
   pitchType: PitchType;
   weather: MatchWeather;
@@ -175,6 +207,10 @@ export interface SimulatedMatchResult {
   potmSummary: string;
   fieldingCredits: FieldingCredit[];
   mvpByPlayerId: Map<string, number>;
+  tacticalMeta?: {
+    home: MatchTeamTacticalMeta;
+    away: MatchTeamTacticalMeta;
+  };
 }
 
 function clamp(v: number, min: number, max: number): number {
@@ -557,6 +593,36 @@ function applyPreMatchOrLockedImpact(
   return baseList.map((p) => (p.id === replaceTargetId ? subPlayer : p));
 }
 
+function insertImpactBatterIntoOrder(opts: {
+  order: CricketPlayer[];
+  replaceSlot: number;
+  subIn: CricketPlayer;
+  minEditableSlot: number;
+  targetBatPos?: number | null;
+}): { nextOrder: CricketPlayer[]; insertedPos: number } {
+  const withoutOut = opts.order.filter((_, idx) => idx !== opts.replaceSlot);
+  const minIdx = clamp(opts.minEditableSlot, 0, withoutOut.length);
+
+  let desiredIdx: number;
+  if (opts.targetBatPos && Number.isInteger(opts.targetBatPos) && opts.targetBatPos >= 1 && opts.targetBatPos <= 11) {
+    desiredIdx = clamp(opts.targetBatPos - 1, minIdx, withoutOut.length);
+  } else {
+    // Smart Role Auto: insert by natural batting order score among waiting slots (so batters don't get stuck at #11)
+    const subScore = battingOrderScore(opts.subIn);
+    desiredIdx = withoutOut.length;
+    for (let i = minIdx; i < withoutOut.length; i++) {
+      if (subScore > battingOrderScore(withoutOut[i])) {
+        desiredIdx = i;
+        break;
+      }
+    }
+  }
+
+  const nextOrder = [...withoutOut];
+  nextOrder.splice(desiredIdx, 0, opts.subIn);
+  return { nextOrder, insertedPos: desiredIdx + 1 };
+}
+
 export function canIntroduceImpactSub(
   currentActivePlayers: CricketPlayer[],
   candidateSub: CricketPlayer,
@@ -566,8 +632,10 @@ export function canIntroduceImpactSub(
   if (alreadyUsedImpactCount >= 1) return false;
   if (!replaceTarget) return false;
   if (currentActivePlayers.some((p) => p.id === candidateSub.id)) return false;
+  // Domestic-for-any swaps never increase overseas count
+  if (!candidateSub.isOverseas) return true;
   const startingOs = currentActivePlayers.filter((p) => p.isOverseas).length;
-  const nextOs = startingOs - (replaceTarget.isOverseas ? 1 : 0) + (candidateSub.isOverseas ? 1 : 0);
+  const nextOs = startingOs - (replaceTarget.isOverseas ? 1 : 0) + 1;
   // League rule: max 4 overseas in Starting XI, with a 5th overseas allowed to enter as the 1 Impact Player
   return nextOs <= MAX_MATCH_OVERSEAS_WITH_IMPACT;
 }
@@ -884,6 +952,7 @@ export function applyImpactSubstitutionNow(
     preferRole?: 'BAT' | 'BOWL';
     reasonLabel?: string;
     isManualLive?: boolean;
+    targetBatPos?: number | null;
   } = {}
 ): ImpactSubstitutionOutcome {
   const existingLock = session.lockedSubByTeam.get(teamId);
@@ -915,10 +984,11 @@ export function applyImpactSubstitutionNow(
 
   let subOut: CricketPlayer | undefined;
   let replaceSlot = -1;
+  const minEditableBatSlot = rt.legalBalls === 0 ? 0 : rt.nextBatterIdx;
 
   if (isBatting) {
     const unusedSlots: Array<{ idx: number; player: CricketPlayer }> = [];
-    for (let i = rt.nextBatterIdx; i < rt.battingOrder.length; i++) {
+    for (let i = minEditableBatSlot; i < rt.battingOrder.length; i++) {
       const p = rt.battingOrder[i];
       const row = rt.batMap.get(p.id);
       if (!row || (!row.out && row.balls === 0)) {
@@ -998,7 +1068,7 @@ export function applyImpactSubstitutionNow(
 
   let subIn: CricketPlayer | undefined;
   if (opts.subInPlayerId) {
-    subIn = eligibleBench.find((p) => p.id === opts.subInPlayerId);
+    subIn = eligibleBench.find((p) => p.id === opts.subInPlayerId) || fullBenchFallback.find((p) => p.id === opts.subInPlayerId);
     if (!subIn) {
       return { applied: false, reason: 'Selected Impact Sub is already in the Playing XI or no longer on the squad.' };
     }
@@ -1028,8 +1098,17 @@ export function applyImpactSubstitutionNow(
     outPlayerName: subOut.name,
   });
 
+  let insertedBatPos: number | null = null;
   if (isBatting) {
-    rt.battingOrder[replaceSlot] = subIn;
+    const placed = insertImpactBatterIntoOrder({
+      order: rt.battingOrder,
+      replaceSlot,
+      subIn,
+      minEditableSlot: minEditableBatSlot,
+      targetBatPos: opts.targetBatPos,
+    });
+    rt.battingOrder = placed.nextOrder;
+    insertedBatPos = placed.insertedPos;
     const oldRow = rt.batMap.get(subOut.id);
     if (oldRow && oldRow.balls === 0 && !oldRow.out) {
       rt.batMap.delete(subOut.id);
@@ -1046,7 +1125,7 @@ export function applyImpactSubstitutionNow(
       dismissal: 'not out',
     });
     rt.batImpactSubTriggered = true;
-    rt.impactSubUsed = `Bat Sub: ${subIn.name} ⇄ ${subOut.name}`;
+    rt.impactSubUsed = `Bat Sub: ${subIn.name} (#${placed.insertedPos}) ⇄ ${subOut.name}`;
   } else {
     rt.bowlingSquad[replaceSlot] = subIn;
     rt.rankedBowlers = rankBowlersForSquad(rt.bowlingSquad);
@@ -1055,7 +1134,8 @@ export function applyImpactSubstitutionNow(
   }
 
   const tag = opts.reasonLabel ? ` *(Pre-Set: ${opts.reasonLabel})*` : '';
-  const announcement = `🔄 **IMPACT PLAYER (${team.code})${tag}:** **${subIn.name}** IN ⇄ **${subOut.name}** OUT`;
+  const slotTag = insertedBatPos ? ` at **#${insertedBatPos}**` : '';
+  const announcement = `🔄 **IMPACT PLAYER (${team.code})${tag}:** **${subIn.name}** IN${slotTag} ⇄ **${subOut.name}** OUT`;
   rt.pendingImpactAnnouncements = rt.pendingImpactAnnouncements || [];
   rt.pendingImpactAnnouncements.push(announcement);
 
@@ -1192,20 +1272,33 @@ export function createInningsRuntime(
       const replaceTarget = [...rt.bowlingSquad]
         .filter((p) => p.id !== bowlSetup.keeper?.id && p.bowlingOvr < 55 && !reservedBowlIds.has(p.id))
         .sort((a, b) => a.bowlingOvr - b.bowlingOvr)[0];
+      const subPool = [
+        ...bowlSetup.subs,
+        ...bowlingTeam.roster
+          .map((r) => r.player)
+          .filter((p) => reservedBowlIds.has(p.id) && !bowlSetup.subs.some((s) => s.id === p.id)),
+      ];
       const bestSubBowler = replaceTarget
-        ? [...bowlSetup.subs]
+        ? subPool
             .filter((s) => canIntroduceImpactSub(rt.bowlingSquad, s, replaceTarget, 0))
-            .sort((a, b) => b.bowlingOvr - a.bowlingOvr)[0]
+            .sort((a, b) => {
+              const aRes = reservedBowlIds.has(a.id) ? 1 : 0;
+              const bRes = reservedBowlIds.has(b.id) ? 1 : 0;
+              if (aRes !== bRes) return bRes - aRes;
+              return b.bowlingOvr - a.bowlingOvr;
+            })[0]
         : undefined;
+      const isPlannedSubBowler = Boolean(bestSubBowler && reservedBowlIds.has(bestSubBowler.id));
       const shouldAutoBowl =
+        isPlannedSubBowler ||
         bowlSetup.tactics.impactSubMode === 'EXTRA_BOWLER' ||
         (bowlSetup.tactics.impactSubMode === 'AUTO' && (isSecondInnings || currentBowlers < 5));
-      if (shouldAutoBowl && bestSubBowler && replaceTarget && bestSubBowler.bowlingOvr >= 68) {
+      if (shouldAutoBowl && bestSubBowler && replaceTarget && (isPlannedSubBowler || bestSubBowler.bowlingOvr >= 68)) {
         applyImpactSubstitutionNow(session, rt, bowlingTeam.id, {
           subInPlayerId: bestSubBowler.id,
           subOutPlayerId: replaceTarget.id,
           preferRole: 'BOWL',
-          reasonLabel: 'Smart Auto Bowl Sub',
+          reasonLabel: isPlannedSubBowler ? 'Planned Impact Overs' : 'Smart Auto Bowl Sub',
         });
       }
     }
@@ -1224,6 +1317,7 @@ export function createInningsRuntime(
         subOutPlayerId: batPlan.subOutPlayerId,
         preferRole: 'BAT',
         reasonLabel: isSecondInnings ? '2nd Innings Bat Plan' : 'Start Pre-Plan',
+        targetBatPos: batPlan.targetBatPos,
       });
     }
   }
@@ -1288,6 +1382,7 @@ export function prepareOverRuntime(
       subOutPlayerId: batPlan.subOutPlayerId,
       preferRole: 'BAT',
       reasonLabel: `Over ${over} Plan`,
+      targetBatPos: batPlan.targetBatPos,
     });
   }
 
@@ -1295,6 +1390,24 @@ export function prepareOverRuntime(
   const livePickedId = bowlOv?.nextBowlerId || null;
   if (bowlOv) bowlOv.nextBowlerId = null;
   const plannedOverBowlerId = rt.bowlSetup.tactics.overBowlerPlan?.[String(over)] || null;
+
+  // If coach pre-assigned Over N to an Impact Bench bowler (without disabling Auto Impact), bring them in on time!
+  if (
+    plannedOverBowlerId &&
+    !rt.bowlingSquad.some((p) => p.id === plannedOverBowlerId) &&
+    !session.lockedSubByTeam.has(rt.bowlingTeam.id) &&
+    (!bowlPlan.enabled || bowlPlan.triggerMode === 'AUTO' || bowlPlan.subInPlayerId === plannedOverBowlerId)
+  ) {
+    const benchPool = rt.bowlingTeam.roster.map((r) => r.player).filter((p) => !rt.bowlingSquad.some((x) => x.id === p.id));
+    if (benchPool.some((s) => s.id === plannedOverBowlerId)) {
+      applyImpactSubstitutionNow(session, rt, rt.bowlingTeam.id, {
+        subInPlayerId: plannedOverBowlerId,
+        subOutPlayerId: bowlPlan.subOutPlayerId,
+        preferRole: 'BOWL',
+        reasonLabel: `Over ${over} Bowler Plan`,
+      });
+    }
+  }
   const creaseStriker = rt.battingOrder[rt.strikerIdx];
   const creaseNonStriker = rt.battingOrder[rt.nonStrikerIdx];
   const matchupTriggerBatter =
@@ -1449,6 +1562,7 @@ export function executeNextDelivery(
         subOutPlayerId: batPlan.subOutPlayerId,
         preferRole: 'BAT',
         reasonLabel: `${rt.totalWickets} Wkts Plan`,
+        targetBatPos: batPlan.targetBatPos,
       });
       if (subRes.applied && subRes.announcement) {
         pendingMilestoneAlert = subRes.announcement;
@@ -2116,6 +2230,7 @@ export function completeOverRuntime(rt: InningsRuntimeState, overCtx: OverRuntim
     wicketsInOver: overCtx.overWickets,
     scoreAfterOver: rt.totalRuns,
     wicketsAfterOver: rt.totalWickets,
+    bowlerId: overCtx.bowler.id,
     bowlerName: overCtx.bowler.name,
     bowlerFigures: `${formatOversFromBalls(overCtx.bRow.balls)}-${overCtx.bRow.maidens}-${overCtx.bRow.runsConceded}-${overCtx.bRow.wickets}`,
     strikerLine: endStriker && endSRow ? `${endStriker.name}* ${endSRow.runs}(${endSRow.balls})` : 'N/A',
@@ -2297,6 +2412,57 @@ export function finalizeMatchResult(
   if (pb && pb.balls > 0) summaryParts.push(`${pb.runs}(${pb.balls})`);
   if (pbw && pbw.balls > 0) summaryParts.push(`${pbw.wickets}/${pbw.runsConceded}`);
 
+  const buildTeamMeta = (team: TeamInput, formTag: string, avgOvr: number): MatchTeamTacticalMeta => {
+    const setup = resolveLineup(team);
+    const t = setup.tactics;
+    const bowlInn = innings1.bowlingTeamId === team.id ? innings1 : innings2;
+    const spinIdSet = new Set(team.roster.filter((r) => r.player.bowlingCategory === 'SPIN').map((r) => r.playerId));
+    const spinNameSet = new Set(team.roster.filter((r) => r.player.bowlingCategory === 'SPIN').map((r) => r.player.name));
+    let ppPenaltyOvers = 0;
+    let synergyOvers = 0;
+    for (const ov of bowlInn.overSummaries) {
+      const isSpin = (ov.bowlerId && spinIdSet.has(ov.bowlerId)) || spinNameSet.has(ov.bowlerName);
+      const ev = evaluateFieldAndLineTactics(ov.fieldPresetUsed, ov.bowlingLineUsed, ov.isPowerplay, isSpin);
+      if (ev.ppPenaltyApplied) ppPenaltyOvers++;
+      if (ev.hasSynergy && !ev.ppPenaltyApplied) synergyOvers++;
+    }
+    const presetName =
+      t.activePresetSlot && t.savedPresets?.[String(t.activePresetSlot) as '1' | '2' | '3']
+        ? t.savedPresets[String(t.activePresetSlot) as '1' | '2' | '3']!.name
+        : null;
+    return {
+      teamId: team.id,
+      teamCode: team.code,
+      captainName: setup.captain?.name ?? null,
+      captainTemperament: setup.captain?.temperament ?? 75,
+      formTag,
+      avgOvr,
+      powerplayBat: t.powerplayBat,
+      middleBat: t.middleBat,
+      deathBat: t.deathBat,
+      powerplayBowl: t.powerplayBowl,
+      middleBowl: t.middleBowl,
+      deathBowl: t.deathBowl,
+      powerplayField: t.powerplayField,
+      middleField: t.middleField,
+      deathField: t.deathField,
+      powerplayLine: t.powerplayLine,
+      middleLine: t.middleLine,
+      deathLine: t.deathLine,
+      impactSubMode: t.impactSubMode,
+      batterPlansCount: Object.keys(t.batterPlans || {}).length,
+      bowlerPlansCount: Object.keys(t.bowlerPlans || {}).length,
+      matchupPlansCount: Object.keys(t.matchupPlans || {}).length,
+      scheduledOversCount: Object.keys(t.overBowlerPlan || {}).length,
+      presetName,
+      ppPenaltyOvers,
+      synergyOvers,
+    };
+  };
+
+  const homeTeam = controlState.homeTeam;
+  const awayTeam = controlState.awayTeam;
+
   return {
     pitchType: controlState.pitchType,
     weather: controlState.weather,
@@ -2329,6 +2495,10 @@ export function finalizeMatchResult(
     potmSummary: summaryParts.join(' & ') || 'All-round impact',
     fieldingCredits: Array.from(session.fieldingTracker.values()),
     mvpByPlayerId,
+    tacticalMeta: {
+      home: buildTeamMeta(homeTeam, session.homeFormTag, session.homeAvgOvr),
+      away: buildTeamMeta(awayTeam, session.awayFormTag, session.awayAvgOvr),
+    },
   };
 }
 
