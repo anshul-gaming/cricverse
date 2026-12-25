@@ -5,6 +5,7 @@ import { EXTRA_ALL_ROUNDERS } from './playersAllRounders.js';
 import { EXTRA_BOWLERS } from './playersBowlers.js';
 import { EXTRA_ACTIVE_EXPANSION_PLAYERS } from './playersActiveAdditions.js';
 import { ICON_LEGEND_PLAYERS } from './playersIcons.js';
+import { WORLD_LEAGUE_PLAYERS } from './playersWorldLeagues.js';
 
 // Additional real IPL & international T20 squad players for deep 10-team mega auctions
 const AUCTION_DEPTH_PLAYERS: SeededPlayer[] = [
@@ -629,6 +630,12 @@ const rawDeduped: SeededPlayer[] = combined.filter((p) => {
   return true;
 });
 
+const WORLD_UNIQUE_PLAYERS: SeededPlayer[] = WORLD_LEAGUE_PLAYERS.filter((p) => {
+  if (seen.has(p.slug)) return false;
+  seen.add(p.slug);
+  return true;
+});
+
 function assignIplPools(players: SeededPlayer[]): SeededPlayer[] {
   const byBucket = {
     CAPPED_BATTERS: [] as SeededPlayer[],
@@ -689,4 +696,7 @@ function assignIplPools(players: SeededPlayer[]): SeededPlayer[] {
   });
 }
 
-export const ALL_REAL_PLAYERS: SeededPlayer[] = assignIplPools(rawDeduped);
+export const ALL_REAL_PLAYERS: SeededPlayer[] = [
+  ...assignIplPools(rawDeduped),
+  ...WORLD_UNIQUE_PLAYERS,
+];

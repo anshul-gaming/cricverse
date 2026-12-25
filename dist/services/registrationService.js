@@ -1,7 +1,7 @@
 import { ChannelType, PermissionFlagsBits } from 'discord.js';
 import { prisma } from '../database/prisma.js';
-import { resolveTeamCode } from '../config/teams.js';
-import { getOrCreateActiveSeason, getOrCreateGuildConfig } from './seasonService.js';
+import { getLeagueForTeamCode, resolveTeamCode } from '../config/teams.js';
+import { ensureSeasonTeams, getOrCreateActiveSeason, getOrCreateGuildConfig } from './seasonService.js';
 export const ALL_CO_MANAGER_DUTIES = ['RETENTIONS', 'LINEUP', 'TACTICS', 'AUCTION'];
 export const MAX_CO_MANAGERS_PER_TEAM = 3;
 export const DUTY_META = {
@@ -136,6 +136,27 @@ export function hasTeamDuty(team, userId, duty, opts) {
     }
     if (team.managerId === userId) {
         return { allowed: true, roleLabel: 'Head Manager', coManager: null };
+    }
+    if (opts?.isAdvisor) {
+        const allowedDuty = duty === 'LINEUP' || duty === 'TACTICS';
+        if (team.advisorAccessAllowed && allowedDuty) {
+            return { allowed: true, roleLabel: '🎓 League Advisor (Permitted)', coManager: null };
+        }
+        if (!allowedDuty && duty) {
+            return {
+                allowed: false,
+                roleLabel: '🎓 League Advisor',
+                coManager: null,
+                error: `🔒 **Advisor Scope Limit (${team.code}):** Even with tactical permission enabled, Advisors can only sort out **Lineup / Batting Order / Tactics** — not Retentions or Auction Bidding.`,
+            };
+        }
+        return {
+            allowed: false,
+            roleLabel: '🎓 League Advisor (View Only)',
+            coManager: null,
+            error: `🔒 **Advisor Tactical Permission is OFF for ${team.code}!**\n` +
+                `Ask Head Manager${team.managerId ? ` (<@${team.managerId}>)` : ''} or the Owner to grant permission via \`/comanager advisor enabled:True\` (or click **🎓 Advisor Edit** inside \`/comanager panel\`).`,
+        };
     }
     const coManagers = parseCoManagers(team);
     const cm = coManagers.find((c) => c.userId === userId) || null;
@@ -397,7 +418,126 @@ export async function toggleGuildAdvisorRole(opts) {
         success: true,
         message: `🎓 <@${opts.targetUserId}> is now a league **<@&${advisorRoleId}>**!\n` +
             `• **Permissions Synced:** Can view & advise in **${syncRes.updatedChannels} rooms** (all War Rooms, Coaches Lounge & Auction Hall)\n` +
-            `• **Team Restriction:** Blocked from taking, managing, or bidding for any franchise.`,
+            `• **Team Restriction:** Blocked from taking, managing, or bidding for any franchise *(can edit Lineup/Tactics ONLY on franchises whose Manager or Owner turns Advisor Edit ON)*!`,
+    };
+}
+export async function ensureAuctioneerRole(guild, guildId) {
+    const cfg = await prisma.guildConfig.findUnique({ where: { guildId } });
+    await guild.roles.fetch().catch(() => null);
+    let role = cfg?.auctioneerRoleId ? guild.roles.cache.get(cfg.auctioneerRoleId) : undefined;
+    if (!role) {
+        role = guild.roles.cache.find((r) => {
+            const norm = r.name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+            return norm === 'auctioneer' || norm.includes('auctioneer');
+        });
+    }
+    if (!role) {
+        role =
+            (await guild.roles
+                .create({
+                name: '🔨 Auctioneer',
+                color: '#EAB308',
+                hoist: true,
+                mentionable: true,
+                reason: 'CricVerse Auctioneer Role (run live auctions & assign Managers/Co-Managers when Owner is away)',
+            })
+                .catch(() => null)) ?? undefined;
+    }
+    if (role && cfg?.auctioneerRoleId !== role.id) {
+        await prisma.guildConfig
+            .update({
+            where: { guildId },
+            data: { auctioneerRoleId: role.id },
+        })
+            .catch(() => { });
+    }
+    return role?.id || null;
+}
+export async function toggleGuildAuctioneerRole(opts) {
+    if (opts.targetIsBot) {
+        return { success: false, message: '❌ Bots cannot be granted **🔨 Auctioneer**.' };
+    }
+    const auctioneerRoleId = await ensureAuctioneerRole(opts.guild, opts.guildId);
+    if (!auctioneerRoleId) {
+        return { success: false, message: '❌ Failed to create/find **🔨 Auctioneer** role (check Manage Roles permission).' };
+    }
+    const member = await opts.guild.members.fetch(opts.targetUserId).catch(() => null);
+    if (!member) {
+        return { success: false, message: `❌ Could not find <@${opts.targetUserId}> in this server.` };
+    }
+    const hasRole = member.roles.cache.has(auctioneerRoleId);
+    const mode = opts.mode || 'toggle';
+    const shouldRemove = mode === 'remove' || (mode === 'toggle' && hasRole);
+    if (shouldRemove) {
+        if (!hasRole) {
+            return { success: false, message: `ℹ️ <@${opts.targetUserId}> does not have <@&${auctioneerRoleId}>.` };
+        }
+        await member.roles.remove(auctioneerRoleId).catch(() => { });
+        return { success: true, message: `✅ Removed <@&${auctioneerRoleId}> from <@${opts.targetUserId}>.` };
+    }
+    await member.roles.add(auctioneerRoleId);
+    await applyAuctionRoomPermissions(opts.guild, opts.guildId, 'spectate').catch(() => { });
+    return {
+        success: true,
+        message: `🔨 <@${opts.targetUserId}> now holds <@&${auctioneerRoleId}>!\n` +
+            `• Can run **Live Auctions** (\`/auction start|stop|pause|continue|player|sold|unsold\`, pool gates & \`-call\`)\n` +
+            `• Can approve/assign **Managers & Co-Managers** (\`/admin assign|sack|assistant\`, \`/comanager\`) while you're away!`,
+    };
+}
+export async function bindAuctioneerRole(opts) {
+    await prisma.guildConfig.upsert({
+        where: { guildId: opts.guildId },
+        update: { auctioneerRoleId: opts.roleId },
+        create: { guildId: opts.guildId, auctioneerRoleId: opts.roleId },
+    });
+    return {
+        success: true,
+        message: `🔨 Bound <@&${opts.roleId}> (**${opts.roleName}**) as the **Auctioneer** role!`,
+    };
+}
+export async function setTeamAdvisorAccess(opts) {
+    let team = null;
+    if (opts.teamInput) {
+        const code = resolveTeamCode(opts.teamInput);
+        if (!code)
+            return { success: false, message: `❌ Unknown franchise \`${opts.teamInput}\`.` };
+        team = await prisma.franchiseTeam.findUnique({
+            where: { seasonId_code: { seasonId: opts.seasonId, code } },
+        });
+    }
+    else if (opts.channelId) {
+        team = await prisma.franchiseTeam.findFirst({
+            where: { seasonId: opts.seasonId, officeChannelId: opts.channelId },
+        });
+    }
+    if (!team) {
+        team = await prisma.franchiseTeam.findFirst({
+            where: { seasonId: opts.seasonId, managerId: opts.actorId },
+        });
+    }
+    if (!team) {
+        return {
+            success: false,
+            message: '❌ Run this inside a franchise War Room or pass a team (`team:KTK`).',
+        };
+    }
+    if (!opts.isAdmin && team.managerId !== opts.actorId) {
+        return {
+            success: false,
+            message: `🔒 Only ${team.emoji} **${team.name}**'s Head Manager (${team.managerId ? `<@${team.managerId}>` : 'TBD'}) or the **Owner / Head Admin** can toggle Advisor Lineup & Tactics access!`,
+        };
+    }
+    const nextVal = opts.enabled ?? !team.advisorAccessAllowed;
+    const updated = await prisma.franchiseTeam.update({
+        where: { id: team.id },
+        data: { advisorAccessAllowed: nextVal },
+    });
+    return {
+        success: true,
+        team: updated,
+        message: nextVal
+            ? `🎓 **Advisor Editing UNLOCKED for ${updated.emoji} ${updated.name}!**\n• \`@🎓 Advisor\` members can now configure **Playing XI, Batting Order, Impact Subs, Tactics & Analyzer** inside your War Room until switched OFF.`
+            : `🔒 **Advisor Editing LOCKED for ${updated.emoji} ${updated.name}!**\n• Advisors remain view-only again; only your Head Manager & authorized Co-Managers can edit XI/Tactics.`,
     };
 }
 export async function ensureFriendlyHostRole(guild, guildId) {
@@ -490,9 +630,9 @@ export async function syncMemberBidderRole(guild, guildId, userId, add) {
         await member.roles.remove(bidderRoleId).catch(() => { });
     return true;
 }
-export async function applyAuctionRoomPermissions(guild, guildId, mode = 'spectate') {
+export async function applyAuctionRoomPermissions(guild, guildId, mode = 'spectate', channelIdOverride) {
     const cfg = await prisma.guildConfig.findUnique({ where: { guildId } });
-    const chId = cfg?.auctionChannelId;
+    const chId = channelIdOverride || cfg?.auctionChannelId;
     if (!chId)
         return { ok: false };
     const chan = await guild.channels.fetch(chId).catch(() => null);
@@ -501,6 +641,7 @@ export async function applyAuctionRoomPermissions(guild, guildId, mode = 'specta
     }
     const bidderRoleId = await ensureAuctionBidderRole(guild, guildId);
     const advisorRoleId = await ensureAdvisorRole(guild, guildId);
+    const auctioneerRoleId = cfg?.auctioneerRoleId || (await ensureAuctioneerRole(guild, guildId).catch(() => null));
     const botId = guild.members.me?.id;
     await guild.roles.fetch().catch(() => null);
     const unverifiedRole = guild.roles.cache.find((r) => r.name.toLowerCase() === 'unverified') || null;
@@ -579,6 +720,19 @@ export async function applyAuctionRoomPermissions(guild, guildId, mode = 'specta
                         id: advisorRoleId,
                         allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory],
                         deny: [PermissionFlagsBits.SendMessages, PermissionFlagsBits.UseApplicationCommands],
+                    },
+                ]
+                : []),
+            ...(auctioneerRoleId
+                ? [
+                    {
+                        id: auctioneerRoleId,
+                        allow: [
+                            PermissionFlagsBits.ViewChannel,
+                            PermissionFlagsBits.SendMessages,
+                            PermissionFlagsBits.ReadMessageHistory,
+                            PermissionFlagsBits.UseApplicationCommands,
+                        ],
                     },
                 ]
                 : []),
@@ -783,13 +937,26 @@ export async function submitManagerApplication(opts) {
     if (!teamCode) {
         return {
             success: false,
-            message: `❌ Unknown IPL franchise \`${opts.teamInput}\`. Choose from: **MI, CSK, RCB, KKR, SRH, DC, RR, PBKS, LSG, GT, KTK, RPS**.`,
+            message: `❌ Unknown franchise \`${opts.teamInput}\`. Check the currently open franchises in \`#franchise-registration\` or \`/league list\`!`,
         };
     }
-    const { config, season, teams } = await getOrCreateActiveSeason(opts.guildId);
+    const { config } = await getOrCreateActiveSeason(opts.guildId);
     if (!config.registrationOpen) {
         return { success: false, message: '🔒 Manager registrations are currently closed.' };
     }
+    const teamLeague = getLeagueForTeamCode(teamCode);
+    let targetSeason = await prisma.leagueSeason.findFirst({
+        where: { guildId: opts.guildId, leagueCode: teamLeague.code },
+        orderBy: [{ seasonNumber: 'desc' }, { createdAt: 'desc' }],
+    });
+    if (!targetSeason) {
+        return {
+            success: false,
+            message: `🔒 **${teamLeague.emoji} ${teamLeague.name}** is currently locked! Fill the active open league first and **${teamLeague.shortName}** will unlock automatically!`,
+        };
+    }
+    const season = targetSeason;
+    const teams = await ensureSeasonTeams(season.id, opts.guildId, season.totalPurseLakhs, teamLeague.code);
     if (await isUserAdvisorInGuild(opts.guild, opts.guildId, opts.userId)) {
         return {
             success: false,
@@ -853,6 +1020,16 @@ export async function submitManagerApplication(opts) {
         ]);
         await syncMemberTeamRole(opts.guild || null, opts.userId, updatedTeam.roleId, config.coachRoleId, true);
         await syncMemberBidderRole(opts.guild || null, opts.guildId, opts.userId, true);
+        const { checkAndAutoUnlockNextLeague, syncRegistrationBoardForGuild } = await import('./leagueUnlockService.js');
+        const unlocked = await checkAndAutoUnlockNextLeague({
+            guildId: opts.guildId,
+            guild: opts.guild || null,
+            client: opts.guild?.client || null,
+            announce: true,
+        }).catch(() => ({ unlocked: false }));
+        if (opts.guild && !unlocked.unlocked) {
+            await syncRegistrationBoardForGuild(opts.guild, opts.guildId).catch(() => { });
+        }
         return {
             success: true,
             autoApproved: true,
@@ -922,6 +1099,16 @@ export async function approveApplication(applicationId, reviewerId, guild) {
     const cfg = await prisma.guildConfig.findUnique({ where: { guildId: app.guildId } });
     await syncMemberTeamRole(guild || null, app.userId, updatedTeam.roleId, cfg?.coachRoleId, true);
     await syncMemberBidderRole(guild || null, app.guildId, app.userId, true);
+    const { checkAndAutoUnlockNextLeague, syncRegistrationBoardForGuild } = await import('./leagueUnlockService.js');
+    const unlocked = await checkAndAutoUnlockNextLeague({
+        guildId: app.guildId,
+        guild: guild || null,
+        client: guild?.client || null,
+        announce: true,
+    }).catch(() => ({ unlocked: false }));
+    if (guild && !unlocked.unlocked) {
+        await syncRegistrationBoardForGuild(guild, app.guildId).catch(() => { });
+    }
     return {
         success: true,
         team: updatedTeam,
@@ -1001,6 +1188,16 @@ export async function assignTeamManager(opts) {
     if (nextActive === opts.userId) {
         await syncMemberBidderRole(opts.guild || null, opts.guildId, opts.userId, true);
     }
+    const { checkAndAutoUnlockNextLeague, syncRegistrationBoardForGuild } = await import('./leagueUnlockService.js');
+    const unlocked = await checkAndAutoUnlockNextLeague({
+        guildId: opts.guildId,
+        guild: opts.guild || null,
+        client: opts.guild?.client || null,
+        announce: true,
+    }).catch(() => ({ unlocked: false }));
+    if (opts.guild && !unlocked.unlocked) {
+        await syncRegistrationBoardForGuild(opts.guild, opts.guildId).catch(() => { });
+    }
     return {
         success: true,
         team: updated,
@@ -1032,6 +1229,10 @@ export async function sackTeamManager(opts) {
             ...(team.activeBidderId === sackedId ? { activeBidderId: team.assistantId || null } : {}),
         },
     });
+    if (opts.guild) {
+        const { syncRegistrationBoardForGuild } = await import('./leagueUnlockService.js');
+        await syncRegistrationBoardForGuild(opts.guild, opts.guildId).catch(() => { });
+    }
     return {
         success: true,
         message: `🚨 <@${sackedId}> has been relieved from managing ${team.emoji} **${team.name}**. The franchise slot is now open!`,
@@ -1041,11 +1242,18 @@ async function resolveTeamForCoManagerMutation(opts) {
     if (opts.teamInput && opts.isAdmin) {
         const code = resolveTeamCode(opts.teamInput);
         if (!code)
-            return { team: null, error: `❌ Unknown IPL team \`${opts.teamInput}\`.` };
+            return { team: null, error: `❌ Unknown franchise \`${opts.teamInput}\`.` };
         const t = await prisma.franchiseTeam.findUnique({
             where: { seasonId_code: { seasonId: opts.seasonId, code } },
         });
         return { team: t, error: t ? undefined : '❌ Team not found.' };
+    }
+    if (opts.channelId && opts.isAdmin) {
+        const roomTeam = await prisma.franchiseTeam.findFirst({
+            where: { seasonId: opts.seasonId, officeChannelId: opts.channelId },
+        });
+        if (roomTeam)
+            return { team: roomTeam };
     }
     const managed = await prisma.franchiseTeam.findFirst({
         where: { seasonId: opts.seasonId, managerId: opts.actorId },
@@ -1061,7 +1269,7 @@ async function resolveTeamForCoManagerMutation(opts) {
     }
     return {
         team: null,
-        error: '❌ You must be the Head Manager of an IPL franchise to manage Co-Managers.',
+        error: '❌ You must be the Head Manager of a franchise (or Admin / Auctioneer) to manage Co-Managers.',
     };
 }
 export async function assignOrUpdateTeamCoManager(opts) {
@@ -1070,6 +1278,7 @@ export async function assignOrUpdateTeamCoManager(opts) {
         actorId: opts.actorId,
         isAdmin: opts.isAdmin,
         teamInput: opts.teamInput,
+        channelId: opts.channelId,
     });
     if (!team)
         return { success: false, message: error || '❌ Franchise not found.' };
@@ -1161,6 +1370,7 @@ export async function updateCoManagerDuties(opts) {
         actorId: opts.actorId,
         isAdmin: opts.isAdmin,
         teamInput: opts.teamInput,
+        channelId: opts.channelId,
     });
     if (!team)
         return { success: false, message: error || '❌ Franchise not found.' };
@@ -1251,6 +1461,7 @@ export async function removeTeamCoManager(opts) {
             actorId: opts.actorId,
             isAdmin: opts.isAdmin,
             teamInput: opts.teamInput,
+            channelId: opts.channelId,
         });
         if (!resolved.team)
             return { success: false, message: resolved.error || '❌ Franchise not found.' };

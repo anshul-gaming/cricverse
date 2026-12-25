@@ -3,12 +3,13 @@ import { prisma } from '../database/prisma.js';
 import { AKASH_CHOPRA_MEGA_AUCTION_TAKE, DEFAULT_MIN_RESERVE_PER_EMPTY_SLOT_LAKHS, } from '../config/constants.js';
 import { resolveTeamCode } from '../config/teams.js';
 import { formatLakhs, parseCurrencyToLakhs } from '../utils/formatters.js';
-import { deferIfSlash, getSourceGuildId, getSourceUser, isOwnerUser, isStaffOrAdmin, replySource, } from '../utils/discordHelpers.js';
+import { deferIfSlash, getSourceGuildId, getSourceUser, isAuctioneerOrAdmin, isOwnerUser, isStaffOrAdmin, replySource, } from '../utils/discordHelpers.js';
 import { toggleOwnerAntiPing } from '../services/antiPingService.js';
 import { adjustTeamPurse, applyEftpSeason1Retentions, applyPurseStimulusBelowThreshold, getOrCreateActiveSeason, startNewSeason, syncTeamRtmCardsForSeason, updateSeasonSettings, } from '../services/seasonService.js';
-import { assignAssistantCoach, assignTeamManager, bindFriendlyHostRole, sackTeamManager, toggleGuildAdvisorRole, toggleGuildFriendlyHostRole, } from '../services/registrationService.js';
+import { assignAssistantCoach, assignTeamManager, bindAuctioneerRole, bindFriendlyHostRole, sackTeamManager, setTeamAdvisorAccess, toggleGuildAdvisorRole, toggleGuildAuctioneerRole, toggleGuildFriendlyHostRole, } from '../services/registrationService.js';
 import { logBulkRetentionTrackerEvent } from '../services/auctionLogService.js';
 import { resetAuctionProgressForSeason } from '../services/auctionService.js';
+import { invalidateStaffDirectoryCache } from './leagueHandlers.js';
 import { invalidateGuildFormEmojiCache, parseFormEmojisJson, resolveCustomEmojiTokenInput, resolveGuildFormEmojis, } from '../services/formService.js';
 async function requireAdmin(src) {
     const guildId = getSourceGuildId(src);
@@ -20,6 +21,33 @@ async function requireAdmin(src) {
     if (!isStaffOrAdmin(src, state.config.staffRoleId)) {
         await replySource(src, '❌ Administrator / Commissioner permission required.');
         return null;
+    }
+    return state;
+}
+async function requireAuctioneerOrAdmin(src, teamCodeHint) {
+    const guildId = getSourceGuildId(src);
+    if (!guildId) {
+        await replySource(src, '❌ Run this inside a server.');
+        return null;
+    }
+    const state = await getOrCreateActiveSeason(guildId, src.guild?.name);
+    if (!isAuctioneerOrAdmin(src, state.config.staffRoleId, state.config.auctioneerRoleId)) {
+        await replySource(src, '❌ Only **Auctioneers**, **Head Admins**, or **Owner** can manage Franchise Managers / Co-Managers.');
+        return null;
+    }
+    if (teamCodeHint) {
+        const code = resolveTeamCode(teamCodeHint);
+        if (code) {
+            const targetTeam = await prisma.franchiseTeam.findFirst({
+                where: { guildId, code },
+                orderBy: { createdAt: 'desc' },
+            });
+            if (targetTeam) {
+                const s = await prisma.leagueSeason.findUnique({ where: { id: targetTeam.seasonId } });
+                if (s)
+                    return { ...state, season: s };
+            }
+        }
     }
     return state;
 }
@@ -101,7 +129,7 @@ export async function cmdAdminRegistration(src, open, autoApprove) {
         (typeof autoApprove === 'boolean' ? ` (Auto-approve: **${autoApprove ? 'ON' : 'OFF'}**)` : ''));
 }
 export async function cmdAdminAssign(src, teamArg, userId) {
-    const state = await requireAdmin(src);
+    const state = await requireAuctioneerOrAdmin(src, teamArg);
     if (!state)
         return;
     const res = await assignTeamManager({
@@ -114,7 +142,7 @@ export async function cmdAdminAssign(src, teamArg, userId) {
     await replySource(src, res.message);
 }
 export async function cmdAdminSack(src, teamArg) {
-    const state = await requireAdmin(src);
+    const state = await requireAuctioneerOrAdmin(src, teamArg);
     if (!state)
         return;
     const res = await sackTeamManager({
@@ -126,7 +154,7 @@ export async function cmdAdminSack(src, teamArg) {
     await replySource(src, res.message);
 }
 export async function cmdAdminAssistant(src, teamArg, userId) {
-    const state = await requireAdmin(src);
+    const state = await requireAuctioneerOrAdmin(src, teamArg);
     if (!state)
         return;
     const res = await assignAssistantCoach({
@@ -271,6 +299,7 @@ export async function cmdAdminAdvisor(src, targetUserId, targetIsBot = false, mo
         targetIsBot,
         mode,
     });
+    invalidateStaffDirectoryCache(state.config.guildId);
     await replySource(src, { content: res.message, ephemeral: !res.success });
 }
 export async function cmdAdminFriendlyHost(src, targetUserId, targetIsBot = false, mode = 'toggle') {
@@ -284,6 +313,7 @@ export async function cmdAdminFriendlyHost(src, targetUserId, targetIsBot = fals
         targetIsBot,
         mode,
     });
+    invalidateStaffDirectoryCache(state.config.guildId);
     await replySource(src, { content: res.message, ephemeral: !res.success });
 }
 export async function cmdAdminFriendlyRole(src, roleId, roleName) {
@@ -295,6 +325,7 @@ export async function cmdAdminFriendlyRole(src, roleId, roleName) {
         roleId,
         roleName,
     });
+    invalidateStaffDirectoryCache(state.config.guildId);
     await replySource(src, { content: res.message });
 }
 export async function cmdAdminResetAuction(src) {
@@ -478,4 +509,54 @@ export async function cmdAdminNewspaper(src, enabled) {
     await replySource(src, nextVal
         ? '🗞️ **Vintage Newspaper Front Pages = ON!** Matchday Digests & Record Auction Sales will attach the Vintage Gazette front page.'
         : '📋 **Switched back to Previous Digest & Auction Cards (Vintage Newspaper = OFF)!** Re-enable anytime with `-newspaper on`.');
+}
+export async function cmdAdminAuctioneer(src, targetUserId, targetIsBot = false, mode = 'toggle') {
+    const state = await requireAdmin(src);
+    if (!state || !src.guild)
+        return;
+    const res = await toggleGuildAuctioneerRole({
+        guild: src.guild,
+        guildId: state.config.guildId,
+        targetUserId,
+        targetIsBot,
+        mode,
+    });
+    invalidateStaffDirectoryCache(state.config.guildId);
+    await replySource(src, { content: res.message, ephemeral: !res.success });
+}
+export async function cmdAdminAuctioneerRole(src, roleId, roleName) {
+    const state = await requireAdmin(src);
+    if (!state)
+        return;
+    const res = await bindAuctioneerRole({
+        guildId: state.config.guildId,
+        roleId,
+        roleName,
+    });
+    invalidateStaffDirectoryCache(state.config.guildId);
+    await replySource(src, res.message);
+}
+export async function cmdAdminAdvisorAllow(src, teamArg, enabled) {
+    const state = await requireAdmin(src);
+    if (!state)
+        return;
+    const code = resolveTeamCode(teamArg);
+    let targetSeasonId = state.season.id;
+    if (code) {
+        const t = await prisma.franchiseTeam.findFirst({
+            where: { guildId: state.config.guildId, code },
+            orderBy: { createdAt: 'desc' },
+        });
+        if (t)
+            targetSeasonId = t.seasonId;
+    }
+    const res = await setTeamAdvisorAccess({
+        seasonId: targetSeasonId,
+        actorId: getSourceUser(src).id,
+        isAdmin: true,
+        teamInput: teamArg,
+        channelId: src.channelId || undefined,
+        enabled,
+    });
+    await replySource(src, { content: res.message, ephemeral: !res.success });
 }

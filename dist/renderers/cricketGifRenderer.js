@@ -7,7 +7,7 @@ const req = createRequire(import.meta.url);
 const { GIFEncoder, quantize, applyPalette } = req('gifenc');
 const GIF_W = 560;
 const GIF_H = 360;
-const GIF_SCALE = 0.75; // Output 420x270 (44% fewer pixels & ~75% lower CPU/RAM on WispByte)
+const GIF_SCALE = 0.6; // Output 336x216 (keeps live over GIF CPU/RAM safely under WispByte limits)
 const OUT_W = Math.round(GIF_W * GIF_SCALE);
 const OUT_H = Math.round(GIF_H * GIF_SCALE);
 const TOP_BAR_H = 44;
@@ -31,7 +31,7 @@ const ACCENT_PALETTE_RGBS = [
 let cachedGroundGif = null;
 let sharedGifCanvas = null;
 let gifEncodeQueueTail = Promise.resolve();
-function yieldToEventLoop(delayMs = 8) {
+function yieldToEventLoop(delayMs = 12) {
     return new Promise((resolve) => setTimeout(resolve, delayMs));
 }
 function buildStableClipPalette(rgba) {
@@ -1053,14 +1053,14 @@ export async function renderCricketEventGif(input) {
         const ctx = canvas.getContext('2d');
         const ground = getGroundLayer(GIF_W, FIELD_H);
         const enc = GIFEncoder();
-        const frames = input.kind === 'DRS_REVIEW' ? 11 : 9;
-        await encodeCricketClipToEncoder(enc, ctx, ground, input, frames, 110, 820, null);
+        const frames = input.kind === 'DRS_REVIEW' ? 9 : 7;
+        await encodeCricketClipToEncoder(enc, ctx, ground, input, frames, 115, 820, null);
         enc.finish();
         return Buffer.from(enc.bytes());
     });
 }
 /**
- * Stitches key highlights of an over sequentially into a lightweight animated GIF reel
+ * Renders the top highlight clip of an over sequentially into a lightweight animated GIF
  * bounded strictly to keep CPU/RAM low on resource-constrained hosts.
  */
 export async function renderOverHighlightReelGif(clips) {
@@ -1072,16 +1072,8 @@ export async function renderOverHighlightReelGif(clips) {
         const ctx = canvas.getContext('2d');
         const ground = getGroundLayer(GIF_W, FIELD_H);
         const enc = GIFEncoder();
-        const capped = clips.slice(0, 2);
-        const clipFrames = 8;
-        let globalPalette = null;
-        for (let i = 0; i < capped.length; i++) {
-            if (i > 0) {
-                globalPalette = await drawReelTransitionSlate(enc, ctx, capped[i], i, capped.length, globalPalette);
-            }
-            const isLastClip = i === capped.length - 1;
-            globalPalette = await encodeCricketClipToEncoder(enc, ctx, ground, capped[i], clipFrames, 105, isLastClip ? 820 : 520, globalPalette);
-        }
+        const bestClip = clips[0];
+        await encodeCricketClipToEncoder(enc, ctx, ground, bestClip, 7, 115, 820, null);
         enc.finish();
         return Buffer.from(enc.bytes());
     });

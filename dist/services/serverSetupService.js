@@ -2,7 +2,7 @@ import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, EmbedBuilder
 import { prisma } from '../database/prisma.js';
 import { IPL_FRANCHISES, STADIUM_CHANNEL_SLUGS } from '../config/teams.js';
 import { getOrCreateActiveSeason } from './seasonService.js';
-import { findServerOnboardingRoles, syncAllSeasonBidders } from './registrationService.js';
+import { ensureAuctioneerRole, findServerOnboardingRoles, syncAllSeasonBidders } from './registrationService.js';
 import { buildTradeHubBoardEmbed } from './tradeService.js';
 import { invalidateAuctionHallCache } from '../utils/discordHelpers.js';
 const LEGACY_ROLE_NAMES = new Set([
@@ -403,6 +403,14 @@ export async function syncEftpServerStructure(opts) {
         hoist: false,
         mentionable: false,
         reason: 'CricVerse Friendly Host Role (can host fast friendlies without Head Admin)',
+    });
+    const auctioneerRole = await ensureRole(guild, {
+        name: '🔨 Auctioneer',
+        keywords: ['auctioneer'],
+        color: '#EAB308',
+        hoist: true,
+        mentionable: true,
+        reason: 'CricVerse Auctioneer Role (run live auctions & assign Managers/Co-Managers)',
     });
     const staffRoles = guild.roles.cache.filter((r) => ['head admin', 'admin', 'moderator', 'tournament mod'].some((k) => r.name.toLowerCase().includes(k)));
     const staffRoleRef = guild.roles.cache.find((r) => r.name.toLowerCase().includes('tournament mod')) ||
@@ -910,6 +918,7 @@ export async function syncEftpServerStructure(opts) {
             coachRoleId: coachRole?.id ?? null,
             bidderRoleId: bidderRole?.id ?? null,
             advisorRoleId: advisorRole?.id ?? null,
+            auctioneerRoleId: auctioneerRole?.id ?? null,
             friendlyRoleId: friendlyRole?.id ?? null,
             staffRoleId: staffRoleRef?.id ?? null,
         },
@@ -1100,71 +1109,91 @@ export async function ensureMissingSeasonChannelsOnBoot(client) {
                     await postLinkedOwnerGuideToChannel(guild, ownerConsoleCh).catch(() => { });
                 }
             }
-            if (hasCalendar && hasTrades && missingStadiumTeams.length === 0)
-                continue;
-            if (!hasTrades) {
-                await ensureGuildTradeChannel(guild).catch(() => { });
-            }
-            if (!hasCalendar) {
-                const matchCat = await ensureCategory(guild, '🏏 IPL SEASON & MATCHDAY', 'ipl season');
-                if (unverifiedRole) {
-                    await matchCat.permissionOverwrites
-                        .edit(unverifiedRole.id, { ViewChannel: false, SendMessages: false, AddReactions: false, Connect: false })
-                        .catch(() => { });
+            if (!hasCalendar || !hasTrades || missingStadiumTeams.length > 0) {
+                if (!hasTrades) {
+                    await ensureGuildTradeChannel(guild).catch(() => { });
                 }
-                const calCh = await ensureTextChannel(guild, {
-                    name: '『📅』calendar',
-                    slugMatch: ['calendar', 'season-calendar'],
-                    parentId: matchCat.id,
-                    topic: 'Official CricVerse Season Matchday Calendar, Group Draw & Playoff Schedule.',
-                });
-                if (unverifiedRole) {
-                    await calCh.permissionOverwrites
-                        .edit(unverifiedRole.id, { ViewChannel: false, SendMessages: false })
-                        .catch(() => { });
-                }
-                await calCh.permissionOverwrites.edit(guild.id, { SendMessages: false }).catch(() => { });
-                if (botId) {
-                    await calCh.permissionOverwrites
-                        .edit(botId, { ViewChannel: true, SendMessages: true, EmbedLinks: true, AttachFiles: true, ManageMessages: true })
-                        .catch(() => { });
-                }
-                await prisma.guildConfig.update({
-                    where: { guildId: guild.id },
-                    data: { calendarChannelId: calCh.id },
-                });
-            }
-            if (missingStadiumTeams.length > 0) {
-                const stadiumCat = await ensureCategory(guild, '🏟️ IPL STADIUMS', 'ipl stadiums');
-                if (unverifiedRole) {
-                    await stadiumCat.permissionOverwrites
-                        .edit(unverifiedRole.id, { ViewChannel: false, SendMessages: false, AddReactions: false, Connect: false })
-                        .catch(() => { });
-                }
-                for (const team of missingStadiumTeams) {
-                    const stSlug = STADIUM_CHANNEL_SLUGS[team.code] || `${team.code.toLowerCase()}-stadium`;
-                    const stChName = `🏟️┆${stSlug}`;
-                    const stTopic = `${team.emoji} ${team.name} Home Ground — ${team.homeVenue} (${team.homePitchType}) • Live matches broadcast here!`;
-                    const stCh = await ensureTextChannel(guild, {
-                        name: stChName,
-                        slugMatch: stSlug,
-                        parentId: stadiumCat.id,
-                        topic: stTopic,
+                if (!hasCalendar) {
+                    const matchCat = await ensureCategory(guild, '🏏 IPL SEASON & MATCHDAY', 'ipl season');
+                    if (unverifiedRole) {
+                        await matchCat.permissionOverwrites
+                            .edit(unverifiedRole.id, { ViewChannel: false, SendMessages: false, AddReactions: false, Connect: false })
+                            .catch(() => { });
+                    }
+                    const calCh = await ensureTextChannel(guild, {
+                        name: '『📅』calendar',
+                        slugMatch: ['calendar', 'season-calendar'],
+                        parentId: matchCat.id,
+                        topic: 'Official CricVerse Season Matchday Calendar, Group Draw & Playoff Schedule.',
                     });
                     if (unverifiedRole) {
-                        await stCh.permissionOverwrites
+                        await calCh.permissionOverwrites
                             .edit(unverifiedRole.id, { ViewChannel: false, SendMessages: false })
                             .catch(() => { });
                     }
-                    await prisma.franchiseTeam.update({
-                        where: { id: team.id },
-                        data: { stadiumChannelId: stCh.id },
+                    await calCh.permissionOverwrites.edit(guild.id, { SendMessages: false }).catch(() => { });
+                    if (botId) {
+                        await calCh.permissionOverwrites
+                            .edit(botId, { ViewChannel: true, SendMessages: true, EmbedLinks: true, AttachFiles: true, ManageMessages: true })
+                            .catch(() => { });
+                    }
+                    await prisma.guildConfig.update({
+                        where: { guildId: guild.id },
+                        data: { calendarChannelId: calCh.id },
                     });
                 }
+                if (missingStadiumTeams.length > 0) {
+                    const stadiumCat = await ensureCategory(guild, '🏟️ IPL STADIUMS', 'ipl stadiums');
+                    if (unverifiedRole) {
+                        await stadiumCat.permissionOverwrites
+                            .edit(unverifiedRole.id, { ViewChannel: false, SendMessages: false, AddReactions: false, Connect: false })
+                            .catch(() => { });
+                    }
+                    for (const team of missingStadiumTeams) {
+                        const stSlug = STADIUM_CHANNEL_SLUGS[team.code] || `${team.code.toLowerCase()}-stadium`;
+                        const stChName = `🏟️┆${stSlug}`;
+                        const stTopic = `${team.emoji} ${team.name} Home Ground — ${team.homeVenue} (${team.homePitchType}) • Live matches broadcast here!`;
+                        const stCh = await ensureTextChannel(guild, {
+                            name: stChName,
+                            slugMatch: stSlug,
+                            parentId: stadiumCat.id,
+                            topic: stTopic,
+                        });
+                        if (unverifiedRole) {
+                            await stCh.permissionOverwrites
+                                .edit(unverifiedRole.id, { ViewChannel: false, SendMessages: false })
+                                .catch(() => { });
+                        }
+                        await prisma.franchiseTeam.update({
+                            where: { id: team.id },
+                            data: { stadiumChannelId: stCh.id },
+                        });
+                    }
+                }
+                const { maybeAutoScheduleReadySeasonOnBoot, publishSeasonCalendarToChannel } = await import('./tournamentService.js');
+                await maybeAutoScheduleReadySeasonOnBoot(client, guild.id, season.id).catch(() => false);
+                await publishSeasonCalendarToChannel(client, guild.id, season.id).catch(() => { });
             }
-            const { maybeAutoScheduleReadySeasonOnBoot, publishSeasonCalendarToChannel } = await import('./tournamentService.js');
-            await maybeAutoScheduleReadySeasonOnBoot(client, guild.id, season.id).catch(() => false);
-            await publishSeasonCalendarToChannel(client, guild.id, season.id).catch(() => { });
+            // Ensure Auctioneer role & run sequential Multi-League auto-unlock + sync Registration Board
+            await ensureAuctioneerRole(guild, guild.id).catch(() => null);
+            const { checkAndAutoUnlockNextLeague, provisionLeagueDiscordSpace, syncRegistrationBoardForGuild, } = await import('./leagueUnlockService.js');
+            const extraSeasons = await prisma.leagueSeason.findMany({
+                where: { guildId: guild.id, leagueCode: { not: 'IPL' } },
+            });
+            for (const extra of extraSeasons) {
+                if (!extra.auctionChannelId || !guild.channels.cache.has(extra.auctionChannelId)) {
+                    await provisionLeagueDiscordSpace(guild, client, extra).catch(() => { });
+                }
+            }
+            const unlockRes = await checkAndAutoUnlockNextLeague({
+                guildId: guild.id,
+                guild,
+                client,
+                announce: true,
+            }).catch(() => ({ unlocked: false }));
+            if (!unlockRes.unlocked) {
+                await syncRegistrationBoardForGuild(guild, guild.id).catch(() => { });
+            }
         }
         catch {
             // Keep boot resilient across guilds with restrictive permissions

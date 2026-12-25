@@ -1662,8 +1662,8 @@ export async function runLiveInteractiveMatch(opts: {
   drsWaitMs?: number;
 }): Promise<{ finalEmbed: EmbedBuilder; sim: SimulatedMatchResult; resultThreadId: string | null }> {
   const { channel, homeTeam, awayTeam, venue } = opts;
-  const overDelay = opts.overDelayMs ?? 10_000;
-  const deathBallDelay = opts.deathBallDelayMs ?? 2_500;
+  const overDelay = Math.max(5_000, opts.overDelayMs ?? 11_000);
+  const deathBallDelay = Math.max(1_500, opts.deathBallDelayMs ?? 3_000);
   const inningsBreakWait = opts.inningsBreakMs ?? 15_000;
   const timeoutWaitMs = opts.timeoutWaitMs ?? 6_000;
   const drsWaitMs = opts.drsWaitMs ?? 12_000;
@@ -2286,7 +2286,15 @@ async function upsertCalendarMessageStack(
   const fetched = botId && calCh.messages?.fetch ? await calCh.messages.fetch({ limit: 35 }).catch(() => null) : null;
   const existingBotMsgs: any[] = fetched
     ? Array.from(fetched.values())
-        .filter((m: any) => m.author?.id === botId)
+        .filter((m: any) => {
+          if (m.author?.id !== botId) return false;
+          const title = String(m.embeds?.[0]?.title || '').toLowerCase();
+          // Never delete non-calendar messages when sharing a league Hub channel (trades, auction logs, etc.)
+          if (title && (title.includes('trade') || title.includes('sold') || title.includes('unsold') || title.includes('icon'))) {
+            return false;
+          }
+          return title.includes('calendar') || title.includes('fixtures') || title.includes('schedule') || title.includes('playoff') || !title;
+        })
         .sort((a: any, b: any) => a.createdTimestamp - b.createdTimestamp)
     : [];
 
@@ -2361,7 +2369,7 @@ export async function publishSeasonCalendarToChannel(
   ]);
   if (!season) return { ok: false };
 
-  let calChannelId = cfg?.calendarChannelId || null;
+  let calChannelId = season.calendarChannelId || cfg?.calendarChannelId || null;
   if (!calChannelId) {
     const guild = await client.guilds.fetch(guildId).catch(() => null);
     const matched = guild?.channels.cache.find(
@@ -2722,8 +2730,19 @@ export async function autoScheduleEverythingForSeason(opts: {
     };
   }
 
-  const hourIst = opts.kickoffHourIst ?? season.dailyKickoffHourIst ?? 19;
-  const minIst = opts.kickoffMinIst ?? season.dailyKickoffMinIst ?? 30;
+  let hourIst = opts.kickoffHourIst ?? season.dailyKickoffHourIst ?? 19;
+  let minIst = opts.kickoffMinIst ?? season.dailyKickoffMinIst ?? 30;
+  // Stagger default kickoff time for secondary leagues (SA20, BBL, PSL...) so daily matchdays don't collide at 19:30 IST
+  if (opts.kickoffHourIst === undefined && (season.leagueCode || 'IPL') !== 'IPL') {
+    const otherActiveCount = await prisma.leagueSeason.count({
+      where: { guildId: opts.guildId, id: { not: season.id }, status: { not: 'COMPLETED' } },
+    });
+    if (otherActiveCount > 0) {
+      const totalMins = (hourIst * 60 + minIst + otherActiveCount * 90) % (24 * 60);
+      hourIst = Math.floor(totalMins / 60);
+      minIst = totalMins % 60;
+    }
+  }
   const dayIntervalMins = Math.max(60, Math.round(opts.intervalMins ?? 1440));
   let firstStartAt: Date;
   if (opts.startInMins !== undefined) {
@@ -3293,15 +3312,29 @@ async function postOfficialResultSummaryFeed(opts: {
   stage: string;
   embed: EmbedBuilder;
 }): Promise<void> {
-  const guild = await opts.client.guilds.fetch(opts.guildId).catch(() => null);
+  const [guild, season] = await Promise.all([
+    opts.client.guilds.fetch(opts.guildId).catch(() => null),
+    prisma.leagueSeason.findUnique({
+      where: { id: opts.seasonId },
+      select: { leagueCode: true, calendarChannelId: true, matchChannelId: true },
+    }),
+  ]);
   if (!guild) return;
-  const resultsCh = guild.channels.cache.find(
-    (c) =>
-      c.isTextBased() &&
-      ['fixtures-and-results', 'results', 'match-results'].includes(
-        c.name.toLowerCase().replace(/[^a-z0-9-]+/g, '').replace(/^-+|-+$/g, '')
-      )
-  );
+
+  const isPrimaryIpl = (season?.leagueCode || 'IPL') === 'IPL';
+  let resultsCh: any = null;
+  if (!isPrimaryIpl && season?.calendarChannelId && season.calendarChannelId !== opts.stadiumChannelId) {
+    resultsCh = guild.channels.cache.get(season.calendarChannelId) ?? null;
+  }
+  if (!resultsCh) {
+    resultsCh = guild.channels.cache.find(
+      (c) =>
+        c.isTextBased() &&
+        ['fixtures-and-results', 'results', 'match-results'].includes(
+          c.name.toLowerCase().replace(/[^a-z0-9-]+/g, '').replace(/^-+|-+$/g, '')
+        )
+    );
+  }
   if (resultsCh && 'send' in resultsCh && resultsCh.id !== opts.stadiumChannelId) {
     const noteParts: string[] = [];
     if (opts.matchNumber && opts.stadiumChannelId) {

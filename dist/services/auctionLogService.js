@@ -5,7 +5,15 @@ import { formatLakhs, formatPlayerRoleTag } from '../utils/formatters.js';
 export function normalizeTrackerChannelName(name) {
     return name.replace(/[^a-zA-Z0-9-]+/g, '').toLowerCase();
 }
-export async function resolveAuctionTrackerChannelId(client, guildId) {
+export async function resolveAuctionTrackerChannelId(client, guildId, seasonId) {
+    if (seasonId) {
+        const season = await prisma.leagueSeason.findUnique({
+            where: { id: seasonId },
+            select: { auctionLogChannelId: true },
+        });
+        if (season?.auctionLogChannelId)
+            return season.auctionLogChannelId;
+    }
     const cfg = await prisma.guildConfig.findUnique({
         where: { guildId },
         select: { auctionLogChannelId: true },
@@ -25,9 +33,9 @@ export async function resolveAuctionTrackerChannelId(client, guildId) {
     }
     return null;
 }
-async function postToTracker(client, guildId, embed) {
+async function postToTracker(client, guildId, embed, seasonId) {
     try {
-        const chId = await resolveAuctionTrackerChannelId(client, guildId);
+        const chId = await resolveAuctionTrackerChannelId(client, guildId, seasonId);
         if (!chId)
             return;
         const ch = (await client.channels.fetch(chId).catch(() => null));
@@ -51,7 +59,7 @@ export async function logSoldTrackerEvent(opts) {
         `**Purse Left:** **${formatLakhs(opts.remainingPurseLakhs)}** • **Squad:** **${opts.squadCount}/${opts.maxSquadSize}**` +
         (opts.rtmEnabled ? ` • **🪪 RTM Left:** **${opts.rtmCardsLeft}**` : ''))
         .setTimestamp();
-    await postToTracker(opts.client, opts.guildId, embed);
+    await postToTracker(opts.client, opts.guildId, embed, opts.seasonId);
 }
 export async function logUnsoldTrackerEvent(opts) {
     const setLabel = AUCTION_SET_LABELS[opts.player.auctionSet] || opts.player.auctionSet;
@@ -62,7 +70,7 @@ export async function logUnsoldTrackerEvent(opts) {
         `**Origin:** ${opts.player.isOverseas ? `✈️ ${opts.player.country}` : '🇮🇳 India'} • **Base Price:** **${formatLakhs(opts.player.basePriceLakhs)}**\n` +
         `→ Moved to **Unsold Pool**`)
         .setTimestamp();
-    await postToTracker(opts.client, opts.guildId, embed);
+    await postToTracker(opts.client, opts.guildId, embed, opts.seasonId);
 }
 export async function logRetentionTrackerEvent(opts) {
     const embed = new EmbedBuilder()
@@ -131,5 +139,5 @@ export async function logTradeTrackerEvent(opts) {
         `\n**Purse Left:** ${opts.proposer.code} **${formatLakhs(opts.proposerRemLakhs)}** • ${opts.target.code} **${formatLakhs(opts.targetRemLakhs)}**`)
         .setFooter({ text: `Trade ID: ${opts.tradeId}` })
         .setTimestamp();
-    await postToTracker(opts.client, opts.guildId, embed);
+    await postToTracker(opts.client, opts.guildId, embed, opts.seasonId);
 }

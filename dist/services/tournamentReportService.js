@@ -529,7 +529,7 @@ export async function onOfficialMatchCompletedPostHooks(opts) {
     if (!season)
         return;
     const [standingsCh, announcementsCh] = await Promise.all([
-        resolveChannelByIdOrSlugs(opts.client, opts.guildId, cfg?.standingsChannelId, ['points-table-and-caps', 'points-table']),
+        resolveChannelByIdOrSlugs(opts.client, opts.guildId, season.standingsChannelId || cfg?.standingsChannelId, ['points-table-and-caps', 'points-table']),
         resolveChannelByIdOrSlugs(opts.client, opts.guildId, cfg?.announcementChannelId, ['announcements']),
     ]);
     // 1) Check if all scheduled matches in this Matchday are finished -> Auto-post Table + Caps + POTD + Digest!

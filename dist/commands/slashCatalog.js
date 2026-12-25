@@ -1,12 +1,12 @@
 import crypto from 'node:crypto';
 import { ChannelType, PermissionFlagsBits, REST, Routes, SlashCommandBuilder, } from 'discord.js';
-import { IPL_FRANCHISES } from '../config/teams.js';
+import { LEAGUE_CATALOG } from '../config/teams.js';
 import { AUCTION_SET_LABELS, AUCTION_SET_ORDER } from '../config/constants.js';
 import { prisma } from '../database/prisma.js';
 import { logger } from '../utils/logger.js';
-const TEAM_CHOICES = IPL_FRANCHISES.map((f) => ({
-    name: `${f.code} — ${f.name}`,
-    value: f.code,
+const LEAGUE_CHOICES = LEAGUE_CATALOG.map((l) => ({
+    name: `${l.emoji} ${l.shortName} — ${l.name}`.slice(0, 100),
+    value: l.code,
 }));
 const SET_CHOICES = AUCTION_SET_ORDER.map((k) => ({
     name: AUCTION_SET_LABELS[k] || k,
@@ -17,6 +17,9 @@ export function buildSlashCommands() {
         new SlashCommandBuilder()
             .setName('help')
             .setDescription('View all CricVerse IPL Simulator commands'),
+        new SlashCommandBuilder()
+            .setName('staff')
+            .setDescription('See who holds Head Admin, Auctioneer, Advisor & Friendly Host roles for help (5m cooldown)'),
         new SlashCommandBuilder()
             .setName('guide')
             .setDescription('Open CricVerse Beginner Guide, 60-Second Quick Start & Chapter Directory')
@@ -32,29 +35,76 @@ export function buildSlashCommands() {
         new SlashCommandBuilder()
             .setName('register')
             .setDescription('Apply to become Manager of an IPL Franchise')
-            .addStringOption((o) => o.setName('team').setDescription('Choose an IPL franchise').setRequired(true).addChoices(...TEAM_CHOICES))
+            .addStringOption((o) => o.setName('team').setDescription('Choose an IPL franchise').setRequired(true).setAutocomplete(true))
             .addStringOption((o) => o.setName('note').setDescription('Why should you manage this franchise?').setRequired(false)),
         new SlashCommandBuilder()
             .setName('teams')
-            .setDescription('View all IPL Franchises, managers, squad counts & purses'),
+            .setDescription('View Franchises, managers, squad counts & purses for a league')
+            .addStringOption((o) => o
+            .setName('league')
+            .setDescription('League to inspect (defaults to channel/active league)')
+            .setRequired(false)
+            .addChoices(...LEAGUE_CHOICES)),
+        new SlashCommandBuilder()
+            .setName('league')
+            .setDescription('World T20 Leagues (IPL, SA20, BBL, PSL, CPL, ILT20, Hundred, MLC) — status, unlock & staffing')
+            .addSubcommand((sc) => sc.setName('list').setDescription('View all 8 World T20 leagues, manager counts & automatic 1-at-a-time unlock status'))
+            .addSubcommand((sc) => sc
+            .setName('unlock')
+            .setDescription('[Owner/Admin] Manually unlock the next sequential league (or a specific league)')
+            .addStringOption((o) => o
+            .setName('league')
+            .setDescription('Optional specific league to unlock early')
+            .setRequired(false)
+            .addChoices(...LEAGUE_CHOICES)))
+            .addSubcommand((sc) => sc
+            .setName('switch')
+            .setDescription('[Owner/Admin] Switch default server league focus to an unlocked league')
+            .addStringOption((o) => o
+            .setName('league')
+            .setDescription('Unlocked league code')
+            .setRequired(true)
+            .addChoices(...LEAGUE_CHOICES)))
+            .addSubcommand((sc) => sc
+            .setName('autounlock')
+            .setDescription('[Owner/Admin] Toggle automatic 1-at-a-time league unlock when a league reaches 100% managers')
+            .addBooleanOption((o) => o.setName('enabled').setDescription('True = auto-unlock next league on fill, False = manual unlock').setRequired(false)))
+            .addSubcommand((sc) => sc
+            .setName('setup')
+            .setDescription('[Owner/Admin] Provision or repair Discord channels & War Rooms for a league')
+            .addStringOption((o) => o
+            .setName('league')
+            .setDescription('League to provision (defaults to active/channel league)')
+            .setRequired(false)
+            .addChoices(...LEAGUE_CHOICES)))
+            .addSubcommand((sc) => sc
+            .setName('assign')
+            .setDescription('[Auctioneer/Admin] Assign a Discord user as Manager of any unlocked franchise')
+            .addStringOption((o) => o.setName('team').setDescription('Franchise team code (autocomplete across leagues)').setRequired(true).setAutocomplete(true))
+            .addUserOption((o) => o.setName('user').setDescription('User to assign as Manager').setRequired(true)))
+            .addSubcommand((sc) => sc
+            .setName('sack')
+            .setDescription('[Auctioneer/Admin] Remove the Manager of any unlocked franchise')
+            .addStringOption((o) => o.setName('team').setDescription('Franchise team code (autocomplete across leagues)').setRequired(true).setAutocomplete(true))),
         new SlashCommandBuilder()
             .setName('team')
             .setDescription('View rich Franchise Info Card with Logo, Stadium, Purse, Record & Stars')
-            .addStringOption((o) => o.setName('team').setDescription('Team code (defaults to your franchise)').setRequired(false).addChoices(...TEAM_CHOICES)),
+            .addStringOption((o) => o.setName('team').setDescription('Team code (defaults to your franchise)').setRequired(false).setAutocomplete(true)),
         new SlashCommandBuilder()
             .setName('retain')
             .setDescription('Retain a previous-season player for your franchise (or omit player to check eligible players)')
             .addStringOption((o) => o.setName('player').setDescription('Player name to retain').setRequired(false))
             .addStringOption((o) => o.setName('price').setDescription('Optional custom price (e.g. 18cr, 75l)').setRequired(false))
-            .addStringOption((o) => o.setName('team').setDescription('Franchise (defaults to your team)').setRequired(false).addChoices(...TEAM_CHOICES)),
+            .addStringOption((o) => o.setName('team').setDescription('Franchise (defaults to your team)').setRequired(false).setAutocomplete(true)),
         new SlashCommandBuilder()
             .setName('release')
             .setDescription('Release a retained player back to the auction pool (before lock)')
             .addStringOption((o) => o.setName('player').setDescription('Player name to release').setRequired(true))
-            .addStringOption((o) => o.setName('team').setDescription('Admin override: team code').setRequired(false).addChoices(...TEAM_CHOICES)),
+            .addStringOption((o) => o.setName('team').setDescription('Admin override: team code').setRequired(false).setAutocomplete(true)),
         new SlashCommandBuilder()
             .setName('retentions')
-            .setDescription('View the full Mega Retention List across all IPL teams'),
+            .setDescription('View the full Mega Retention List across a league')
+            .addStringOption((o) => o.setName('league').setDescription('Optional league override').setRequired(false).addChoices(...LEAGUE_CHOICES)),
         new SlashCommandBuilder()
             .setName('retainables')
             .setDescription('See which previous-season players your team (or any franchise) can retain & ₹ prices')
@@ -62,28 +112,28 @@ export function buildSlashCommands() {
             .setName('team')
             .setDescription('Franchise to inspect (defaults to your team)')
             .setRequired(false)
-            .addChoices(...TEAM_CHOICES)),
+            .setAutocomplete(true)),
         new SlashCommandBuilder()
             .setName('icon')
             .setDescription('Draft 1 calibrated 91–92 OVR Franchise Icon Legend from your team career history')
             .addSubcommand((sc) => sc
             .setName('list')
             .setDescription('Browse all 12 franchise Icon lists or view granular 0–100 ratings for one team')
-            .addStringOption((o) => o.setName('team').setDescription('Optional specific franchise').setRequired(false).addChoices(...TEAM_CHOICES)))
+            .addStringOption((o) => o.setName('team').setDescription('Optional specific franchise').setRequired(false).setAutocomplete(true)))
             .addSubcommand((sc) => sc
             .setName('pick')
             .setDescription('Draft or swap your franchise Icon Legend (1 per team, 91–92 OVR)')
             .addStringOption((o) => o.setName('player').setDescription('Icon Legend name (omit to view list)').setRequired(false))
-            .addStringOption((o) => o.setName('team').setDescription('Admin override: franchise code').setRequired(false).addChoices(...TEAM_CHOICES)))
+            .addStringOption((o) => o.setName('team').setDescription('Admin override: franchise code').setRequired(false).setAutocomplete(true)))
             .addSubcommand((sc) => sc
             .setName('change')
             .setDescription('Swap/change your franchise Icon Legend to another legend on your list')
             .addStringOption((o) => o.setName('player').setDescription('New Icon Legend name (omit to view list)').setRequired(false))
-            .addStringOption((o) => o.setName('team').setDescription('Admin override: franchise code').setRequired(false).addChoices(...TEAM_CHOICES)))
+            .addStringOption((o) => o.setName('team').setDescription('Admin override: franchise code').setRequired(false).setAutocomplete(true)))
             .addSubcommand((sc) => sc
             .setName('release')
             .setDescription('Release your drafted Icon Legend while Icon changes are toggled ON')
-            .addStringOption((o) => o.setName('team').setDescription('Admin override: franchise code').setRequired(false).addChoices(...TEAM_CHOICES)))
+            .addStringOption((o) => o.setName('team').setDescription('Admin override: franchise code').setRequired(false).setAutocomplete(true)))
             .addSubcommand((sc) => sc.setName('board').setDescription('View all 12 franchises’ drafted Icon Legends'))
             .addSubcommand((sc) => sc
             .setName('toggle')
@@ -122,17 +172,23 @@ export function buildSlashCommands() {
             .setName('mode')
             .setDescription('Auction only manager-picked players or full pool')
             .setRequired(false)
-            .addChoices({ name: 'Picked Players Only (Default)', value: 'picked' }, { name: 'All Pool Players', value: 'all' })))
-            .addSubcommand((sc) => sc.setName('stop').setDescription('Stop continuous auction loop & pause current lot'))
+            .addChoices({ name: 'Picked Players Only (Default)', value: 'picked' }, { name: 'All Pool Players', value: 'all' }))
+            .addStringOption((o) => o.setName('league').setDescription('Optional league override (defaults to channel league)').setRequired(false).addChoices(...LEAGUE_CHOICES)))
+            .addSubcommand((sc) => sc
+            .setName('stop')
+            .setDescription('Stop continuous auction loop & pause current lot')
+            .addStringOption((o) => o.setName('league').setDescription('Optional league override').setRequired(false).addChoices(...LEAGUE_CHOICES)))
             .addSubcommand((sc) => sc
             .setName('continue')
             .setDescription('Continue a paused or stopped auction (resumes current lot + auto-advance)')
-            .addStringOption((o) => o.setName('set').setDescription('Optional specific auction set').setRequired(false).addChoices(...SET_CHOICES)))
+            .addStringOption((o) => o.setName('set').setDescription('Optional specific auction set').setRequired(false).addChoices(...SET_CHOICES))
+            .addStringOption((o) => o.setName('league').setDescription('Optional league override').setRequired(false).addChoices(...LEAGUE_CHOICES)))
             .addSubcommand((sc) => sc
             .setName('next')
             .setDescription('Bring a single player (or specific set/player) onto the auction block')
             .addStringOption((o) => o.setName('player').setDescription('Specific player name').setRequired(false).setAutocomplete(true))
-            .addStringOption((o) => o.setName('set').setDescription('Specific auction set').setRequired(false).addChoices(...SET_CHOICES)))
+            .addStringOption((o) => o.setName('set').setDescription('Specific auction set').setRequired(false).addChoices(...SET_CHOICES))
+            .addStringOption((o) => o.setName('league').setDescription('Optional league override').setRequired(false).addChoices(...LEAGUE_CHOICES)))
             .addSubcommand((sc) => sc
             .setName('player')
             .setDescription('[Admin] Auction any specific unowned/unsold player right now (type name or open picker)')
@@ -148,7 +204,7 @@ export function buildSlashCommands() {
             .setName('target')
             .setDescription('manager, assistant (Co-Manager), or mention @Co-Manager')
             .setRequired(false))
-            .addStringOption((o) => o.setName('team').setDescription('Admin override: team code').setRequired(false).addChoices(...TEAM_CHOICES)))
+            .addStringOption((o) => o.setName('team').setDescription('Admin override: team code').setRequired(false).setAutocomplete(true)))
             .addSubcommand((sc) => sc
             .setName('roomlock')
             .setDescription('Lock Auction Hall permissions to @Auction Bidder only (Admin)')
@@ -172,20 +228,20 @@ export function buildSlashCommands() {
             .setName('helper')
             .setDescription('Smart AI Auction Strategist: squad gaps, ₹20L/slot reserve cap & bid verdicts')
             .addStringOption((o) => o.setName('player').setDescription('Optional specific player name to evaluate').setRequired(false))
-            .addStringOption((o) => o.setName('team').setDescription('Admin / Advisor: inspect a specific franchise').setRequired(false).addChoices(...TEAM_CHOICES)))
+            .addStringOption((o) => o.setName('team').setDescription('Admin / Advisor: inspect a specific franchise').setRequired(false).setAutocomplete(true)))
             .addSubcommand((sc) => sc
             .setName('nominate')
             .setDescription('Pick up to 5 Unsold players per team for post-pool Re-Auction (omit player for UI picker)')
             .addStringOption((o) => o.setName('player').setDescription('Player name, "auto", "clear", or "board"').setRequired(false))
             .addBooleanOption((o) => o.setName('remove').setDescription('Remove this player from your Unsold nominations').setRequired(false))
-            .addStringOption((o) => o.setName('team').setDescription('Admin override: team code').setRequired(false).addChoices(...TEAM_CHOICES)))
+            .addStringOption((o) => o.setName('team').setDescription('Admin override: team code').setRequired(false).setAutocomplete(true)))
             .addSubcommand((sc) => sc
             .setName('pick')
             .setDescription('Pick players you want from each pool so ONLY picked players appear in auction')
             .addStringOption((o) => o.setName('pool').setDescription('Optional pool to open').setRequired(false).addChoices(...SET_CHOICES))
             .addStringOption((o) => o.setName('player').setDescription('Or type a player name (or "board" / "clear")').setRequired(false))
             .addBooleanOption((o) => o.setName('remove').setDescription('Remove this player from your pool picks').setRequired(false))
-            .addStringOption((o) => o.setName('team').setDescription('Admin override: team code').setRequired(false).addChoices(...TEAM_CHOICES)))
+            .addStringOption((o) => o.setName('team').setDescription('Admin override: team code').setRequired(false).setAutocomplete(true)))
             .addSubcommand((sc) => sc
             .setName('poolmode')
             .setDescription('Switch whether pools run only manager-picked players or all players (Admin)')
@@ -208,24 +264,25 @@ export function buildSlashCommands() {
             .addStringOption((o) => o.setName('pool').setDescription('Optional specific auction pool').setRequired(false).addChoices(...SET_CHOICES))),
         new SlashCommandBuilder()
             .setName('pools')
-            .setDescription('View all 18 IPL Auction Pools and see which players are in each pool')
-            .addStringOption((o) => o.setName('pool').setDescription('Optional specific pool to inspect').setRequired(false).addChoices(...SET_CHOICES)),
+            .setDescription('View all Auction Pools and see which players are in each pool')
+            .addStringOption((o) => o.setName('pool').setDescription('Optional specific pool to inspect').setRequired(false).addChoices(...SET_CHOICES))
+            .addStringOption((o) => o.setName('league').setDescription('Optional league override').setRequired(false).addChoices(...LEAGUE_CHOICES)),
         new SlashCommandBuilder()
             .setName('bid')
             .setDescription('Place a bid (or simply type a number like 2, 4.5, 75l in #auction-hall)')
             .addStringOption((o) => o.setName('amount').setDescription('Bid amount (e.g. 2, 4.5, 75l, 2cr)').setRequired(false))
-            .addStringOption((o) => o.setName('team').setDescription('Admin override: team code').setRequired(false).addChoices(...TEAM_CHOICES)),
+            .addStringOption((o) => o.setName('team').setDescription('Admin override: team code').setRequired(false).setAutocomplete(true)),
         new SlashCommandBuilder()
             .setName('squad')
             .setDescription('Inspect a franchise squad, roles, overseas slots & purse')
-            .addStringOption((o) => o.setName('team').setDescription('Team code (defaults to your team)').setRequired(false).addChoices(...TEAM_CHOICES)),
+            .addStringOption((o) => o.setName('team').setDescription('Team code (defaults to your team)').setRequired(false).setAutocomplete(true)),
         new SlashCommandBuilder()
             .setName('trade')
             .setDescription('IPL Trade Window — Propose, inspect & accept player swaps or cash deals')
             .addSubcommand((sc) => sc
             .setName('propose')
             .setDescription('Send an official trade proposal to another IPL franchise (posts in #player-trades)')
-            .addStringOption((o) => o.setName('team').setDescription('Target franchise to trade with').setRequired(true).addChoices(...TEAM_CHOICES))
+            .addStringOption((o) => o.setName('team').setDescription('Target franchise to trade with').setRequired(true).setAutocomplete(true))
             .addStringOption((o) => o
             .setName('give')
             .setDescription('Comma-separated player(s) you give (omit or "none" for All-Cash buyout)')
@@ -242,7 +299,7 @@ export function buildSlashCommands() {
             .addSubcommand((sc) => sc
             .setName('list')
             .setDescription('View pending and completed IPL trades')
-            .addStringOption((o) => o.setName('team').setDescription('Filter by team code').setRequired(false).addChoices(...TEAM_CHOICES)))
+            .addStringOption((o) => o.setName('team').setDescription('Filter by team code').setRequired(false).setAutocomplete(true)))
             .addSubcommand((sc) => sc
             .setName('accept')
             .setDescription('Accept a pending trade offer sent to your franchise')
@@ -261,7 +318,7 @@ export function buildSlashCommands() {
             .addSubcommand((sc) => sc
             .setName('panel')
             .setDescription('Open interactive Co-Manager & Work Distribution Hub')
-            .addStringOption((o) => o.setName('team').setDescription('Admin override: team code').setRequired(false).addChoices(...TEAM_CHOICES)))
+            .addStringOption((o) => o.setName('team').setDescription('Admin override: team code').setRequired(false).setAutocomplete(true)))
             .addSubcommand((sc) => sc
             .setName('assign')
             .setDescription('Appoint a server member as your Franchise Co-Manager (grants War Room & Role)')
@@ -271,7 +328,7 @@ export function buildSlashCommands() {
             .setDescription('Initial work preset to assign')
             .setRequired(false)
             .addChoices({ name: '🤝 Full Co-Manager (Retentions + Lineup + Tactics)', value: 'FULL' }, { name: '🔨 Auction & Retentions Lead (+ @Auction Bidder)', value: 'AUCTION' }, { name: '🧠 Tactics & Matchday Coach (Pre-Plan + Live Controls)', value: 'TACTICS' }, { name: '📋 Lineup & Squad Director (XI + Retentions + C/VC/WK)', value: 'LINEUP' }))
-            .addStringOption((o) => o.setName('team').setDescription('Admin override: team code').setRequired(false).addChoices(...TEAM_CHOICES)))
+            .addStringOption((o) => o.setName('team').setDescription('Admin override: team code').setRequired(false).setAutocomplete(true)))
             .addSubcommand((sc) => sc
             .setName('work')
             .setDescription('Change an existing Co-Manager’s assigned work preset')
@@ -281,20 +338,25 @@ export function buildSlashCommands() {
             .setDescription('Work preset to assign')
             .setRequired(true)
             .addChoices({ name: '🤝 Full Co-Manager (Retentions + Lineup + Tactics)', value: 'FULL' }, { name: '🔨 Auction & Retentions Lead (+ @Auction Bidder)', value: 'AUCTION' }, { name: '🧠 Tactics & Matchday Coach (Pre-Plan + Live Controls)', value: 'TACTICS' }, { name: '📋 Lineup & Squad Director (XI + Retentions + C/VC/WK)', value: 'LINEUP' }))
-            .addStringOption((o) => o.setName('team').setDescription('Admin override: team code').setRequired(false).addChoices(...TEAM_CHOICES)))
+            .addStringOption((o) => o.setName('team').setDescription('Admin override: team code').setRequired(false).setAutocomplete(true)))
             .addSubcommand((sc) => sc
             .setName('remove')
             .setDescription('Remove a Co-Manager from your franchise and revoke War Room access')
             .addUserOption((o) => o.setName('user').setDescription('Co-Manager to remove').setRequired(true))
-            .addStringOption((o) => o.setName('team').setDescription('Admin override: team code').setRequired(false).addChoices(...TEAM_CHOICES)))
-            .addSubcommand((sc) => sc.setName('leave').setDescription('Step down voluntarily from your Co-Manager position')),
+            .addStringOption((o) => o.setName('team').setDescription('Admin override: team code').setRequired(false).setAutocomplete(true)))
+            .addSubcommand((sc) => sc.setName('leave').setDescription('Step down voluntarily from your Co-Manager position'))
+            .addSubcommand((sc) => sc
+            .setName('advisor')
+            .setDescription('[Manager/Owner] Grant or revoke @Advisor permission to edit Playing XI & Tactics')
+            .addBooleanOption((o) => o.setName('enabled').setDescription('True = allow Advisors to edit XI & Tactics, False = view-only (omit to toggle)').setRequired(false))
+            .addStringOption((o) => o.setName('team').setDescription('Franchise team (defaults to War Room or your franchise)').setRequired(false).setAutocomplete(true))),
         new SlashCommandBuilder()
             .setName('lineup')
             .setDescription('Manage your Playing XI, Batting Order, Impact Subs, Captain, VC & WK')
             .addSubcommand((sc) => sc
             .setName('view')
             .setDescription('View Playing XI & Impact Subs broadcast graphic')
-            .addStringOption((o) => o.setName('team').setDescription('Team code').setRequired(false).addChoices(...TEAM_CHOICES)))
+            .addStringOption((o) => o.setName('team').setDescription('Team code').setRequired(false).setAutocomplete(true)))
             .addSubcommand((sc) => sc
             .setName('builder')
             .setDescription('Interactive click-and-pick XI, Batting Order & C/VC/WK Builder (no typing!)')
@@ -303,20 +365,20 @@ export function buildSlashCommands() {
             .setDescription('Opening tab (Pick 11, Batting Order, or C/VC/WK & Subs)')
             .setRequired(false)
             .addChoices({ name: '✅ Pick 11 Players', value: 'XI' }, { name: '↕️ Drag / Set Batting Order (#1–#11)', value: 'ORDER' }, { name: '👑 Captain, VC, WK & Impact Subs', value: 'ROLES' }))
-            .addStringOption((o) => o.setName('team').setDescription('Admin override: team').setRequired(false).addChoices(...TEAM_CHOICES)))
+            .addStringOption((o) => o.setName('team').setDescription('Admin override: team').setRequired(false).setAutocomplete(true)))
             .addSubcommand((sc) => sc
             .setName('order')
             .setDescription('Quickly reorder Playing XI Batting Positions (#1–#11) with dropdowns & buttons')
-            .addStringOption((o) => o.setName('team').setDescription('Admin override: team').setRequired(false).addChoices(...TEAM_CHOICES)))
+            .addStringOption((o) => o.setName('team').setDescription('Admin override: team').setRequired(false).setAutocomplete(true)))
             .addSubcommand((sc) => sc
             .setName('auto')
             .setDescription('Auto-pick the strongest balanced Playing XI (max 4 OS in XI, 5th allowed as Impact Player)')
-            .addStringOption((o) => o.setName('team').setDescription('Admin override: team').setRequired(false).addChoices(...TEAM_CHOICES)))
+            .addStringOption((o) => o.setName('team').setDescription('Admin override: team').setRequired(false).setAutocomplete(true)))
             .addSubcommand((sc) => sc
             .setName('set')
             .setDescription('(Advanced CSV) Set exact 11-player batting order with comma-separated names')
             .addStringOption((o) => o.setName('players').setDescription('11 comma-separated player names').setRequired(true))
-            .addStringOption((o) => o.setName('team').setDescription('Admin override: team').setRequired(false).addChoices(...TEAM_CHOICES)))
+            .addStringOption((o) => o.setName('team').setDescription('Admin override: team').setRequired(false).setAutocomplete(true)))
             .addSubcommand((sc) => sc
             .setName('captain')
             .setDescription('Appoint team Captain (C)')
@@ -342,7 +404,7 @@ export function buildSlashCommands() {
             .addSubcommand((sc) => sc
             .setName('squad')
             .setDescription('Analyze your Playing XI + Impact Subs, get exact player instructions & spot mistakes')
-            .addStringOption((o) => o.setName('team').setDescription('Optional team code (defaults to your franchise)').setRequired(false).addChoices(...TEAM_CHOICES))
+            .addStringOption((o) => o.setName('team').setDescription('Optional team code (defaults to your franchise)').setRequired(false).setAutocomplete(true))
             .addStringOption((o) => o
             .setName('pitch')
             .setDescription('Optional pitch type to optimize against')
@@ -352,7 +414,7 @@ export function buildSlashCommands() {
             .setName('match')
             .setDescription('Analyze a completed match or latest friendly: mistakes made & opponent buffs')
             .addIntegerOption((o) => o.setName('number').setDescription('Optional Match # (defaults to your latest game/friendly)').setRequired(false).setMinValue(1))
-            .addStringOption((o) => o.setName('team').setDescription('Optional team perspective').setRequired(false).addChoices(...TEAM_CHOICES)))
+            .addStringOption((o) => o.setName('team').setDescription('Optional team perspective').setRequired(false).setAutocomplete(true)))
             .addSubcommand((sc) => sc
             .setName('apply')
             .setDescription('1-click apply AI recommended Player Plans, Phase Fields/Lines & Smart 20 Overs')
@@ -361,7 +423,7 @@ export function buildSlashCommands() {
             .setDescription('Optional pitch condition to tailor batting tempos')
             .setRequired(false)
             .addChoices({ name: 'Flat Batting Highway', value: 'FLAT_HIGHWAY' }, { name: 'Pace & Bounce Deck', value: 'PACE_BOUNCE' }, { name: 'Dry Spin Turner', value: 'SPIN_TURNER' }, { name: 'Balanced Surface', value: 'BALANCED' }))
-            .addStringOption((o) => o.setName('team').setDescription('Optional team override (Admin)').setRequired(false).addChoices(...TEAM_CHOICES))),
+            .addStringOption((o) => o.setName('team').setDescription('Optional team override (Admin)').setRequired(false).setAutocomplete(true))),
         new SlashCommandBuilder()
             .setName('schedule')
             .setDescription('View IPL fixtures, groups & bracket (generate/playoffs: Head Admin & Owner only)')
@@ -381,7 +443,7 @@ export function buildSlashCommands() {
             .setName('list')
             .setDescription('View fixtures by Matchday (default: current Matchday) or filter by team')
             .addIntegerOption((o) => o.setName('matchday').setDescription('Specific matchday number (e.g. 1)').setRequired(false))
-            .addStringOption((o) => o.setName('team').setDescription('Filter full schedule for one franchise').setRequired(false).addChoices(...TEAM_CHOICES)))
+            .addStringOption((o) => o.setName('team').setDescription('Filter full schedule for one franchise').setRequired(false).setAutocomplete(true)))
             .addSubcommand((sc) => sc
             .setName('results')
             .setDescription('View completed match results (optional matchday filter)')
@@ -427,7 +489,7 @@ export function buildSlashCommands() {
             .addSubcommand((sc) => sc
             .setName('setgroup')
             .setDescription('[Head Admin/Owner] Place a franchise into Group 1 or Group 2')
-            .addStringOption((o) => o.setName('team').setDescription('Team code').setRequired(true).addChoices(...TEAM_CHOICES))
+            .addStringOption((o) => o.setName('team').setDescription('Team code').setRequired(true).setAutocomplete(true))
             .addStringOption((o) => o
             .setName('group')
             .setDescription('Target group')
@@ -467,8 +529,8 @@ export function buildSlashCommands() {
             .addSubcommand((sc) => sc
             .setName('friendly')
             .setDescription('[Friendly Host/Admin] Instant Fast-Sim exhibition match & turning points (no ball-by-ball)')
-            .addStringOption((o) => o.setName('home').setDescription('Home team').setRequired(true).addChoices(...TEAM_CHOICES))
-            .addStringOption((o) => o.setName('away').setDescription('Away team').setRequired(true).addChoices(...TEAM_CHOICES))
+            .addStringOption((o) => o.setName('home').setDescription('Home team').setRequired(true).setAutocomplete(true))
+            .addStringOption((o) => o.setName('away').setDescription('Away team').setRequired(true).setAutocomplete(true))
             .addStringOption((o) => o
             .setName('pitch')
             .setDescription('Pitch condition')
@@ -483,7 +545,8 @@ export function buildSlashCommands() {
             .setDescription('[Head Admin/Owner] Immediately stop active live match broadcast & turn Autopilot OFF')),
         new SlashCommandBuilder()
             .setName('standings')
-            .setDescription('View the IPL Points Table with NRR & recent form'),
+            .setDescription('View the Points Table with NRR & recent form')
+            .addStringOption((o) => o.setName('league').setDescription('League to inspect (defaults to active/channel league)').setRequired(false).addChoices(...LEAGUE_CHOICES)),
         new SlashCommandBuilder()
             .setName('caps')
             .setDescription('View Orange Cap, Purple Cap, MVP Race & Most Sixes leaders')
@@ -491,7 +554,8 @@ export function buildSlashCommands() {
             .setName('category')
             .setDescription('Leaderboard card to render')
             .setRequired(false)
-            .addChoices({ name: 'Orange Cap (Runs)', value: 'ORANGE' }, { name: 'Purple Cap (Wickets)', value: 'PURPLE' }, { name: 'MVP Race', value: 'MVP' }, { name: 'Most Sixes', value: 'SIXES' }, { name: 'Full Season Awards (Striker, Econ, Figures)', value: 'AWARDS' })),
+            .addChoices({ name: 'Orange Cap (Runs)', value: 'ORANGE' }, { name: 'Purple Cap (Wickets)', value: 'PURPLE' }, { name: 'MVP Race', value: 'MVP' }, { name: 'Most Sixes', value: 'SIXES' }, { name: 'Full Season Awards (Striker, Econ, Figures)', value: 'AWARDS' }))
+            .addStringOption((o) => o.setName('league').setDescription('Optional league override').setRequired(false).addChoices(...LEAGUE_CHOICES)),
         new SlashCommandBuilder()
             .setName('form')
             .setDescription('View 5-Arrow Player Form Tracker, League Hot/Cold streaks & 5-Match Trend PNG')
@@ -499,8 +563,8 @@ export function buildSlashCommands() {
         new SlashCommandBuilder()
             .setName('h2h')
             .setDescription('View club Head-to-Head record & recent scores between two franchises')
-            .addStringOption((o) => o.setName('team1').setDescription('First team').setRequired(true).addChoices(...TEAM_CHOICES))
-            .addStringOption((o) => o.setName('team2').setDescription('Second team').setRequired(true).addChoices(...TEAM_CHOICES)),
+            .addStringOption((o) => o.setName('team1').setDescription('First team').setRequired(true).setAutocomplete(true))
+            .addStringOption((o) => o.setName('team2').setDescription('Second team').setRequired(true).setAutocomplete(true)),
         new SlashCommandBuilder()
             .setName('records')
             .setDescription('View Official Season Record Book (Highest Totals, Centuries, Best Spells & Margins)'),
@@ -537,8 +601,8 @@ export function buildSlashCommands() {
         new SlashCommandBuilder()
             .setName('superover')
             .setDescription('Play an instant 1-over-per-side Super Over thriller between any two IPL teams!')
-            .addStringOption((o) => o.setName('home').setDescription('Home team').setRequired(true).addChoices(...TEAM_CHOICES))
-            .addStringOption((o) => o.setName('away').setDescription('Away team').setRequired(true).addChoices(...TEAM_CHOICES))
+            .addStringOption((o) => o.setName('home').setDescription('Home team').setRequired(true).setAutocomplete(true))
+            .addStringOption((o) => o.setName('away').setDescription('Away team').setRequired(true).setAutocomplete(true))
             .addStringOption((o) => o
             .setName('pitch')
             .setDescription('Optional pitch condition')
@@ -547,7 +611,7 @@ export function buildSlashCommands() {
         new SlashCommandBuilder()
             .setName('challenge')
             .setDescription('Challenge a rival Manager to an instant Fast-Sim Scrimmage (with optional coin wager!)')
-            .addStringOption((o) => o.setName('team').setDescription('Opponent franchise').setRequired(true).addChoices(...TEAM_CHOICES))
+            .addStringOption((o) => o.setName('team').setDescription('Opponent franchise').setRequired(true).setAutocomplete(true))
             .addStringOption((o) => o.setName('wager').setDescription('Optional coin wager per side (e.g. 5k, max 50k)').setRequired(false))
             .addStringOption((o) => o
             .setName('pitch')
@@ -579,16 +643,16 @@ export function buildSlashCommands() {
             .addSubcommand((sc) => sc
             .setName('assign')
             .setDescription('Assign a Discord user as Manager of a franchise')
-            .addStringOption((o) => o.setName('team').setDescription('Team').setRequired(true).addChoices(...TEAM_CHOICES))
+            .addStringOption((o) => o.setName('team').setDescription('Team').setRequired(true).setAutocomplete(true))
             .addUserOption((o) => o.setName('user').setDescription('User to assign').setRequired(true)))
             .addSubcommand((sc) => sc
             .setName('sack')
             .setDescription('Sack the current manager of a franchise')
-            .addStringOption((o) => o.setName('team').setDescription('Team').setRequired(true).addChoices(...TEAM_CHOICES)))
+            .addStringOption((o) => o.setName('team').setDescription('Team').setRequired(true).setAutocomplete(true)))
             .addSubcommand((sc) => sc
             .setName('assistant')
             .setDescription('Set or clear temporary Assistant Coach for a franchise')
-            .addStringOption((o) => o.setName('team').setDescription('Team').setRequired(true).addChoices(...TEAM_CHOICES))
+            .addStringOption((o) => o.setName('team').setDescription('Team').setRequired(true).setAutocomplete(true))
             .addUserOption((o) => o.setName('user').setDescription('User (omit to clear)').setRequired(false)))
             .addSubcommand((sc) => sc
             .setName('advisor')
@@ -615,7 +679,7 @@ export function buildSlashCommands() {
             .addSubcommand((sc) => sc
             .setName('purse')
             .setDescription('Add or deduct purse balance for a team')
-            .addStringOption((o) => o.setName('team').setDescription('Team').setRequired(true).addChoices(...TEAM_CHOICES))
+            .addStringOption((o) => o.setName('team').setDescription('Team').setRequired(true).setAutocomplete(true))
             .addStringOption((o) => o.setName('delta').setDescription('Amount e.g. 5cr, -2cr, 50l').setRequired(true)))
             .addSubcommand((sc) => sc
             .setName('stimulus')
@@ -651,7 +715,7 @@ export function buildSlashCommands() {
             .addSubcommand((sc) => sc
             .setName('setlogo')
             .setDescription('Customize a franchise logo URL (or reset to bundled official logo)')
-            .addStringOption((o) => o.setName('team').setDescription('Team').setRequired(true).addChoices(...TEAM_CHOICES))
+            .addStringOption((o) => o.setName('team').setDescription('Team').setRequired(true).setAutocomplete(true))
             .addStringOption((o) => o.setName('url').setDescription('Logo image URL (omit to restore default)').setRequired(false)))
             .addSubcommand((sc) => sc
             .setName('formemojis')
@@ -686,12 +750,15 @@ export function buildSlashCommands() {
             .addChannelTypes(ChannelType.GuildText)
             .setRequired(false)))
             .addSubcommand((sc) => sc
-            .setName('antiping')
-            .setDescription('[Owner Only] Toggle Owner Anti-Ping & Reply Shield (blocks pings/replies except Admins)')
-            .addBooleanOption((o) => o
-            .setName('enabled')
-            .setDescription('True = block non-admin pings & replies, False = allow all (omit to toggle)')
-            .setRequired(false)))
+            .setName('auctioneer')
+            .setDescription('Grant @Auctioneer to a user OR bind an existing server role (runs auctions, assigns/sacks managers)')
+            .addUserOption((o) => o.setName('user').setDescription('Member to toggle/set @Auctioneer role').setRequired(false))
+            .addRoleOption((o) => o.setName('role').setDescription('Or bind an existing server role as the Auctioneer role').setRequired(false))
+            .addStringOption((o) => o
+            .setName('mode')
+            .setDescription('For user: add, remove, or toggle @Auctioneer role (default: toggle)')
+            .setRequired(false)
+            .addChoices({ name: 'Toggle', value: 'toggle' }, { name: 'Add @Auctioneer', value: 'add' }, { name: 'Remove @Auctioneer', value: 'remove' })))
             .addSubcommand((sc) => sc
             .setName('newspaper')
             .setDescription('Toggle Vintage Newspaper Front Pages ON/OFF (switch between Newspaper & Previous card design)')

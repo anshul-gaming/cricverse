@@ -1,5 +1,6 @@
 import type { CricketPlayer, FranchiseTeam, TeamRosterPlayer } from '../../generated/prisma/client/client.js';
 import type { PitchType } from '../config/teams.js';
+import { getLeagueForTeamCode, isPlayerOverseasForLeague } from '../config/teams.js';
 import {
   evaluateFieldAndLineTactics,
   resolveEffectiveFieldSpots,
@@ -244,7 +245,7 @@ export function resolveLineup(team: TeamInput): {
   let subs = savedSubIds.map((id) => byId.get(id)).filter((p): p is CricketPlayer => Boolean(p));
 
   if (xi.length < Math.min(11, team.roster.length)) {
-    const auto = buildAutoPlayingXi(team.roster);
+    const auto = buildAutoPlayingXi(team.roster, team.code);
     xi = auto.xi;
     subs = auto.impactSubs;
   }
@@ -627,17 +628,21 @@ export function canIntroduceImpactSub(
   currentActivePlayers: CricketPlayer[],
   candidateSub: CricketPlayer,
   replaceTarget: CricketPlayer | undefined,
-  alreadyUsedImpactCount: number
+  alreadyUsedImpactCount: number,
+  teamCode?: string | null
 ): boolean {
   if (alreadyUsedImpactCount >= 1) return false;
   if (!replaceTarget) return false;
   if (currentActivePlayers.some((p) => p.id === candidateSub.id)) return false;
+  const league = getLeagueForTeamCode(teamCode);
+  const maxWithImpact = league.maxXiOverseas + 1;
+  const candOs = isPlayerOverseasForLeague(candidateSub.country, league.code);
+  const replOs = isPlayerOverseasForLeague(replaceTarget.country, league.code);
   // Domestic-for-any swaps never increase overseas count
-  if (!candidateSub.isOverseas) return true;
-  const startingOs = currentActivePlayers.filter((p) => p.isOverseas).length;
-  const nextOs = startingOs - (replaceTarget.isOverseas ? 1 : 0) + 1;
-  // League rule: max 4 overseas in Starting XI, with a 5th overseas allowed to enter as the 1 Impact Player
-  return nextOs <= MAX_MATCH_OVERSEAS_WITH_IMPACT;
+  if (!candOs) return true;
+  const startingOs = currentActivePlayers.filter((p) => isPlayerOverseasForLeague(p.country, league.code)).length;
+  const nextOs = startingOs - (replOs ? 1 : 0) + 1;
+  return nextOs <= maxWithImpact;
 }
 
 export interface LiveTeamTacticalOverride {
@@ -1072,15 +1077,16 @@ export function applyImpactSubstitutionNow(
     if (!subIn) {
       return { applied: false, reason: 'Selected Impact Sub is already in the Playing XI or no longer on the squad.' };
     }
-    if (!canIntroduceImpactSub(activeList, subIn, subOut, 0)) {
+    if (!canIntroduceImpactSub(activeList, subIn, subOut, 0, team.code)) {
+      const league = getLeagueForTeamCode(team.code);
       return {
         applied: false,
-        reason: `Overseas limit block: Bringing **${subIn.name}** (✈️ Overseas) for **${subOut.name}** would exceed the max **${MAX_MATCH_OVERSEAS_WITH_IMPACT} Overseas** allowed per match.`,
+        reason: `Overseas limit block: Bringing **${subIn.name}** (✈️ Overseas) for **${subOut.name}** would exceed the max **${league.maxXiOverseas + 1} Overseas** allowed per match.`,
       };
     }
   } else {
     const sortedBench = [...eligibleBench]
-      .filter((s) => canIntroduceImpactSub(activeList, s, subOut, 0))
+      .filter((s) => canIntroduceImpactSub(activeList, s, subOut, 0, team.code))
       .sort((a, b) => {
         if (opts.preferRole === 'BOWL') return b.bowlingOvr - a.bowlingOvr;
         if (opts.preferRole === 'BAT') return b.battingOvr - a.battingOvr;

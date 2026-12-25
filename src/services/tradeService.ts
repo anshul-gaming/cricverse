@@ -14,7 +14,7 @@ import {
   DEFAULT_MIN_RESERVE_PER_EMPTY_SLOT_LAKHS,
   PRISMA_INTERACTIVE_TX_OPTS,
 } from '../config/constants.js';
-import { resolveTeamCode } from '../config/teams.js';
+import { formatLeagueOriginFlag, getLeagueForTeamCode, isPlayerOverseasForLeague, resolveTeamCode } from '../config/teams.js';
 import { formatLakhs, formatPlayerRoleTag } from '../utils/formatters.js';
 import { getEffectiveBidderId } from './registrationService.js';
 import { resolveAuthorizedTeam, parseJsonIdList, stripPlayersFromTeamPlanning } from './squadService.js';
@@ -178,12 +178,13 @@ function validatePostTradeConstraints(opts: {
     };
   }
 
+  const leagueCode = getLeagueForTeamCode(proposer.code).code;
   const propOsAfter =
-    proposer.roster.filter((r) => r.player.isOverseas && !giveIds.has(r.playerId)).length +
-    getRows.filter((r) => r.player.isOverseas).length;
+    proposer.roster.filter((r) => isPlayerOverseasForLeague(r.player.country, leagueCode) && !giveIds.has(r.playerId)).length +
+    getRows.filter((r) => isPlayerOverseasForLeague(r.player.country, leagueCode)).length;
   const targOsAfter =
-    target.roster.filter((r) => r.player.isOverseas && !getIds.has(r.playerId)).length +
-    giveRows.filter((r) => r.player.isOverseas).length;
+    target.roster.filter((r) => isPlayerOverseasForLeague(r.player.country, leagueCode) && !getIds.has(r.playerId)).length +
+    giveRows.filter((r) => isPlayerOverseasForLeague(r.player.country, leagueCode)).length;
 
   if (propOsAfter > season.maxOverseasSquad) {
     return {
@@ -250,7 +251,15 @@ function validatePostTradeConstraints(opts: {
   };
 }
 
-export async function resolveTradeChannelId(client: Client, guildId: string): Promise<string | null> {
+export async function resolveTradeChannelId(client: Client, guildId: string, seasonId?: string): Promise<string | null> {
+  if (seasonId) {
+    const season = await prisma.leagueSeason.findUnique({
+      where: { id: seasonId },
+      select: { tradeChannelId: true },
+    });
+    if (season?.tradeChannelId) return season.tradeChannelId;
+  }
+
   const cfg = await prisma.guildConfig.findUnique({
     where: { guildId },
     select: { tradeChannelId: true },
@@ -276,12 +285,12 @@ export async function resolveTradeChannelId(client: Client, guildId: string): Pr
   return null;
 }
 
-function formatTradeSideLines(rows: RosterWithPlayer[]): string {
+function formatTradeSideLines(rows: RosterWithPlayer[], leagueCode?: string): string {
   if (rows.length === 0) return '*None (All-Cash)*';
   return rows
     .map(
       (r) =>
-        `• **${r.player.name}** (${r.player.isOverseas ? `✈️ ${r.player.country}` : '🇮🇳 IND'} • ${formatPlayerRoleTag(r.player)} • OVR **${r.player.overallRating}** • Contract **${formatLakhs(r.priceLakhs)}**)`
+        `• **${r.player.name}** (${formatLeagueOriginFlag(r.player.country, leagueCode)} • ${formatPlayerRoleTag(r.player)} • OVR **${r.player.overallRating}** • Contract **${formatLakhs(r.priceLakhs)}**)`
     )
     .join('\n');
 }
@@ -496,7 +505,7 @@ export async function proposePlayerTrade(opts: {
     }
   }
 
-  const tradeChannelId = (await resolveTradeChannelId(opts.client, opts.guildId)) || opts.fallbackChannelId || null;
+  const tradeChannelId = (await resolveTradeChannelId(opts.client, opts.guildId, opts.seasonId)) || opts.fallbackChannelId || null;
 
   const trade = await prisma.playerTrade.create({
     data: {
@@ -837,6 +846,7 @@ export async function respondToPlayerTrade(opts: {
   await logTradeTrackerEvent({
     client: opts.client,
     guildId: opts.guildId,
+    seasonId: trade.seasonId,
     tradeId: trade.id,
     proposer: proposerFull,
     target: targetFull,

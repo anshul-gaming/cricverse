@@ -5,8 +5,11 @@ import { setBoundedMapEntry } from './boundedCache.js';
 const MAX_AUCTION_HALL_CACHE = 50;
 const auctionHallIdCache = new Map();
 export function invalidateAuctionHallCache(guildId, channelId) {
-    if (channelId !== undefined) {
-        setBoundedMapEntry(auctionHallIdCache, guildId, { channelId: channelId ?? null, expiresAt: Date.now() + 60_000 }, MAX_AUCTION_HALL_CACHE);
+    if (channelId) {
+        const cur = auctionHallIdCache.get(guildId);
+        const nextIds = new Set(cur?.channelIds || []);
+        nextIds.add(channelId);
+        setBoundedMapEntry(auctionHallIdCache, guildId, { channelIds: nextIds, expiresAt: Date.now() + 60_000 }, MAX_AUCTION_HALL_CACHE);
     }
     else {
         auctionHallIdCache.delete(guildId);
@@ -25,21 +28,28 @@ export async function isAuctionHallChannel(guildId, channel) {
     if (!guildId || !channel)
         return false;
     if (channel.name) {
-        const norm = channel.name.toLowerCase().replace(/[^a-z0-9-]+/g, '');
-        if (norm.includes('auction-hall'))
+        const norm = channel.name.toLowerCase().replace(/[^a-z0-9-]+/g, '').replace(/^-+|-+$/g, '');
+        if (norm.includes('auction-hall') || norm.endsWith('-auction'))
             return true;
     }
     const now = Date.now();
     const cached = auctionHallIdCache.get(guildId);
     if (cached && cached.expiresAt > now) {
-        return Boolean(cached.channelId && cached.channelId === channel.id);
+        return cached.channelIds.has(channel.id);
     }
-    const cfg = await prisma.guildConfig
-        .findUnique({ where: { guildId }, select: { auctionChannelId: true } })
-        .catch(() => null);
-    const resolvedId = cfg?.auctionChannelId ?? null;
-    setBoundedMapEntry(auctionHallIdCache, guildId, { channelId: resolvedId, expiresAt: now + 60_000 }, MAX_AUCTION_HALL_CACHE);
-    return Boolean(resolvedId && resolvedId === channel.id);
+    const [cfg, seasonChs] = await Promise.all([
+        prisma.guildConfig.findUnique({ where: { guildId }, select: { auctionChannelId: true } }).catch(() => null),
+        prisma.leagueSeason.findMany({ where: { guildId, auctionChannelId: { not: null } }, select: { auctionChannelId: true } }).catch(() => []),
+    ]);
+    const ids = new Set();
+    if (cfg?.auctionChannelId)
+        ids.add(cfg.auctionChannelId);
+    for (const s of seasonChs) {
+        if (s.auctionChannelId)
+            ids.add(s.auctionChannelId);
+    }
+    setBoundedMapEntry(auctionHallIdCache, guildId, { channelIds: ids, expiresAt: now + 60_000 }, MAX_AUCTION_HALL_CACHE);
+    return ids.has(channel.id);
 }
 export function getSourceGuildId(src) {
     return src.guildId ?? null;
@@ -69,6 +79,32 @@ export function isStaffOrAdmin(src, staffRoleId) {
             return true;
     }
     return false;
+}
+export function isMemberAuctioneer(member, auctioneerRoleId) {
+    if (!member || !('roles' in member) || !member.roles)
+        return false;
+    const isAuctioneerRoleName = (name) => {
+        const norm = (name || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+        return norm === 'auctioneer' || norm.includes('auctioneer');
+    };
+    if (auctioneerRoleId) {
+        if (typeof member.roles?.cache?.has === 'function' && member.roles.cache.has(auctioneerRoleId))
+            return true;
+        if (Array.isArray(member.roles) && member.roles.includes(auctioneerRoleId))
+            return true;
+    }
+    if (typeof member.roles?.cache?.some === 'function') {
+        if (member.roles.cache.some((r) => isAuctioneerRoleName(r.name)))
+            return true;
+    }
+    return false;
+}
+export function isAuctioneerOrAdmin(src, staffRoleId, auctioneerRoleId) {
+    if (isStaffOrAdmin(src, staffRoleId))
+        return true;
+    if (!src.guild)
+        return false;
+    return isMemberAuctioneer(src.member, auctioneerRoleId);
 }
 export function isHeadAdminOrOwner(src) {
     if (!src.guild)

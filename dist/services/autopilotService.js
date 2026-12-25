@@ -1,4 +1,5 @@
 import { EmbedBuilder } from 'discord.js';
+import { LEAGUE_CATALOG } from '../config/teams.js';
 import { prisma } from '../database/prisma.js';
 import { logger } from '../utils/logger.js';
 import { autoConfigurePlayingXi, parseJsonIdList } from './squadService.js';
@@ -7,9 +8,16 @@ import { cascadePendingFixtureTimestamps, computeNextEveningKickoff, formatFixtu
 const AUTOPILOT_POLL_MS = 15_000;
 const PRE_MATCH_WARN_MS = 15 * 60_000;
 const SEQUENTIAL_MATCH_BREATHER_MS = 5_000;
+const GUILD_LIVE_COOLDOWN_MS = 25_000;
+const LEAGUE_QUEUE_PRIORITY = new Map(LEAGUE_CATALOG.map((l, idx) => [l.code, idx]));
 let autopilotTimer = null;
 let tickRunning = false;
 const activeSeasonMatchLocks = new Set();
+const lastGuildLiveEndedAtMs = new Map();
+function getLeagueOrderRank(leagueCode) {
+    const key = (leagueCode || 'IPL').toUpperCase();
+    return LEAGUE_QUEUE_PRIORITY.get(key) ?? 99;
+}
 async function postSeasonLifecycleNotice(client, guildId, embedOrText) {
     const cfg = await prisma.guildConfig
         .findUnique({
@@ -38,11 +46,13 @@ export async function runAutopilotTickForClient(client) {
         return;
     tickRunning = true;
     try {
-        const enabledSeasons = await prisma.leagueSeason.findMany({
+        const enabledSeasonsRaw = await prisma.leagueSeason.findMany({
             where: { autoPilotEnabled: true, status: { not: 'COMPLETED' } },
             select: {
                 id: true,
                 guildId: true,
+                leagueCode: true,
+                seasonNumber: true,
                 name: true,
                 autoMatchIntervalMins: true,
                 autoMatchMode: true,
@@ -50,14 +60,33 @@ export async function runAutopilotTickForClient(client) {
                 dailyKickoffMinIst: true,
                 autoNextMatchAt: true,
                 autoPrePingedFixtureId: true,
+                calendarChannelId: true,
+                matchChannelId: true,
             },
         });
-        if (enabledSeasons.length === 0)
+        if (enabledSeasonsRaw.length === 0)
             return;
+        // Group per guild and sort strictly in sequential league order: IPL -> SA20 -> BBL -> PSL -> CPL -> ILT20 -> HUNDRED -> MLC
+        const byGuild = new Map();
+        for (const s of enabledSeasonsRaw) {
+            const arr = byGuild.get(s.guildId) || [];
+            arr.push(s);
+            byGuild.set(s.guildId, arr);
+        }
+        const enabledSeasons = [];
+        for (const arr of byGuild.values()) {
+            arr.sort((a, b) => getLeagueOrderRank(a.leagueCode) - getLeagueOrderRank(b.leagueCode) ||
+                a.seasonNumber - b.seasonNumber);
+            enabledSeasons.push(...arr);
+        }
         const nowMs = Date.now();
+        const guildOccupiedByHigherLeague = new Set();
+        const guildMatchStartedThisTick = new Set();
         for (const season of enabledSeasons) {
-            if (activeSeasonMatchLocks.has(season.id))
+            if (activeSeasonMatchLocks.has(season.id)) {
+                guildOccupiedByHigherLeague.add(season.guildId);
                 continue;
+            }
             const firstPending = await prisma.matchFixture.findFirst({
                 where: { seasonId: season.id, status: 'SCHEDULED' },
                 include: {
@@ -169,11 +198,34 @@ export async function runAutopilotTickForClient(client) {
                 });
                 continue;
             }
-            if (remainingMs > 0)
+            if (remainingMs > 0) {
+                // Earlier-priority league with an active Matchday or imminent kickoff reserves the guild live queue
+                if (completedInMd > 0 || remainingMs <= 20 * 60_000) {
+                    guildOccupiedByHigherLeague.add(season.guildId);
+                }
                 continue;
-            // Global serial matchday guard to keep WispByte well within 35% CPU / 512MB RAM
-            if (activeSeasonMatchLocks.size > 0 || hasActiveLiveBroadcast().active)
+            }
+            // Enforce strict sequential order across leagues in the guild (IPL -> SA20 -> BBL -> ...).
+            // Never start two live/autopilot matches or overlap another league's active Matchday on WispByte!
+            const lastEndedMs = lastGuildLiveEndedAtMs.get(season.guildId) ?? 0;
+            const inCpuCooldown = nowMs - lastEndedMs < GUILD_LIVE_COOLDOWN_MS;
+            if (guildMatchStartedThisTick.has(season.guildId) ||
+                guildOccupiedByHigherLeague.has(season.guildId) ||
+                inCpuCooldown ||
+                activeSeasonMatchLocks.size > 0 ||
+                hasActiveLiveBroadcast().active) {
+                // Politely yield by delaying overdue secondary leagues in DB until earlier league finishes its Matchday
+                if (guildOccupiedByHigherLeague.has(season.guildId) && remainingMs <= 0) {
+                    const deferredTo = new Date(nowMs + 5 * 60_000);
+                    await prisma.leagueSeason
+                        .update({ where: { id: season.id }, data: { autoNextMatchAt: deferredTo } })
+                        .catch(() => { });
+                }
+                guildOccupiedByHigherLeague.add(season.guildId);
                 continue;
+            }
+            guildOccupiedByHigherLeague.add(season.guildId);
+            guildMatchStartedThisTick.add(season.guildId);
             activeSeasonMatchLocks.add(season.id);
             try {
                 const freshCheck = await prisma.leagueSeason.findUnique({
@@ -231,6 +283,9 @@ export async function runAutopilotTickForClient(client) {
                     liveMode: freshCheck.autoMatchMode !== 'FAST',
                     skipCalendarSync: true,
                 });
+                if (freshCheck.autoMatchMode !== 'FAST') {
+                    lastGuildLiveEndedAtMs.set(season.guildId, Date.now());
+                }
                 const postCfg = await prisma.leagueSeason.findUnique({
                     where: { id: season.id },
                     select: {

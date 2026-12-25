@@ -4,11 +4,11 @@ import { prisma } from '../database/prisma.js';
 import { beginPendingAuctionBid, getPendingSeasonIdForChannel, placeAuctionBid, } from '../services/auctionService.js';
 import { handleCricVerseGitPull, handleCricVerseGitPullBack } from '../services/gitService.js';
 import { enforceOwnerAntiPingOnMessage } from '../services/antiPingService.js';
-import { GENERAL_COMMANDS_LOCKED_MSG, isAuctionHallChannel, isGeneralChannel, isGeneralCommandAttempt, isOwnerUser, } from '../utils/discordHelpers.js';
+import { GENERAL_COMMANDS_LOCKED_MSG, isAuctionHallChannel, isAuctioneerOrAdmin, isGeneralChannel, isGeneralCommandAttempt, isOwnerUser, } from '../utils/discordHelpers.js';
 import { logger } from '../utils/logger.js';
-import { cmdCoManagerAssign, cmdCoManagerLeave, cmdCoManagerPanel, cmdCoManagerRemove, cmdCoManagerWork, cmdForm, cmdGuide, cmdHelp, cmdIconBoard, cmdIconList, cmdIconPick, cmdIconRelease, cmdIconToggle, cmdLineupAuto, cmdLineupBuilder, cmdLineupLeadership, cmdLineupSet, cmdLineupView, cmdPlayerSearch, cmdPlayerView, cmdRegister, cmdRelease, cmdRetain, cmdRetainables, cmdRetentionsList, cmdSetup, cmdSquad, cmdTactics, cmdAnalyzer, parseAnalyzerPrefixArgs, cmdTeamInfo, cmdTeams, cmdTradeList, cmdTradePropose, cmdTradeRespond, } from '../handlers/leagueHandlers.js';
+import { cmdCoManagerAdvisor, cmdCoManagerAssign, cmdCoManagerLeave, cmdCoManagerPanel, cmdCoManagerRemove, cmdCoManagerWork, cmdForm, cmdGuide, cmdHelp, cmdIconBoard, cmdIconList, cmdIconPick, cmdIconRelease, cmdIconToggle, cmdLeagueAutoUnlock, cmdLeagueList, cmdLeagueSetup, cmdLeagueSwitch, cmdLeagueUnlock, cmdLineupAuto, cmdLineupBuilder, cmdLineupLeadership, cmdLineupSet, cmdLineupView, cmdPlayerSearch, cmdPlayerView, cmdRegister, cmdRelease, cmdRetain, cmdRetainables, cmdRetentionsList, cmdSetup, cmdSquad, cmdStaffDirectory, cmdTactics, cmdAnalyzer, parseAnalyzerPrefixArgs, cmdTeamInfo, cmdTeams, cmdTradeList, cmdTradePropose, cmdTradeRespond, } from '../handlers/leagueHandlers.js';
 import { cmdAuctionBidder, cmdAuctionCallPlayer, cmdAuctionContinue, cmdAuctionHelper, cmdAuctionNext, cmdAuctionNominate, cmdAuctionPause, cmdAuctionPick, cmdAuctionPoolMode, cmdAuctionPools, cmdAuctionRoomLock, cmdAuctionSneakPeek, cmdAuctionSold, cmdAuctionStart, cmdAuctionStatus, cmdAuctionStop, cmdAuctionTimer, cmdAuctionUnsold, cmdBid, cmdCaps, cmdChallenge, cmdDaily, cmdFantasyLb, cmdFantasyMy, cmdFantasyPick, cmdH2H, cmdLineupLock, cmdMatchFriendly, cmdMatchScorecard, cmdMatchSim, cmdMatchSimMatchday, cmdMatchStop, cmdMatchdayDigest, cmdOdds, cmdPredictLeaderboard, cmdPredictPlace, cmdPredictWallet, cmdQuiz, cmdRecords, cmdScheduleAutopilot, cmdScheduleAutoSeason, cmdScheduleBracket, cmdScheduleCalendar, cmdScheduleGenerate, cmdScheduleGroups, cmdScheduleList, cmdSchedulePlayoffs, cmdSchedulePostpone, cmdScheduleSetGroup, cmdScheduleSetTime, cmdStandings, cmdSuperOver, } from '../handlers/auctionAndMatchHandlers.js';
-import { cmdAdminAdvisor, cmdAdminAntiPing, cmdAdminAssign, cmdAdminAssistant, cmdAdminAutoFillSquads, cmdAdminFormEmojis, cmdAdminFriendlyHost, cmdAdminFriendlyRole, cmdAdminLoadEftp, cmdAdminLockRetentions, cmdAdminMegaAuction, cmdAdminNewSeason, cmdAdminNewspaper, cmdAdminPostDocs, cmdAdminPostGuide, cmdAdminPostOwner, cmdAdminPurse, cmdOwnerHelp, cmdAdminRegistration, cmdAdminResetAuction, cmdAdminResetMatches, cmdAdminSack, cmdAdminSetLogo, cmdAdminStimulus, cmdAdminTradeDeadline, cmdAdminTrades, } from '../handlers/adminHandlers.js';
+import { cmdAdminAdvisor, cmdAdminAdvisorAllow, cmdAdminAntiPing, cmdAdminAssign, cmdAdminAssistant, cmdAdminAuctioneer, cmdAdminAuctioneerRole, cmdAdminAutoFillSquads, cmdAdminFormEmojis, cmdAdminFriendlyHost, cmdAdminFriendlyRole, cmdAdminLoadEftp, cmdAdminLockRetentions, cmdAdminMegaAuction, cmdAdminNewSeason, cmdAdminNewspaper, cmdAdminPostDocs, cmdAdminPostGuide, cmdAdminPostOwner, cmdAdminPurse, cmdOwnerHelp, cmdAdminRegistration, cmdAdminResetAuction, cmdAdminResetMatches, cmdAdminSack, cmdAdminSetLogo, cmdAdminStimulus, cmdAdminTradeDeadline, cmdAdminTrades, } from '../handlers/adminHandlers.js';
 const PREFIX = '-';
 const AUCTION_CHAT_BID_REGEX = /^₹?\s*(\d+(?:\.\d+)?)\s*(?:cr|crores?|l|lakhs?)?$/i;
 function parsePostponePrefixMins(rawArg) {
@@ -115,8 +115,36 @@ export async function onMessageCreate(message) {
             if (outcome === 'ACCEPTED')
                 return;
         }
-        await message.delete().catch(() => { });
-        return;
+        else {
+            const hallCmd = content.slice(PREFIX.length).trim().split(/\s+/)[0]?.toLowerCase() || '';
+            const isAuctionControlCmd = [
+                'auction',
+                'call',
+                'auctionplayer',
+                'bid',
+            ].includes(hallCmd);
+            if (isAuctionControlCmd) {
+                const cfg = await prisma.guildConfig.findUnique({
+                    where: { guildId: message.guild.id },
+                    select: { staffRoleId: true, auctioneerRoleId: true },
+                });
+                if (isAuctioneerOrAdmin(message, cfg?.staffRoleId, cfg?.auctioneerRoleId)) {
+                    // Auctioneers / Admins may run -auction / -call directly inside auction halls
+                }
+                else {
+                    await message.delete().catch(() => { });
+                    return;
+                }
+            }
+            else {
+                await message.delete().catch(() => { });
+                return;
+            }
+        }
+        if (!content.startsWith(PREFIX)) {
+            await message.delete().catch(() => { });
+            return;
+        }
     }
     const inGeneral = isGeneralChannel('name' in message.channel ? { name: message.channel.name } : null);
     if (inGeneral && !isOwner && isGeneralCommandAttempt(content)) {
@@ -145,6 +173,13 @@ export async function onMessageCreate(message) {
             case 'help':
             case 'commands':
                 await cmdHelp(message);
+                return;
+            case 'staff':
+            case 'admins':
+            case 'advisors':
+            case 'auctioneers':
+            case 'helpers':
+                await cmdStaffDirectory(message);
                 return;
             case 'guide':
             case 'manual':
@@ -180,8 +215,42 @@ export async function onMessageCreate(message) {
             }
             case 'teams':
             case 'franchises':
-                await cmdTeams(message);
+                await cmdTeams(message, args[0]);
                 return;
+            case 'league':
+            case 'leagues': {
+                const sub = args.shift()?.toLowerCase() || 'list';
+                if (sub === 'unlock') {
+                    await cmdLeagueUnlock(message, args[0]);
+                }
+                else if (sub === 'switch' && args[0]) {
+                    await cmdLeagueSwitch(message, args[0]);
+                }
+                else if (sub === 'autounlock' || sub === 'auto') {
+                    const arg0 = args[0]?.toLowerCase();
+                    const desired = arg0 ? !['off', 'false', '0', 'disable'].includes(arg0) : undefined;
+                    await cmdLeagueAutoUnlock(message, desired);
+                }
+                else if (sub === 'setup' || sub === 'provision') {
+                    await cmdLeagueSetup(message, args[0]);
+                }
+                else if (sub === 'assign') {
+                    const team = args[0];
+                    const targetId = message.mentions.users.first()?.id || args[1]?.replace(/[<@!>]/g, '');
+                    if (!team || !targetId) {
+                        await message.reply('Usage: `-league assign <team> @user`');
+                        return;
+                    }
+                    await cmdAdminAssign(message, team, targetId);
+                }
+                else if (sub === 'sack' && args[0]) {
+                    await cmdAdminSack(message, args[0]);
+                }
+                else {
+                    await cmdLeagueList(message);
+                }
+                return;
+            }
             case 'team':
             case 'teaminfo':
                 await cmdTeamInfo(message, args[0]);
@@ -518,6 +587,13 @@ export async function onMessageCreate(message) {
                 }
                 else if (sub === 'leave' || sub === 'resign') {
                     await cmdCoManagerLeave(message);
+                }
+                else if (sub === 'advisor' || sub === 'advisors') {
+                    const arg0 = args[0]?.toLowerCase();
+                    const isToggleWord = arg0 && ['on', 'off', 'true', 'false', 'allow', 'deny', '1', '0'].includes(arg0);
+                    const enabled = isToggleWord ? ['on', 'true', 'allow', '1'].includes(arg0) : undefined;
+                    const teamArg = isToggleWord ? args[1] : args[0];
+                    await cmdCoManagerAdvisor(message, enabled, teamArg);
                 }
                 else {
                     await cmdCoManagerPanel(message, sub !== 'panel' && sub !== 'view' ? sub : args[0]);
@@ -931,6 +1007,40 @@ export async function onMessageCreate(message) {
                     }
                     await cmdAdminAdvisor(message, targetId, targetUser?.bot ?? false, modeArg || 'toggle');
                 }
+                else if (sub === 'advisorallow' || sub === 'allowadvisor') {
+                    if (!args[0]) {
+                        await message.reply('Usage: `-admin advisorallow <team> [on|off]`');
+                        return;
+                    }
+                    const arg1 = args[1]?.toLowerCase();
+                    const enabled = arg1 ? !['off', 'false', '0', 'deny', 'lock'].includes(arg1) : undefined;
+                    await cmdAdminAdvisorAllow(message, args[0], enabled);
+                }
+                else if (sub === 'auctioneer') {
+                    const targetUser = message.mentions.users.first();
+                    const mentionedRole = message.mentions.roles.first();
+                    if (mentionedRole) {
+                        await cmdAdminAuctioneerRole(message, mentionedRole.id, mentionedRole.name);
+                        return;
+                    }
+                    const targetId = targetUser?.id || args[0]?.replace(/[<@!>]/g, '');
+                    const modeArg = args.find((a) => ['add', 'remove', 'toggle'].includes(a.toLowerCase()))?.toLowerCase();
+                    if (!targetId) {
+                        await message.reply('Usage: `-admin auctioneer @user [add|remove|toggle]` OR `-admin auctioneerrole @Role`');
+                        return;
+                    }
+                    await cmdAdminAuctioneer(message, targetId, targetUser?.bot ?? false, modeArg || 'toggle');
+                }
+                else if (sub === 'auctioneerrole') {
+                    const mentionedRole = message.mentions.roles.first();
+                    const roleId = mentionedRole?.id || args[0]?.replace(/[<@&>]/g, '');
+                    const resolvedRole = roleId && message.guild ? message.guild.roles.cache.get(roleId) : undefined;
+                    if (!resolvedRole) {
+                        await message.reply('Usage: `-admin auctioneerrole @Role`');
+                        return;
+                    }
+                    await cmdAdminAuctioneerRole(message, resolvedRole.id, resolvedRole.name);
+                }
                 else if (sub === 'friendlyhost' || sub === 'fhost') {
                     const targetUser = message.mentions.users.first();
                     const targetId = targetUser?.id || args[0]?.replace(/[<@!>]/g, '');
@@ -1029,6 +1139,41 @@ export async function onMessageCreate(message) {
                 }
                 else {
                     await cmdHelp(message);
+                }
+                return;
+            }
+            case 'assign': {
+                const team = args[0];
+                const targetId = message.mentions.users.first()?.id || args[1]?.replace(/[<@!>]/g, '');
+                if (!team || !targetId) {
+                    await message.reply('Usage: `-assign <team> @user`');
+                    return;
+                }
+                await cmdAdminAssign(message, team, targetId);
+                return;
+            }
+            case 'sack': {
+                if (!args[0]) {
+                    await message.reply('Usage: `-sack <team>`');
+                    return;
+                }
+                await cmdAdminSack(message, args[0]);
+                return;
+            }
+            case 'advisorallow':
+            case 'allowadvisor': {
+                const arg0 = args[0]?.toLowerCase();
+                const isToggleWord = arg0 && ['on', 'off', 'true', 'false', 'allow', 'deny', '1', '0'].includes(arg0);
+                if (isToggleWord) {
+                    await cmdCoManagerAdvisor(message, ['on', 'true', 'allow', '1'].includes(arg0), args[1]);
+                }
+                else if (args[0]) {
+                    const arg1 = args[1]?.toLowerCase();
+                    const enabled = arg1 ? !['off', 'false', '0', 'deny', 'lock'].includes(arg1) : undefined;
+                    await cmdAdminAdvisorAllow(message, args[0], enabled);
+                }
+                else {
+                    await cmdCoManagerAdvisor(message);
                 }
                 return;
             }

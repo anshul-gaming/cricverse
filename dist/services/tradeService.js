@@ -1,7 +1,7 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, } from 'discord.js';
 import { prisma } from '../database/prisma.js';
 import { DEFAULT_MIN_RESERVE_PER_EMPTY_SLOT_LAKHS, PRISMA_INTERACTIVE_TX_OPTS, } from '../config/constants.js';
-import { resolveTeamCode } from '../config/teams.js';
+import { formatLeagueOriginFlag, getLeagueForTeamCode, isPlayerOverseasForLeague, resolveTeamCode } from '../config/teams.js';
 import { formatLakhs, formatPlayerRoleTag } from '../utils/formatters.js';
 import { getEffectiveBidderId } from './registrationService.js';
 import { resolveAuthorizedTeam, parseJsonIdList, stripPlayersFromTeamPlanning } from './squadService.js';
@@ -121,10 +121,11 @@ function validatePostTradeConstraints(opts) {
             error: `❌ **${target.code}** cannot drop below the **${season.minSquadSize}-player** minimum squad (${targAfterCount}/${season.minSquadSize}).`,
         };
     }
-    const propOsAfter = proposer.roster.filter((r) => r.player.isOverseas && !giveIds.has(r.playerId)).length +
-        getRows.filter((r) => r.player.isOverseas).length;
-    const targOsAfter = target.roster.filter((r) => r.player.isOverseas && !getIds.has(r.playerId)).length +
-        giveRows.filter((r) => r.player.isOverseas).length;
+    const leagueCode = getLeagueForTeamCode(proposer.code).code;
+    const propOsAfter = proposer.roster.filter((r) => isPlayerOverseasForLeague(r.player.country, leagueCode) && !giveIds.has(r.playerId)).length +
+        getRows.filter((r) => isPlayerOverseasForLeague(r.player.country, leagueCode)).length;
+    const targOsAfter = target.roster.filter((r) => isPlayerOverseasForLeague(r.player.country, leagueCode) && !getIds.has(r.playerId)).length +
+        giveRows.filter((r) => isPlayerOverseasForLeague(r.player.country, leagueCode)).length;
     if (propOsAfter > season.maxOverseasSquad) {
         return {
             ok: false,
@@ -180,7 +181,15 @@ function validatePostTradeConstraints(opts) {
         targetNewSpent,
     };
 }
-export async function resolveTradeChannelId(client, guildId) {
+export async function resolveTradeChannelId(client, guildId, seasonId) {
+    if (seasonId) {
+        const season = await prisma.leagueSeason.findUnique({
+            where: { id: seasonId },
+            select: { tradeChannelId: true },
+        });
+        if (season?.tradeChannelId)
+            return season.tradeChannelId;
+    }
     const cfg = await prisma.guildConfig.findUnique({
         where: { guildId },
         select: { tradeChannelId: true },
@@ -200,11 +209,11 @@ export async function resolveTradeChannelId(client, guildId) {
     }
     return null;
 }
-function formatTradeSideLines(rows) {
+function formatTradeSideLines(rows, leagueCode) {
     if (rows.length === 0)
         return '*None (All-Cash)*';
     return rows
-        .map((r) => `• **${r.player.name}** (${r.player.isOverseas ? `✈️ ${r.player.country}` : '🇮🇳 IND'} • ${formatPlayerRoleTag(r.player)} • OVR **${r.player.overallRating}** • Contract **${formatLakhs(r.priceLakhs)}**)`)
+        .map((r) => `• **${r.player.name}** (${formatLeagueOriginFlag(r.player.country, leagueCode)} • ${formatPlayerRoleTag(r.player)} • OVR **${r.player.overallRating}** • Contract **${formatLakhs(r.priceLakhs)}**)`)
         .join('\n');
 }
 function formatCashImpactLine(proposerCode, targetCode, _proposerSpendDelta, cashDeltaLakhs) {
@@ -353,7 +362,7 @@ export async function proposePlayerTrade(opts) {
             }
         }
     }
-    const tradeChannelId = (await resolveTradeChannelId(opts.client, opts.guildId)) || opts.fallbackChannelId || null;
+    const tradeChannelId = (await resolveTradeChannelId(opts.client, opts.guildId, opts.seasonId)) || opts.fallbackChannelId || null;
     const trade = await prisma.playerTrade.create({
         data: {
             seasonId: opts.seasonId,
@@ -639,6 +648,7 @@ export async function respondToPlayerTrade(opts) {
     await logTradeTrackerEvent({
         client: opts.client,
         guildId: opts.guildId,
+        seasonId: trade.seasonId,
         tradeId: trade.id,
         proposer: proposerFull,
         target: targetFull,

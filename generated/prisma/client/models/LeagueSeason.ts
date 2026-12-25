@@ -65,8 +65,17 @@ export type LeagueSeasonSumAggregateOutputType = {
 export type LeagueSeasonMinAggregateOutputType = {
   id: string | null
   guildId: string | null
+  leagueCode: string | null
   seasonNumber: number | null
   name: string | null
+  categoryId: string | null
+  registrationChannelId: string | null
+  auctionChannelId: string | null
+  auctionLogChannelId: string | null
+  tradeChannelId: string | null
+  calendarChannelId: string | null
+  matchChannelId: string | null
+  standingsChannelId: string | null
   auctionType: string | null
   megaAuctionEnabled: boolean | null
   iconPicksEnabled: boolean | null
@@ -100,8 +109,17 @@ export type LeagueSeasonMinAggregateOutputType = {
 export type LeagueSeasonMaxAggregateOutputType = {
   id: string | null
   guildId: string | null
+  leagueCode: string | null
   seasonNumber: number | null
   name: string | null
+  categoryId: string | null
+  registrationChannelId: string | null
+  auctionChannelId: string | null
+  auctionLogChannelId: string | null
+  tradeChannelId: string | null
+  calendarChannelId: string | null
+  matchChannelId: string | null
+  standingsChannelId: string | null
   auctionType: string | null
   megaAuctionEnabled: boolean | null
   iconPicksEnabled: boolean | null
@@ -135,8 +153,17 @@ export type LeagueSeasonMaxAggregateOutputType = {
 export type LeagueSeasonCountAggregateOutputType = {
   id: number
   guildId: number
+  leagueCode: number
   seasonNumber: number
   name: number
+  categoryId: number
+  registrationChannelId: number
+  auctionChannelId: number
+  auctionLogChannelId: number
+  tradeChannelId: number
+  calendarChannelId: number
+  matchChannelId: number
+  standingsChannelId: number
   auctionType: number
   megaAuctionEnabled: number
   iconPicksEnabled: number
@@ -208,8 +235,17 @@ export type LeagueSeasonSumAggregateInputType = {
 export type LeagueSeasonMinAggregateInputType = {
   id?: true
   guildId?: true
+  leagueCode?: true
   seasonNumber?: true
   name?: true
+  categoryId?: true
+  registrationChannelId?: true
+  auctionChannelId?: true
+  auctionLogChannelId?: true
+  tradeChannelId?: true
+  calendarChannelId?: true
+  matchChannelId?: true
+  standingsChannelId?: true
   auctionType?: true
   megaAuctionEnabled?: true
   iconPicksEnabled?: true
@@ -243,8 +279,17 @@ export type LeagueSeasonMinAggregateInputType = {
 export type LeagueSeasonMaxAggregateInputType = {
   id?: true
   guildId?: true
+  leagueCode?: true
   seasonNumber?: true
   name?: true
+  categoryId?: true
+  registrationChannelId?: true
+  auctionChannelId?: true
+  auctionLogChannelId?: true
+  tradeChannelId?: true
+  calendarChannelId?: true
+  matchChannelId?: true
+  standingsChannelId?: true
   auctionType?: true
   megaAuctionEnabled?: true
   iconPicksEnabled?: true
@@ -278,8 +323,17 @@ export type LeagueSeasonMaxAggregateInputType = {
 export type LeagueSeasonCountAggregateInputType = {
   id?: true
   guildId?: true
+  leagueCode?: true
   seasonNumber?: true
   name?: true
+  categoryId?: true
+  registrationChannelId?: true
+  auctionChannelId?: true
+  auctionLogChannelId?: true
+  tradeChannelId?: true
+  calendarChannelId?: true
+  matchChannelId?: true
+  standingsChannelId?: true
   auctionType?: true
   megaAuctionEnabled?: true
   iconPicksEnabled?: true
@@ -400,8 +454,17 @@ export type LeagueSeasonGroupByArgs<ExtArgs extends runtime.Types.Extensions.Int
 export type LeagueSeasonGroupByOutputType = {
   id: string
   guildId: string
+  leagueCode: string
   seasonNumber: number
   name: string
+  categoryId: string | null
+  registrationChannelId: string | null
+  auctionChannelId: string | null
+  auctionLogChannelId: string | null
+  tradeChannelId: string | null
+  calendarChannelId: string | null
+  matchChannelId: string | null
+  standingsChannelId: string | null
   auctionType: string
   megaAuctionEnabled: boolean
   iconPicksEnabled: boolean
@@ -458,8 +521,17 @@ export type LeagueSeasonWhereInput = {
   NOT?: Prisma.LeagueSeasonWhereInput | Prisma.LeagueSeasonWhereInput[]
   id?: Prisma.StringFilter<"LeagueSeason"> | string
   guildId?: Prisma.StringFilter<"LeagueSeason"> | string
+  leagueCode?: Prisma.StringFilter<"LeagueSeason"> | string
   seasonNumber?: Prisma.IntFilter<"LeagueSeason"> | number
   name?: Prisma.StringFilter<"LeagueSeason"> | string
+  categoryId?: Prisma.StringNullableFilter<"LeagueSeason"> | string | null
+  registrationChannelId?: Prisma.StringNullableFilter<"LeagueSeason"> | string | null
+  auctionChannelId?: Prisma.StringNullableFilter<"LeagueSeason"> | string | null
+  auctionLogChannelId?: Prisma.StringNullableFilter<"LeagueSeason"> | string | null
+  tradeChannelId?: Prisma.StringNullableFilter<"LeagueSeason"> | string | null
+  calendarChannelId?: Prisma.StringNullableFilter<"LeagueSeason"> | string | null
+  matchChannelId?: Prisma.StringNullableFilter<"LeagueSeason"> | string | null
+  standingsChannelId?: Prisma.StringNullableFilter<"LeagueSeason"> | string | null
   auctionType?: Prisma.StringFilter<"LeagueSeason"> | string
   megaAuctionEnabled?: Prisma.BoolFilter<"LeagueSeason"> | boolean
   iconPicksEnabled?: Prisma.BoolFilter<"LeagueSeason"> | boolean
@@ -504,8 +576,17 @@ export type LeagueSeasonWhereInput = {
 export type LeagueSeasonOrderByWithRelationInput = {
   id?: Prisma.SortOrder
   guildId?: Prisma.SortOrder
+  leagueCode?: Prisma.SortOrder
   seasonNumber?: Prisma.SortOrder
   name?: Prisma.SortOrder
+  categoryId?: Prisma.SortOrderInput | Prisma.SortOrder
+  registrationChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
+  auctionChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
+  auctionLogChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
+  tradeChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
+  calendarChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
+  matchChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
+  standingsChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
   auctionType?: Prisma.SortOrder
   megaAuctionEnabled?: Prisma.SortOrder
   iconPicksEnabled?: Prisma.SortOrder
@@ -549,13 +630,22 @@ export type LeagueSeasonOrderByWithRelationInput = {
 
 export type LeagueSeasonWhereUniqueInput = Prisma.AtLeast<{
   id?: string
-  guildId_seasonNumber?: Prisma.LeagueSeasonGuildIdSeasonNumberCompoundUniqueInput
+  guildId_leagueCode_seasonNumber?: Prisma.LeagueSeasonGuildIdLeagueCodeSeasonNumberCompoundUniqueInput
   AND?: Prisma.LeagueSeasonWhereInput | Prisma.LeagueSeasonWhereInput[]
   OR?: Prisma.LeagueSeasonWhereInput[]
   NOT?: Prisma.LeagueSeasonWhereInput | Prisma.LeagueSeasonWhereInput[]
   guildId?: Prisma.StringFilter<"LeagueSeason"> | string
+  leagueCode?: Prisma.StringFilter<"LeagueSeason"> | string
   seasonNumber?: Prisma.IntFilter<"LeagueSeason"> | number
   name?: Prisma.StringFilter<"LeagueSeason"> | string
+  categoryId?: Prisma.StringNullableFilter<"LeagueSeason"> | string | null
+  registrationChannelId?: Prisma.StringNullableFilter<"LeagueSeason"> | string | null
+  auctionChannelId?: Prisma.StringNullableFilter<"LeagueSeason"> | string | null
+  auctionLogChannelId?: Prisma.StringNullableFilter<"LeagueSeason"> | string | null
+  tradeChannelId?: Prisma.StringNullableFilter<"LeagueSeason"> | string | null
+  calendarChannelId?: Prisma.StringNullableFilter<"LeagueSeason"> | string | null
+  matchChannelId?: Prisma.StringNullableFilter<"LeagueSeason"> | string | null
+  standingsChannelId?: Prisma.StringNullableFilter<"LeagueSeason"> | string | null
   auctionType?: Prisma.StringFilter<"LeagueSeason"> | string
   megaAuctionEnabled?: Prisma.BoolFilter<"LeagueSeason"> | boolean
   iconPicksEnabled?: Prisma.BoolFilter<"LeagueSeason"> | boolean
@@ -595,13 +685,22 @@ export type LeagueSeasonWhereUniqueInput = Prisma.AtLeast<{
   fantasyEntries?: Prisma.FantasyEntryListRelationFilter
   predictions?: Prisma.MatchPredictionListRelationFilter
   trades?: Prisma.PlayerTradeListRelationFilter
-}, "id" | "guildId_seasonNumber">
+}, "id" | "guildId_leagueCode_seasonNumber">
 
 export type LeagueSeasonOrderByWithAggregationInput = {
   id?: Prisma.SortOrder
   guildId?: Prisma.SortOrder
+  leagueCode?: Prisma.SortOrder
   seasonNumber?: Prisma.SortOrder
   name?: Prisma.SortOrder
+  categoryId?: Prisma.SortOrderInput | Prisma.SortOrder
+  registrationChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
+  auctionChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
+  auctionLogChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
+  tradeChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
+  calendarChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
+  matchChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
+  standingsChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
   auctionType?: Prisma.SortOrder
   megaAuctionEnabled?: Prisma.SortOrder
   iconPicksEnabled?: Prisma.SortOrder
@@ -643,8 +742,17 @@ export type LeagueSeasonScalarWhereWithAggregatesInput = {
   NOT?: Prisma.LeagueSeasonScalarWhereWithAggregatesInput | Prisma.LeagueSeasonScalarWhereWithAggregatesInput[]
   id?: Prisma.StringWithAggregatesFilter<"LeagueSeason"> | string
   guildId?: Prisma.StringWithAggregatesFilter<"LeagueSeason"> | string
+  leagueCode?: Prisma.StringWithAggregatesFilter<"LeagueSeason"> | string
   seasonNumber?: Prisma.IntWithAggregatesFilter<"LeagueSeason"> | number
   name?: Prisma.StringWithAggregatesFilter<"LeagueSeason"> | string
+  categoryId?: Prisma.StringNullableWithAggregatesFilter<"LeagueSeason"> | string | null
+  registrationChannelId?: Prisma.StringNullableWithAggregatesFilter<"LeagueSeason"> | string | null
+  auctionChannelId?: Prisma.StringNullableWithAggregatesFilter<"LeagueSeason"> | string | null
+  auctionLogChannelId?: Prisma.StringNullableWithAggregatesFilter<"LeagueSeason"> | string | null
+  tradeChannelId?: Prisma.StringNullableWithAggregatesFilter<"LeagueSeason"> | string | null
+  calendarChannelId?: Prisma.StringNullableWithAggregatesFilter<"LeagueSeason"> | string | null
+  matchChannelId?: Prisma.StringNullableWithAggregatesFilter<"LeagueSeason"> | string | null
+  standingsChannelId?: Prisma.StringNullableWithAggregatesFilter<"LeagueSeason"> | string | null
   auctionType?: Prisma.StringWithAggregatesFilter<"LeagueSeason"> | string
   megaAuctionEnabled?: Prisma.BoolWithAggregatesFilter<"LeagueSeason"> | boolean
   iconPicksEnabled?: Prisma.BoolWithAggregatesFilter<"LeagueSeason"> | boolean
@@ -678,8 +786,17 @@ export type LeagueSeasonScalarWhereWithAggregatesInput = {
 export type LeagueSeasonCreateInput = {
   id?: string
   guildId: string
+  leagueCode?: string
   seasonNumber?: number
   name?: string
+  categoryId?: string | null
+  registrationChannelId?: string | null
+  auctionChannelId?: string | null
+  auctionLogChannelId?: string | null
+  tradeChannelId?: string | null
+  calendarChannelId?: string | null
+  matchChannelId?: string | null
+  standingsChannelId?: string | null
   auctionType?: string
   megaAuctionEnabled?: boolean
   iconPicksEnabled?: boolean
@@ -724,8 +841,17 @@ export type LeagueSeasonCreateInput = {
 export type LeagueSeasonUncheckedCreateInput = {
   id?: string
   guildId: string
+  leagueCode?: string
   seasonNumber?: number
   name?: string
+  categoryId?: string | null
+  registrationChannelId?: string | null
+  auctionChannelId?: string | null
+  auctionLogChannelId?: string | null
+  tradeChannelId?: string | null
+  calendarChannelId?: string | null
+  matchChannelId?: string | null
+  standingsChannelId?: string | null
   auctionType?: string
   megaAuctionEnabled?: boolean
   iconPicksEnabled?: boolean
@@ -770,8 +896,17 @@ export type LeagueSeasonUncheckedCreateInput = {
 export type LeagueSeasonUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueCode?: Prisma.StringFieldUpdateOperationsInput | string
   seasonNumber?: Prisma.IntFieldUpdateOperationsInput | number
   name?: Prisma.StringFieldUpdateOperationsInput | string
+  categoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  registrationChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionLogChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  tradeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calendarChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  standingsChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   auctionType?: Prisma.StringFieldUpdateOperationsInput | string
   megaAuctionEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   iconPicksEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -816,8 +951,17 @@ export type LeagueSeasonUpdateInput = {
 export type LeagueSeasonUncheckedUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueCode?: Prisma.StringFieldUpdateOperationsInput | string
   seasonNumber?: Prisma.IntFieldUpdateOperationsInput | number
   name?: Prisma.StringFieldUpdateOperationsInput | string
+  categoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  registrationChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionLogChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  tradeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calendarChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  standingsChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   auctionType?: Prisma.StringFieldUpdateOperationsInput | string
   megaAuctionEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   iconPicksEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -862,8 +1006,17 @@ export type LeagueSeasonUncheckedUpdateInput = {
 export type LeagueSeasonCreateManyInput = {
   id?: string
   guildId: string
+  leagueCode?: string
   seasonNumber?: number
   name?: string
+  categoryId?: string | null
+  registrationChannelId?: string | null
+  auctionChannelId?: string | null
+  auctionLogChannelId?: string | null
+  tradeChannelId?: string | null
+  calendarChannelId?: string | null
+  matchChannelId?: string | null
+  standingsChannelId?: string | null
   auctionType?: string
   megaAuctionEnabled?: boolean
   iconPicksEnabled?: boolean
@@ -897,8 +1050,17 @@ export type LeagueSeasonCreateManyInput = {
 export type LeagueSeasonUpdateManyMutationInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueCode?: Prisma.StringFieldUpdateOperationsInput | string
   seasonNumber?: Prisma.IntFieldUpdateOperationsInput | number
   name?: Prisma.StringFieldUpdateOperationsInput | string
+  categoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  registrationChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionLogChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  tradeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calendarChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  standingsChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   auctionType?: Prisma.StringFieldUpdateOperationsInput | string
   megaAuctionEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   iconPicksEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -932,8 +1094,17 @@ export type LeagueSeasonUpdateManyMutationInput = {
 export type LeagueSeasonUncheckedUpdateManyInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueCode?: Prisma.StringFieldUpdateOperationsInput | string
   seasonNumber?: Prisma.IntFieldUpdateOperationsInput | number
   name?: Prisma.StringFieldUpdateOperationsInput | string
+  categoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  registrationChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionLogChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  tradeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calendarChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  standingsChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   auctionType?: Prisma.StringFieldUpdateOperationsInput | string
   megaAuctionEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   iconPicksEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -964,16 +1135,26 @@ export type LeagueSeasonUncheckedUpdateManyInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
-export type LeagueSeasonGuildIdSeasonNumberCompoundUniqueInput = {
+export type LeagueSeasonGuildIdLeagueCodeSeasonNumberCompoundUniqueInput = {
   guildId: string
+  leagueCode: string
   seasonNumber: number
 }
 
 export type LeagueSeasonCountOrderByAggregateInput = {
   id?: Prisma.SortOrder
   guildId?: Prisma.SortOrder
+  leagueCode?: Prisma.SortOrder
   seasonNumber?: Prisma.SortOrder
   name?: Prisma.SortOrder
+  categoryId?: Prisma.SortOrder
+  registrationChannelId?: Prisma.SortOrder
+  auctionChannelId?: Prisma.SortOrder
+  auctionLogChannelId?: Prisma.SortOrder
+  tradeChannelId?: Prisma.SortOrder
+  calendarChannelId?: Prisma.SortOrder
+  matchChannelId?: Prisma.SortOrder
+  standingsChannelId?: Prisma.SortOrder
   auctionType?: Prisma.SortOrder
   megaAuctionEnabled?: Prisma.SortOrder
   iconPicksEnabled?: Prisma.SortOrder
@@ -1025,8 +1206,17 @@ export type LeagueSeasonAvgOrderByAggregateInput = {
 export type LeagueSeasonMaxOrderByAggregateInput = {
   id?: Prisma.SortOrder
   guildId?: Prisma.SortOrder
+  leagueCode?: Prisma.SortOrder
   seasonNumber?: Prisma.SortOrder
   name?: Prisma.SortOrder
+  categoryId?: Prisma.SortOrder
+  registrationChannelId?: Prisma.SortOrder
+  auctionChannelId?: Prisma.SortOrder
+  auctionLogChannelId?: Prisma.SortOrder
+  tradeChannelId?: Prisma.SortOrder
+  calendarChannelId?: Prisma.SortOrder
+  matchChannelId?: Prisma.SortOrder
+  standingsChannelId?: Prisma.SortOrder
   auctionType?: Prisma.SortOrder
   megaAuctionEnabled?: Prisma.SortOrder
   iconPicksEnabled?: Prisma.SortOrder
@@ -1060,8 +1250,17 @@ export type LeagueSeasonMaxOrderByAggregateInput = {
 export type LeagueSeasonMinOrderByAggregateInput = {
   id?: Prisma.SortOrder
   guildId?: Prisma.SortOrder
+  leagueCode?: Prisma.SortOrder
   seasonNumber?: Prisma.SortOrder
   name?: Prisma.SortOrder
+  categoryId?: Prisma.SortOrder
+  registrationChannelId?: Prisma.SortOrder
+  auctionChannelId?: Prisma.SortOrder
+  auctionLogChannelId?: Prisma.SortOrder
+  tradeChannelId?: Prisma.SortOrder
+  calendarChannelId?: Prisma.SortOrder
+  matchChannelId?: Prisma.SortOrder
+  standingsChannelId?: Prisma.SortOrder
   auctionType?: Prisma.SortOrder
   megaAuctionEnabled?: Prisma.SortOrder
   iconPicksEnabled?: Prisma.SortOrder
@@ -1284,8 +1483,17 @@ export type LeagueSeasonUpdateOneRequiredWithoutTradesNestedInput = {
 export type LeagueSeasonCreateWithoutTeamsInput = {
   id?: string
   guildId: string
+  leagueCode?: string
   seasonNumber?: number
   name?: string
+  categoryId?: string | null
+  registrationChannelId?: string | null
+  auctionChannelId?: string | null
+  auctionLogChannelId?: string | null
+  tradeChannelId?: string | null
+  calendarChannelId?: string | null
+  matchChannelId?: string | null
+  standingsChannelId?: string | null
   auctionType?: string
   megaAuctionEnabled?: boolean
   iconPicksEnabled?: boolean
@@ -1329,8 +1537,17 @@ export type LeagueSeasonCreateWithoutTeamsInput = {
 export type LeagueSeasonUncheckedCreateWithoutTeamsInput = {
   id?: string
   guildId: string
+  leagueCode?: string
   seasonNumber?: number
   name?: string
+  categoryId?: string | null
+  registrationChannelId?: string | null
+  auctionChannelId?: string | null
+  auctionLogChannelId?: string | null
+  tradeChannelId?: string | null
+  calendarChannelId?: string | null
+  matchChannelId?: string | null
+  standingsChannelId?: string | null
   auctionType?: string
   megaAuctionEnabled?: boolean
   iconPicksEnabled?: boolean
@@ -1390,8 +1607,17 @@ export type LeagueSeasonUpdateToOneWithWhereWithoutTeamsInput = {
 export type LeagueSeasonUpdateWithoutTeamsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueCode?: Prisma.StringFieldUpdateOperationsInput | string
   seasonNumber?: Prisma.IntFieldUpdateOperationsInput | number
   name?: Prisma.StringFieldUpdateOperationsInput | string
+  categoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  registrationChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionLogChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  tradeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calendarChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  standingsChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   auctionType?: Prisma.StringFieldUpdateOperationsInput | string
   megaAuctionEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   iconPicksEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -1435,8 +1661,17 @@ export type LeagueSeasonUpdateWithoutTeamsInput = {
 export type LeagueSeasonUncheckedUpdateWithoutTeamsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueCode?: Prisma.StringFieldUpdateOperationsInput | string
   seasonNumber?: Prisma.IntFieldUpdateOperationsInput | number
   name?: Prisma.StringFieldUpdateOperationsInput | string
+  categoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  registrationChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionLogChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  tradeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calendarChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  standingsChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   auctionType?: Prisma.StringFieldUpdateOperationsInput | string
   megaAuctionEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   iconPicksEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -1480,8 +1715,17 @@ export type LeagueSeasonUncheckedUpdateWithoutTeamsInput = {
 export type LeagueSeasonCreateWithoutApplicationsInput = {
   id?: string
   guildId: string
+  leagueCode?: string
   seasonNumber?: number
   name?: string
+  categoryId?: string | null
+  registrationChannelId?: string | null
+  auctionChannelId?: string | null
+  auctionLogChannelId?: string | null
+  tradeChannelId?: string | null
+  calendarChannelId?: string | null
+  matchChannelId?: string | null
+  standingsChannelId?: string | null
   auctionType?: string
   megaAuctionEnabled?: boolean
   iconPicksEnabled?: boolean
@@ -1525,8 +1769,17 @@ export type LeagueSeasonCreateWithoutApplicationsInput = {
 export type LeagueSeasonUncheckedCreateWithoutApplicationsInput = {
   id?: string
   guildId: string
+  leagueCode?: string
   seasonNumber?: number
   name?: string
+  categoryId?: string | null
+  registrationChannelId?: string | null
+  auctionChannelId?: string | null
+  auctionLogChannelId?: string | null
+  tradeChannelId?: string | null
+  calendarChannelId?: string | null
+  matchChannelId?: string | null
+  standingsChannelId?: string | null
   auctionType?: string
   megaAuctionEnabled?: boolean
   iconPicksEnabled?: boolean
@@ -1586,8 +1839,17 @@ export type LeagueSeasonUpdateToOneWithWhereWithoutApplicationsInput = {
 export type LeagueSeasonUpdateWithoutApplicationsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueCode?: Prisma.StringFieldUpdateOperationsInput | string
   seasonNumber?: Prisma.IntFieldUpdateOperationsInput | number
   name?: Prisma.StringFieldUpdateOperationsInput | string
+  categoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  registrationChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionLogChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  tradeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calendarChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  standingsChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   auctionType?: Prisma.StringFieldUpdateOperationsInput | string
   megaAuctionEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   iconPicksEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -1631,8 +1893,17 @@ export type LeagueSeasonUpdateWithoutApplicationsInput = {
 export type LeagueSeasonUncheckedUpdateWithoutApplicationsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueCode?: Prisma.StringFieldUpdateOperationsInput | string
   seasonNumber?: Prisma.IntFieldUpdateOperationsInput | number
   name?: Prisma.StringFieldUpdateOperationsInput | string
+  categoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  registrationChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionLogChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  tradeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calendarChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  standingsChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   auctionType?: Prisma.StringFieldUpdateOperationsInput | string
   megaAuctionEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   iconPicksEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -1676,8 +1947,17 @@ export type LeagueSeasonUncheckedUpdateWithoutApplicationsInput = {
 export type LeagueSeasonCreateWithoutRosterEntriesInput = {
   id?: string
   guildId: string
+  leagueCode?: string
   seasonNumber?: number
   name?: string
+  categoryId?: string | null
+  registrationChannelId?: string | null
+  auctionChannelId?: string | null
+  auctionLogChannelId?: string | null
+  tradeChannelId?: string | null
+  calendarChannelId?: string | null
+  matchChannelId?: string | null
+  standingsChannelId?: string | null
   auctionType?: string
   megaAuctionEnabled?: boolean
   iconPicksEnabled?: boolean
@@ -1721,8 +2001,17 @@ export type LeagueSeasonCreateWithoutRosterEntriesInput = {
 export type LeagueSeasonUncheckedCreateWithoutRosterEntriesInput = {
   id?: string
   guildId: string
+  leagueCode?: string
   seasonNumber?: number
   name?: string
+  categoryId?: string | null
+  registrationChannelId?: string | null
+  auctionChannelId?: string | null
+  auctionLogChannelId?: string | null
+  tradeChannelId?: string | null
+  calendarChannelId?: string | null
+  matchChannelId?: string | null
+  standingsChannelId?: string | null
   auctionType?: string
   megaAuctionEnabled?: boolean
   iconPicksEnabled?: boolean
@@ -1782,8 +2071,17 @@ export type LeagueSeasonUpdateToOneWithWhereWithoutRosterEntriesInput = {
 export type LeagueSeasonUpdateWithoutRosterEntriesInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueCode?: Prisma.StringFieldUpdateOperationsInput | string
   seasonNumber?: Prisma.IntFieldUpdateOperationsInput | number
   name?: Prisma.StringFieldUpdateOperationsInput | string
+  categoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  registrationChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionLogChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  tradeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calendarChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  standingsChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   auctionType?: Prisma.StringFieldUpdateOperationsInput | string
   megaAuctionEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   iconPicksEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -1827,8 +2125,17 @@ export type LeagueSeasonUpdateWithoutRosterEntriesInput = {
 export type LeagueSeasonUncheckedUpdateWithoutRosterEntriesInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueCode?: Prisma.StringFieldUpdateOperationsInput | string
   seasonNumber?: Prisma.IntFieldUpdateOperationsInput | number
   name?: Prisma.StringFieldUpdateOperationsInput | string
+  categoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  registrationChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionLogChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  tradeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calendarChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  standingsChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   auctionType?: Prisma.StringFieldUpdateOperationsInput | string
   megaAuctionEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   iconPicksEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -1872,8 +2179,17 @@ export type LeagueSeasonUncheckedUpdateWithoutRosterEntriesInput = {
 export type LeagueSeasonCreateWithoutAuctionStateInput = {
   id?: string
   guildId: string
+  leagueCode?: string
   seasonNumber?: number
   name?: string
+  categoryId?: string | null
+  registrationChannelId?: string | null
+  auctionChannelId?: string | null
+  auctionLogChannelId?: string | null
+  tradeChannelId?: string | null
+  calendarChannelId?: string | null
+  matchChannelId?: string | null
+  standingsChannelId?: string | null
   auctionType?: string
   megaAuctionEnabled?: boolean
   iconPicksEnabled?: boolean
@@ -1917,8 +2233,17 @@ export type LeagueSeasonCreateWithoutAuctionStateInput = {
 export type LeagueSeasonUncheckedCreateWithoutAuctionStateInput = {
   id?: string
   guildId: string
+  leagueCode?: string
   seasonNumber?: number
   name?: string
+  categoryId?: string | null
+  registrationChannelId?: string | null
+  auctionChannelId?: string | null
+  auctionLogChannelId?: string | null
+  tradeChannelId?: string | null
+  calendarChannelId?: string | null
+  matchChannelId?: string | null
+  standingsChannelId?: string | null
   auctionType?: string
   megaAuctionEnabled?: boolean
   iconPicksEnabled?: boolean
@@ -1978,8 +2303,17 @@ export type LeagueSeasonUpdateToOneWithWhereWithoutAuctionStateInput = {
 export type LeagueSeasonUpdateWithoutAuctionStateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueCode?: Prisma.StringFieldUpdateOperationsInput | string
   seasonNumber?: Prisma.IntFieldUpdateOperationsInput | number
   name?: Prisma.StringFieldUpdateOperationsInput | string
+  categoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  registrationChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionLogChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  tradeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calendarChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  standingsChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   auctionType?: Prisma.StringFieldUpdateOperationsInput | string
   megaAuctionEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   iconPicksEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -2023,8 +2357,17 @@ export type LeagueSeasonUpdateWithoutAuctionStateInput = {
 export type LeagueSeasonUncheckedUpdateWithoutAuctionStateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueCode?: Prisma.StringFieldUpdateOperationsInput | string
   seasonNumber?: Prisma.IntFieldUpdateOperationsInput | number
   name?: Prisma.StringFieldUpdateOperationsInput | string
+  categoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  registrationChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionLogChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  tradeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calendarChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  standingsChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   auctionType?: Prisma.StringFieldUpdateOperationsInput | string
   megaAuctionEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   iconPicksEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -2068,8 +2411,17 @@ export type LeagueSeasonUncheckedUpdateWithoutAuctionStateInput = {
 export type LeagueSeasonCreateWithoutAuctionLotsInput = {
   id?: string
   guildId: string
+  leagueCode?: string
   seasonNumber?: number
   name?: string
+  categoryId?: string | null
+  registrationChannelId?: string | null
+  auctionChannelId?: string | null
+  auctionLogChannelId?: string | null
+  tradeChannelId?: string | null
+  calendarChannelId?: string | null
+  matchChannelId?: string | null
+  standingsChannelId?: string | null
   auctionType?: string
   megaAuctionEnabled?: boolean
   iconPicksEnabled?: boolean
@@ -2113,8 +2465,17 @@ export type LeagueSeasonCreateWithoutAuctionLotsInput = {
 export type LeagueSeasonUncheckedCreateWithoutAuctionLotsInput = {
   id?: string
   guildId: string
+  leagueCode?: string
   seasonNumber?: number
   name?: string
+  categoryId?: string | null
+  registrationChannelId?: string | null
+  auctionChannelId?: string | null
+  auctionLogChannelId?: string | null
+  tradeChannelId?: string | null
+  calendarChannelId?: string | null
+  matchChannelId?: string | null
+  standingsChannelId?: string | null
   auctionType?: string
   megaAuctionEnabled?: boolean
   iconPicksEnabled?: boolean
@@ -2174,8 +2535,17 @@ export type LeagueSeasonUpdateToOneWithWhereWithoutAuctionLotsInput = {
 export type LeagueSeasonUpdateWithoutAuctionLotsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueCode?: Prisma.StringFieldUpdateOperationsInput | string
   seasonNumber?: Prisma.IntFieldUpdateOperationsInput | number
   name?: Prisma.StringFieldUpdateOperationsInput | string
+  categoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  registrationChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionLogChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  tradeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calendarChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  standingsChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   auctionType?: Prisma.StringFieldUpdateOperationsInput | string
   megaAuctionEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   iconPicksEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -2219,8 +2589,17 @@ export type LeagueSeasonUpdateWithoutAuctionLotsInput = {
 export type LeagueSeasonUncheckedUpdateWithoutAuctionLotsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueCode?: Prisma.StringFieldUpdateOperationsInput | string
   seasonNumber?: Prisma.IntFieldUpdateOperationsInput | number
   name?: Prisma.StringFieldUpdateOperationsInput | string
+  categoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  registrationChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionLogChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  tradeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calendarChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  standingsChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   auctionType?: Prisma.StringFieldUpdateOperationsInput | string
   megaAuctionEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   iconPicksEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -2264,8 +2643,17 @@ export type LeagueSeasonUncheckedUpdateWithoutAuctionLotsInput = {
 export type LeagueSeasonCreateWithoutFixturesInput = {
   id?: string
   guildId: string
+  leagueCode?: string
   seasonNumber?: number
   name?: string
+  categoryId?: string | null
+  registrationChannelId?: string | null
+  auctionChannelId?: string | null
+  auctionLogChannelId?: string | null
+  tradeChannelId?: string | null
+  calendarChannelId?: string | null
+  matchChannelId?: string | null
+  standingsChannelId?: string | null
   auctionType?: string
   megaAuctionEnabled?: boolean
   iconPicksEnabled?: boolean
@@ -2309,8 +2697,17 @@ export type LeagueSeasonCreateWithoutFixturesInput = {
 export type LeagueSeasonUncheckedCreateWithoutFixturesInput = {
   id?: string
   guildId: string
+  leagueCode?: string
   seasonNumber?: number
   name?: string
+  categoryId?: string | null
+  registrationChannelId?: string | null
+  auctionChannelId?: string | null
+  auctionLogChannelId?: string | null
+  tradeChannelId?: string | null
+  calendarChannelId?: string | null
+  matchChannelId?: string | null
+  standingsChannelId?: string | null
   auctionType?: string
   megaAuctionEnabled?: boolean
   iconPicksEnabled?: boolean
@@ -2370,8 +2767,17 @@ export type LeagueSeasonUpdateToOneWithWhereWithoutFixturesInput = {
 export type LeagueSeasonUpdateWithoutFixturesInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueCode?: Prisma.StringFieldUpdateOperationsInput | string
   seasonNumber?: Prisma.IntFieldUpdateOperationsInput | number
   name?: Prisma.StringFieldUpdateOperationsInput | string
+  categoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  registrationChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionLogChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  tradeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calendarChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  standingsChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   auctionType?: Prisma.StringFieldUpdateOperationsInput | string
   megaAuctionEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   iconPicksEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -2415,8 +2821,17 @@ export type LeagueSeasonUpdateWithoutFixturesInput = {
 export type LeagueSeasonUncheckedUpdateWithoutFixturesInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueCode?: Prisma.StringFieldUpdateOperationsInput | string
   seasonNumber?: Prisma.IntFieldUpdateOperationsInput | number
   name?: Prisma.StringFieldUpdateOperationsInput | string
+  categoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  registrationChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionLogChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  tradeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calendarChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  standingsChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   auctionType?: Prisma.StringFieldUpdateOperationsInput | string
   megaAuctionEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   iconPicksEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -2460,8 +2875,17 @@ export type LeagueSeasonUncheckedUpdateWithoutFixturesInput = {
 export type LeagueSeasonCreateWithoutPlayerStatsInput = {
   id?: string
   guildId: string
+  leagueCode?: string
   seasonNumber?: number
   name?: string
+  categoryId?: string | null
+  registrationChannelId?: string | null
+  auctionChannelId?: string | null
+  auctionLogChannelId?: string | null
+  tradeChannelId?: string | null
+  calendarChannelId?: string | null
+  matchChannelId?: string | null
+  standingsChannelId?: string | null
   auctionType?: string
   megaAuctionEnabled?: boolean
   iconPicksEnabled?: boolean
@@ -2505,8 +2929,17 @@ export type LeagueSeasonCreateWithoutPlayerStatsInput = {
 export type LeagueSeasonUncheckedCreateWithoutPlayerStatsInput = {
   id?: string
   guildId: string
+  leagueCode?: string
   seasonNumber?: number
   name?: string
+  categoryId?: string | null
+  registrationChannelId?: string | null
+  auctionChannelId?: string | null
+  auctionLogChannelId?: string | null
+  tradeChannelId?: string | null
+  calendarChannelId?: string | null
+  matchChannelId?: string | null
+  standingsChannelId?: string | null
   auctionType?: string
   megaAuctionEnabled?: boolean
   iconPicksEnabled?: boolean
@@ -2566,8 +2999,17 @@ export type LeagueSeasonUpdateToOneWithWhereWithoutPlayerStatsInput = {
 export type LeagueSeasonUpdateWithoutPlayerStatsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueCode?: Prisma.StringFieldUpdateOperationsInput | string
   seasonNumber?: Prisma.IntFieldUpdateOperationsInput | number
   name?: Prisma.StringFieldUpdateOperationsInput | string
+  categoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  registrationChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionLogChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  tradeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calendarChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  standingsChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   auctionType?: Prisma.StringFieldUpdateOperationsInput | string
   megaAuctionEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   iconPicksEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -2611,8 +3053,17 @@ export type LeagueSeasonUpdateWithoutPlayerStatsInput = {
 export type LeagueSeasonUncheckedUpdateWithoutPlayerStatsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueCode?: Prisma.StringFieldUpdateOperationsInput | string
   seasonNumber?: Prisma.IntFieldUpdateOperationsInput | number
   name?: Prisma.StringFieldUpdateOperationsInput | string
+  categoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  registrationChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionLogChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  tradeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calendarChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  standingsChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   auctionType?: Prisma.StringFieldUpdateOperationsInput | string
   megaAuctionEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   iconPicksEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -2656,8 +3107,17 @@ export type LeagueSeasonUncheckedUpdateWithoutPlayerStatsInput = {
 export type LeagueSeasonCreateWithoutFantasyEntriesInput = {
   id?: string
   guildId: string
+  leagueCode?: string
   seasonNumber?: number
   name?: string
+  categoryId?: string | null
+  registrationChannelId?: string | null
+  auctionChannelId?: string | null
+  auctionLogChannelId?: string | null
+  tradeChannelId?: string | null
+  calendarChannelId?: string | null
+  matchChannelId?: string | null
+  standingsChannelId?: string | null
   auctionType?: string
   megaAuctionEnabled?: boolean
   iconPicksEnabled?: boolean
@@ -2701,8 +3161,17 @@ export type LeagueSeasonCreateWithoutFantasyEntriesInput = {
 export type LeagueSeasonUncheckedCreateWithoutFantasyEntriesInput = {
   id?: string
   guildId: string
+  leagueCode?: string
   seasonNumber?: number
   name?: string
+  categoryId?: string | null
+  registrationChannelId?: string | null
+  auctionChannelId?: string | null
+  auctionLogChannelId?: string | null
+  tradeChannelId?: string | null
+  calendarChannelId?: string | null
+  matchChannelId?: string | null
+  standingsChannelId?: string | null
   auctionType?: string
   megaAuctionEnabled?: boolean
   iconPicksEnabled?: boolean
@@ -2762,8 +3231,17 @@ export type LeagueSeasonUpdateToOneWithWhereWithoutFantasyEntriesInput = {
 export type LeagueSeasonUpdateWithoutFantasyEntriesInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueCode?: Prisma.StringFieldUpdateOperationsInput | string
   seasonNumber?: Prisma.IntFieldUpdateOperationsInput | number
   name?: Prisma.StringFieldUpdateOperationsInput | string
+  categoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  registrationChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionLogChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  tradeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calendarChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  standingsChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   auctionType?: Prisma.StringFieldUpdateOperationsInput | string
   megaAuctionEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   iconPicksEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -2807,8 +3285,17 @@ export type LeagueSeasonUpdateWithoutFantasyEntriesInput = {
 export type LeagueSeasonUncheckedUpdateWithoutFantasyEntriesInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueCode?: Prisma.StringFieldUpdateOperationsInput | string
   seasonNumber?: Prisma.IntFieldUpdateOperationsInput | number
   name?: Prisma.StringFieldUpdateOperationsInput | string
+  categoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  registrationChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionLogChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  tradeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calendarChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  standingsChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   auctionType?: Prisma.StringFieldUpdateOperationsInput | string
   megaAuctionEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   iconPicksEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -2852,8 +3339,17 @@ export type LeagueSeasonUncheckedUpdateWithoutFantasyEntriesInput = {
 export type LeagueSeasonCreateWithoutPredictionsInput = {
   id?: string
   guildId: string
+  leagueCode?: string
   seasonNumber?: number
   name?: string
+  categoryId?: string | null
+  registrationChannelId?: string | null
+  auctionChannelId?: string | null
+  auctionLogChannelId?: string | null
+  tradeChannelId?: string | null
+  calendarChannelId?: string | null
+  matchChannelId?: string | null
+  standingsChannelId?: string | null
   auctionType?: string
   megaAuctionEnabled?: boolean
   iconPicksEnabled?: boolean
@@ -2897,8 +3393,17 @@ export type LeagueSeasonCreateWithoutPredictionsInput = {
 export type LeagueSeasonUncheckedCreateWithoutPredictionsInput = {
   id?: string
   guildId: string
+  leagueCode?: string
   seasonNumber?: number
   name?: string
+  categoryId?: string | null
+  registrationChannelId?: string | null
+  auctionChannelId?: string | null
+  auctionLogChannelId?: string | null
+  tradeChannelId?: string | null
+  calendarChannelId?: string | null
+  matchChannelId?: string | null
+  standingsChannelId?: string | null
   auctionType?: string
   megaAuctionEnabled?: boolean
   iconPicksEnabled?: boolean
@@ -2958,8 +3463,17 @@ export type LeagueSeasonUpdateToOneWithWhereWithoutPredictionsInput = {
 export type LeagueSeasonUpdateWithoutPredictionsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueCode?: Prisma.StringFieldUpdateOperationsInput | string
   seasonNumber?: Prisma.IntFieldUpdateOperationsInput | number
   name?: Prisma.StringFieldUpdateOperationsInput | string
+  categoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  registrationChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionLogChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  tradeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calendarChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  standingsChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   auctionType?: Prisma.StringFieldUpdateOperationsInput | string
   megaAuctionEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   iconPicksEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -3003,8 +3517,17 @@ export type LeagueSeasonUpdateWithoutPredictionsInput = {
 export type LeagueSeasonUncheckedUpdateWithoutPredictionsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueCode?: Prisma.StringFieldUpdateOperationsInput | string
   seasonNumber?: Prisma.IntFieldUpdateOperationsInput | number
   name?: Prisma.StringFieldUpdateOperationsInput | string
+  categoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  registrationChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionLogChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  tradeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calendarChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  standingsChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   auctionType?: Prisma.StringFieldUpdateOperationsInput | string
   megaAuctionEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   iconPicksEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -3048,8 +3571,17 @@ export type LeagueSeasonUncheckedUpdateWithoutPredictionsInput = {
 export type LeagueSeasonCreateWithoutUnsoldNominationsInput = {
   id?: string
   guildId: string
+  leagueCode?: string
   seasonNumber?: number
   name?: string
+  categoryId?: string | null
+  registrationChannelId?: string | null
+  auctionChannelId?: string | null
+  auctionLogChannelId?: string | null
+  tradeChannelId?: string | null
+  calendarChannelId?: string | null
+  matchChannelId?: string | null
+  standingsChannelId?: string | null
   auctionType?: string
   megaAuctionEnabled?: boolean
   iconPicksEnabled?: boolean
@@ -3093,8 +3625,17 @@ export type LeagueSeasonCreateWithoutUnsoldNominationsInput = {
 export type LeagueSeasonUncheckedCreateWithoutUnsoldNominationsInput = {
   id?: string
   guildId: string
+  leagueCode?: string
   seasonNumber?: number
   name?: string
+  categoryId?: string | null
+  registrationChannelId?: string | null
+  auctionChannelId?: string | null
+  auctionLogChannelId?: string | null
+  tradeChannelId?: string | null
+  calendarChannelId?: string | null
+  matchChannelId?: string | null
+  standingsChannelId?: string | null
   auctionType?: string
   megaAuctionEnabled?: boolean
   iconPicksEnabled?: boolean
@@ -3154,8 +3695,17 @@ export type LeagueSeasonUpdateToOneWithWhereWithoutUnsoldNominationsInput = {
 export type LeagueSeasonUpdateWithoutUnsoldNominationsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueCode?: Prisma.StringFieldUpdateOperationsInput | string
   seasonNumber?: Prisma.IntFieldUpdateOperationsInput | number
   name?: Prisma.StringFieldUpdateOperationsInput | string
+  categoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  registrationChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionLogChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  tradeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calendarChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  standingsChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   auctionType?: Prisma.StringFieldUpdateOperationsInput | string
   megaAuctionEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   iconPicksEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -3199,8 +3749,17 @@ export type LeagueSeasonUpdateWithoutUnsoldNominationsInput = {
 export type LeagueSeasonUncheckedUpdateWithoutUnsoldNominationsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueCode?: Prisma.StringFieldUpdateOperationsInput | string
   seasonNumber?: Prisma.IntFieldUpdateOperationsInput | number
   name?: Prisma.StringFieldUpdateOperationsInput | string
+  categoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  registrationChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionLogChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  tradeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calendarChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  standingsChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   auctionType?: Prisma.StringFieldUpdateOperationsInput | string
   megaAuctionEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   iconPicksEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -3244,8 +3803,17 @@ export type LeagueSeasonUncheckedUpdateWithoutUnsoldNominationsInput = {
 export type LeagueSeasonCreateWithoutTradesInput = {
   id?: string
   guildId: string
+  leagueCode?: string
   seasonNumber?: number
   name?: string
+  categoryId?: string | null
+  registrationChannelId?: string | null
+  auctionChannelId?: string | null
+  auctionLogChannelId?: string | null
+  tradeChannelId?: string | null
+  calendarChannelId?: string | null
+  matchChannelId?: string | null
+  standingsChannelId?: string | null
   auctionType?: string
   megaAuctionEnabled?: boolean
   iconPicksEnabled?: boolean
@@ -3289,8 +3857,17 @@ export type LeagueSeasonCreateWithoutTradesInput = {
 export type LeagueSeasonUncheckedCreateWithoutTradesInput = {
   id?: string
   guildId: string
+  leagueCode?: string
   seasonNumber?: number
   name?: string
+  categoryId?: string | null
+  registrationChannelId?: string | null
+  auctionChannelId?: string | null
+  auctionLogChannelId?: string | null
+  tradeChannelId?: string | null
+  calendarChannelId?: string | null
+  matchChannelId?: string | null
+  standingsChannelId?: string | null
   auctionType?: string
   megaAuctionEnabled?: boolean
   iconPicksEnabled?: boolean
@@ -3350,8 +3927,17 @@ export type LeagueSeasonUpdateToOneWithWhereWithoutTradesInput = {
 export type LeagueSeasonUpdateWithoutTradesInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueCode?: Prisma.StringFieldUpdateOperationsInput | string
   seasonNumber?: Prisma.IntFieldUpdateOperationsInput | number
   name?: Prisma.StringFieldUpdateOperationsInput | string
+  categoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  registrationChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionLogChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  tradeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calendarChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  standingsChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   auctionType?: Prisma.StringFieldUpdateOperationsInput | string
   megaAuctionEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   iconPicksEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -3395,8 +3981,17 @@ export type LeagueSeasonUpdateWithoutTradesInput = {
 export type LeagueSeasonUncheckedUpdateWithoutTradesInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   guildId?: Prisma.StringFieldUpdateOperationsInput | string
+  leagueCode?: Prisma.StringFieldUpdateOperationsInput | string
   seasonNumber?: Prisma.IntFieldUpdateOperationsInput | number
   name?: Prisma.StringFieldUpdateOperationsInput | string
+  categoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  registrationChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctionLogChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  tradeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calendarChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  standingsChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   auctionType?: Prisma.StringFieldUpdateOperationsInput | string
   megaAuctionEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   iconPicksEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -3552,8 +4147,17 @@ export type LeagueSeasonCountOutputTypeCountTradesArgs<ExtArgs extends runtime.T
 export type LeagueSeasonSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
   guildId?: boolean
+  leagueCode?: boolean
   seasonNumber?: boolean
   name?: boolean
+  categoryId?: boolean
+  registrationChannelId?: boolean
+  auctionChannelId?: boolean
+  auctionLogChannelId?: boolean
+  tradeChannelId?: boolean
+  calendarChannelId?: boolean
+  matchChannelId?: boolean
+  standingsChannelId?: boolean
   auctionType?: boolean
   megaAuctionEnabled?: boolean
   iconPicksEnabled?: boolean
@@ -3599,8 +4203,17 @@ export type LeagueSeasonSelect<ExtArgs extends runtime.Types.Extensions.Internal
 export type LeagueSeasonSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
   guildId?: boolean
+  leagueCode?: boolean
   seasonNumber?: boolean
   name?: boolean
+  categoryId?: boolean
+  registrationChannelId?: boolean
+  auctionChannelId?: boolean
+  auctionLogChannelId?: boolean
+  tradeChannelId?: boolean
+  calendarChannelId?: boolean
+  matchChannelId?: boolean
+  standingsChannelId?: boolean
   auctionType?: boolean
   megaAuctionEnabled?: boolean
   iconPicksEnabled?: boolean
@@ -3634,8 +4247,17 @@ export type LeagueSeasonSelectCreateManyAndReturn<ExtArgs extends runtime.Types.
 export type LeagueSeasonSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
   guildId?: boolean
+  leagueCode?: boolean
   seasonNumber?: boolean
   name?: boolean
+  categoryId?: boolean
+  registrationChannelId?: boolean
+  auctionChannelId?: boolean
+  auctionLogChannelId?: boolean
+  tradeChannelId?: boolean
+  calendarChannelId?: boolean
+  matchChannelId?: boolean
+  standingsChannelId?: boolean
   auctionType?: boolean
   megaAuctionEnabled?: boolean
   iconPicksEnabled?: boolean
@@ -3669,8 +4291,17 @@ export type LeagueSeasonSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.
 export type LeagueSeasonSelectScalar = {
   id?: boolean
   guildId?: boolean
+  leagueCode?: boolean
   seasonNumber?: boolean
   name?: boolean
+  categoryId?: boolean
+  registrationChannelId?: boolean
+  auctionChannelId?: boolean
+  auctionLogChannelId?: boolean
+  tradeChannelId?: boolean
+  calendarChannelId?: boolean
+  matchChannelId?: boolean
+  standingsChannelId?: boolean
   auctionType?: boolean
   megaAuctionEnabled?: boolean
   iconPicksEnabled?: boolean
@@ -3701,7 +4332,7 @@ export type LeagueSeasonSelectScalar = {
   updatedAt?: boolean
 }
 
-export type LeagueSeasonOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "guildId" | "seasonNumber" | "name" | "auctionType" | "megaAuctionEnabled" | "iconPicksEnabled" | "rtmEnabled" | "tradesEnabled" | "status" | "totalPurseLakhs" | "maxRetentions" | "maxOverseasRetentions" | "minSquadSize" | "maxSquadSize" | "maxOverseasSquad" | "retentionLocked" | "lineupsLocked" | "tradeDeadlineMd" | "autoPilotEnabled" | "autoMatchIntervalMins" | "autoMatchMode" | "dailyKickoffHourIst" | "dailyKickoffMinIst" | "scheduleVersion" | "autoNextMatchAt" | "liveOverGapMs" | "liveBallGapMs" | "inningsBreakMs" | "autoPrePingedFixtureId" | "createdAt" | "updatedAt", ExtArgs["result"]["leagueSeason"]>
+export type LeagueSeasonOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "guildId" | "leagueCode" | "seasonNumber" | "name" | "categoryId" | "registrationChannelId" | "auctionChannelId" | "auctionLogChannelId" | "tradeChannelId" | "calendarChannelId" | "matchChannelId" | "standingsChannelId" | "auctionType" | "megaAuctionEnabled" | "iconPicksEnabled" | "rtmEnabled" | "tradesEnabled" | "status" | "totalPurseLakhs" | "maxRetentions" | "maxOverseasRetentions" | "minSquadSize" | "maxSquadSize" | "maxOverseasSquad" | "retentionLocked" | "lineupsLocked" | "tradeDeadlineMd" | "autoPilotEnabled" | "autoMatchIntervalMins" | "autoMatchMode" | "dailyKickoffHourIst" | "dailyKickoffMinIst" | "scheduleVersion" | "autoNextMatchAt" | "liveOverGapMs" | "liveBallGapMs" | "inningsBreakMs" | "autoPrePingedFixtureId" | "createdAt" | "updatedAt", ExtArgs["result"]["leagueSeason"]>
 export type LeagueSeasonInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   teams?: boolean | Prisma.LeagueSeason$teamsArgs<ExtArgs>
   applications?: boolean | Prisma.LeagueSeason$applicationsArgs<ExtArgs>
@@ -3737,8 +4368,17 @@ export type $LeagueSeasonPayload<ExtArgs extends runtime.Types.Extensions.Intern
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
     guildId: string
+    leagueCode: string
     seasonNumber: number
     name: string
+    categoryId: string | null
+    registrationChannelId: string | null
+    auctionChannelId: string | null
+    auctionLogChannelId: string | null
+    tradeChannelId: string | null
+    calendarChannelId: string | null
+    matchChannelId: string | null
+    standingsChannelId: string | null
     auctionType: string
     megaAuctionEnabled: boolean
     iconPicksEnabled: boolean
@@ -4203,8 +4843,17 @@ export interface Prisma__LeagueSeasonClient<T, Null = never, ExtArgs extends run
 export interface LeagueSeasonFieldRefs {
   readonly id: Prisma.FieldRef<"LeagueSeason", 'String'>
   readonly guildId: Prisma.FieldRef<"LeagueSeason", 'String'>
+  readonly leagueCode: Prisma.FieldRef<"LeagueSeason", 'String'>
   readonly seasonNumber: Prisma.FieldRef<"LeagueSeason", 'Int'>
   readonly name: Prisma.FieldRef<"LeagueSeason", 'String'>
+  readonly categoryId: Prisma.FieldRef<"LeagueSeason", 'String'>
+  readonly registrationChannelId: Prisma.FieldRef<"LeagueSeason", 'String'>
+  readonly auctionChannelId: Prisma.FieldRef<"LeagueSeason", 'String'>
+  readonly auctionLogChannelId: Prisma.FieldRef<"LeagueSeason", 'String'>
+  readonly tradeChannelId: Prisma.FieldRef<"LeagueSeason", 'String'>
+  readonly calendarChannelId: Prisma.FieldRef<"LeagueSeason", 'String'>
+  readonly matchChannelId: Prisma.FieldRef<"LeagueSeason", 'String'>
+  readonly standingsChannelId: Prisma.FieldRef<"LeagueSeason", 'String'>
   readonly auctionType: Prisma.FieldRef<"LeagueSeason", 'String'>
   readonly megaAuctionEnabled: Prisma.FieldRef<"LeagueSeason", 'Boolean'>
   readonly iconPicksEnabled: Prisma.FieldRef<"LeagueSeason", 'Boolean'>

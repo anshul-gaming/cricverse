@@ -1,11 +1,12 @@
 import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ChatInputCommandInteraction, EmbedBuilder, } from 'discord.js';
 import { prisma } from '../database/prisma.js';
 import { AUCTION_SET_LABELS, MAX_UNSOLD_NOMINATIONS_PER_TEAM, resolveAuctionSetKey, } from '../config/constants.js';
-import { resolveTeamCode } from '../config/teams.js';
+import { formatLeagueOriginFlag, getLeagueDefinition, resolveTeamCode, } from '../config/teams.js';
 import { formatLakhs, formatOversFromBalls, parseAuctionChatBidLakhs, parseCurrencyToLakhs, } from '../utils/formatters.js';
-import { deferIfSlash, getSourceGuildId, getSourceUser, isFriendlyHostOrAdmin, isHeadAdminOrOwner, isStaffOrAdmin, replySource, } from '../utils/discordHelpers.js';
+import { deferIfSlash, getSourceGuildId, getSourceUser, isAuctioneerOrAdmin, isFriendlyHostOrAdmin, isHeadAdminOrOwner, replySource, } from '../utils/discordHelpers.js';
 import { buildPredictionLeaderboardEmbed, claimDailyCoins, createCricketQuizPayload, createFriendlyChallenge, enhanceFriendlyEmbedWithTurningPoints, simulateSuperOverDuel, } from '../services/miniGamesService.js';
 import { getOrCreateActiveSeason } from '../services/seasonService.js';
+import { resolveLeagueSeasonForContext } from '../services/leagueUnlockService.js';
 import { applyAuctionRoomPermissions, isMemberAdvisor, resolveUserTeam, switchTeamActiveBidder, syncAllSeasonBidders, } from '../services/registrationService.js';
 import { findPlayerByQuery } from '../services/playerService.js';
 import { computeTeamRtmAvailabilityFromRoster } from '../services/retentionService.js';
@@ -20,12 +21,19 @@ import { getActiveFantasyMatchday, getFantasyLeaderboard, getUserFantasyEntries,
 import { computeMatchWinOdds, getOrCreatePredictionWallet, parseCoinStake, placeMatchPrediction, } from '../services/predictionService.js';
 import { buildMatchdayDigestAndPotd, computeExpandedSeasonAwards, computeSeasonRecords, computeTeamH2H, } from '../services/tournamentReportService.js';
 import { requestStopAllActiveMatches } from '../services/liveMatchConsole.js';
-export async function cmdAuctionStart(src, setFilter, modeArg) {
+export async function cmdAuctionStart(src, setFilter, modeArg, leagueArg) {
     const guildId = getSourceGuildId(src);
     if (!guildId || !src.channelId)
         return;
-    const { config, season } = await getOrCreateActiveSeason(guildId);
-    if (!isStaffOrAdmin(src, config.staffRoleId)) {
+    const { config, season, channels } = await resolveLeagueSeasonForContext({
+        guildId,
+        channelId: src.channelId,
+        teamOrLeagueInput: leagueArg,
+        userId: getSourceUser(src).id,
+        memberRoleIds: extractMemberRoleIds(src),
+        preferUserTeam: false,
+    });
+    if (!isAuctioneerOrAdmin(src, config.staffRoleId, config.auctioneerRoleId)) {
         await replySource(src, '❌ Only Admins / Auctioneers can start the continuous auction loop.');
         return;
     }
@@ -34,8 +42,9 @@ export async function cmdAuctionStart(src, setFilter, modeArg) {
         const pickedOnly = modeArg.toLowerCase() !== 'all';
         await setSeasonPickedOnlyMode(season.id, guildId, pickedOnly);
     }
+    const targetChannelId = channels.auctionChannelId || src.channelId;
     if (src.guild) {
-        await applyAuctionRoomPermissions(src.guild, guildId, 'spectate').catch(() => { });
+        await applyAuctionRoomPermissions(src.guild, guildId, 'spectate', targetChannelId).catch(() => { });
         await syncAllSeasonBidders(src.guild, season.id, guildId).catch(() => 0);
     }
     const user = getSourceUser(src);
@@ -44,20 +53,32 @@ export async function cmdAuctionStart(src, setFilter, modeArg) {
         client: src.client,
         seasonId: season.id,
         guildId,
-        channelId: src.channelId,
+        channelId: targetChannelId,
         setFilter: resolvedSet,
         continuous: true,
         announcePool: true,
         startedByUserId: user.id,
     });
-    await replySource(src, { content: res.message, ephemeral: true });
+    await replySource(src, {
+        content: res.success && targetChannelId !== src.channelId
+            ? `${res.message}\n📺 Auction started in <#${targetChannelId}>!`
+            : res.message,
+        ephemeral: true,
+    });
 }
-export async function cmdAuctionStop(src) {
+export async function cmdAuctionStop(src, leagueArg) {
     const guildId = getSourceGuildId(src);
     if (!guildId)
         return;
-    const { config, season } = await getOrCreateActiveSeason(guildId);
-    if (!isStaffOrAdmin(src, config.staffRoleId)) {
+    const { config, season } = await resolveLeagueSeasonForContext({
+        guildId,
+        channelId: src.channelId,
+        teamOrLeagueInput: leagueArg,
+        userId: getSourceUser(src).id,
+        memberRoleIds: extractMemberRoleIds(src),
+        preferUserTeam: false,
+    });
+    if (!isAuctioneerOrAdmin(src, config.staffRoleId, config.auctioneerRoleId)) {
         await replySource(src, '❌ Only Admins / Auctioneers can stop the auction.');
         return;
     }
@@ -65,25 +86,33 @@ export async function cmdAuctionStop(src) {
     const res = await stopAuctionMidRun(src.client, season.id);
     await replySource(src, res.message);
 }
-export async function cmdAuctionContinue(src, setFilter) {
+export async function cmdAuctionContinue(src, setFilter, leagueArg) {
     const guildId = getSourceGuildId(src);
     if (!guildId || !src.channelId)
         return;
-    const { config, season } = await getOrCreateActiveSeason(guildId);
-    if (!isStaffOrAdmin(src, config.staffRoleId)) {
+    const { config, season, channels } = await resolveLeagueSeasonForContext({
+        guildId,
+        channelId: src.channelId,
+        teamOrLeagueInput: leagueArg,
+        userId: getSourceUser(src).id,
+        memberRoleIds: extractMemberRoleIds(src),
+        preferUserTeam: false,
+    });
+    if (!isAuctioneerOrAdmin(src, config.staffRoleId, config.auctioneerRoleId)) {
         await replySource(src, '❌ Only Admins / Auctioneers can continue the auction.');
         return;
     }
     await deferIfSlash(src, false);
+    const targetChannelId = channels.auctionChannelId || src.channelId;
     if (src.guild) {
-        await applyAuctionRoomPermissions(src.guild, guildId, 'spectate').catch(() => { });
+        await applyAuctionRoomPermissions(src.guild, guildId, 'spectate', targetChannelId).catch(() => { });
     }
     const user = getSourceUser(src);
     const res = await continueAuction({
         client: src.client,
         seasonId: season.id,
         guildId,
-        channelId: src.channelId,
+        channelId: targetChannelId,
         setFilter,
         actorUserId: user.id,
     });
@@ -94,24 +123,38 @@ export async function cmdAuctionBidder(src, targetArg, teamArg) {
     if (!guildId)
         return;
     const user = getSourceUser(src);
-    const { config, season } = await getOrCreateActiveSeason(guildId);
+    const { config, season } = await resolveLeagueSeasonForContext({
+        guildId,
+        channelId: src.channelId,
+        teamOrLeagueInput: teamArg,
+        userId: user.id,
+        memberRoleIds: extractMemberRoleIds(src),
+        preferUserTeam: true,
+    });
     const res = await switchTeamActiveBidder({
         seasonId: season.id,
         guildId,
         guild: src.guild || null,
         requesterId: user.id,
-        isAdmin: isStaffOrAdmin(src, config.staffRoleId),
+        isAdmin: isAuctioneerOrAdmin(src, config.staffRoleId, config.auctioneerRoleId),
         targetArg,
         teamArg,
     });
     await replySource(src, { content: res.message, ephemeral: !res.success });
 }
-export async function cmdAuctionRoomLock(src, mode = 'spectate') {
+export async function cmdAuctionRoomLock(src, mode = 'spectate', leagueArg) {
     const guildId = getSourceGuildId(src);
     if (!guildId || !src.guild)
         return;
-    const { config, season } = await getOrCreateActiveSeason(guildId);
-    if (!isStaffOrAdmin(src, config.staffRoleId)) {
+    const { config, season, channels } = await resolveLeagueSeasonForContext({
+        guildId,
+        channelId: src.channelId,
+        teamOrLeagueInput: leagueArg,
+        userId: getSourceUser(src).id,
+        memberRoleIds: extractMemberRoleIds(src),
+        preferUserTeam: false,
+    });
+    if (!isAuctioneerOrAdmin(src, config.staffRoleId, config.auctioneerRoleId)) {
         await replySource(src, '❌ Only Admins / Auctioneers can change Auction Room permissions.');
         return;
     }
@@ -119,7 +162,7 @@ export async function cmdAuctionRoomLock(src, mode = 'spectate') {
         await replySource(src, '❌ Mode must be `spectate`, `private`, or `unlock`.');
         return;
     }
-    const res = await applyAuctionRoomPermissions(src.guild, guildId, mode);
+    const res = await applyAuctionRoomPermissions(src.guild, guildId, mode, channels.auctionChannelId || src.channelId);
     if (!res.channelId) {
         await replySource(src, '❌ Auction Hall channel is not configured yet! Run `/setup` first.');
         return;
@@ -136,12 +179,19 @@ export async function cmdAuctionRoomLock(src, mode = 'spectate') {
             : `🔓 **Auction Hall (<#${res.channelId}>) unlocked** to default permissions.`;
     await replySource(src, desc);
 }
-export async function cmdAuctionNext(src, playerQuery, setFilter) {
+export async function cmdAuctionNext(src, playerQuery, setFilter, leagueArg) {
     const guildId = getSourceGuildId(src);
     if (!guildId || !src.channelId)
         return;
-    const { config, season } = await getOrCreateActiveSeason(guildId);
-    if (!isStaffOrAdmin(src, config.staffRoleId)) {
+    const { config, season, channels } = await resolveLeagueSeasonForContext({
+        guildId,
+        channelId: src.channelId,
+        teamOrLeagueInput: leagueArg,
+        userId: getSourceUser(src).id,
+        memberRoleIds: extractMemberRoleIds(src),
+        preferUserTeam: false,
+    });
+    if (!isAuctioneerOrAdmin(src, config.staffRoleId, config.auctioneerRoleId)) {
         await replySource(src, '❌ Only Admins / Auctioneers can advance auction lots.');
         return;
     }
@@ -149,10 +199,8 @@ export async function cmdAuctionNext(src, playerQuery, setFilter) {
     if (src.guild) {
         await syncAllSeasonBidders(src.guild, season.id, guildId).catch(() => 0);
     }
-    const aucState = playerQuery
-        ? await prisma.auctionState.findUnique({ where: { seasonId: season.id }, select: { channelId: true } })
-        : null;
-    const targetChannelId = (playerQuery ? aucState?.channelId || config.auctionChannelId : null) || src.channelId;
+    const aucState = await prisma.auctionState.findUnique({ where: { seasonId: season.id }, select: { channelId: true } });
+    const targetChannelId = aucState?.channelId || channels.auctionChannelId || src.channelId;
     const res = await startNextQueuedLot({
         client: src.client,
         seasonId: season.id,
@@ -169,12 +217,19 @@ export async function cmdAuctionNext(src, playerQuery, setFilter) {
         ephemeral: true,
     });
 }
-export async function cmdAuctionCallPlayer(src, playerQuery) {
+export async function cmdAuctionCallPlayer(src, playerQuery, leagueArg) {
     const guildId = getSourceGuildId(src);
     if (!guildId || !src.channelId)
         return;
-    const { config, season } = await getOrCreateActiveSeason(guildId);
-    if (!isStaffOrAdmin(src, config.staffRoleId)) {
+    const { config, season, channels } = await resolveLeagueSeasonForContext({
+        guildId,
+        channelId: src.channelId,
+        teamOrLeagueInput: leagueArg,
+        userId: getSourceUser(src).id,
+        memberRoleIds: extractMemberRoleIds(src),
+        preferUserTeam: false,
+    });
+    if (!isAuctioneerOrAdmin(src, config.staffRoleId, config.auctioneerRoleId)) {
         await replySource(src, { content: '❌ Only Admins / Auctioneers can auction a specific player.', ephemeral: true });
         return;
     }
@@ -193,7 +248,7 @@ export async function cmdAuctionCallPlayer(src, playerQuery) {
         where: { seasonId: season.id },
         select: { channelId: true },
     });
-    const targetChannelId = aucState?.channelId || config.auctionChannelId || src.channelId;
+    const targetChannelId = aucState?.channelId || channels.auctionChannelId || src.channelId;
     const res = await startNextQueuedLot({
         client: src.client,
         seasonId: season.id,
@@ -209,12 +264,23 @@ export async function cmdAuctionCallPlayer(src, playerQuery) {
         ephemeral: true,
     });
 }
-export async function cmdAuctionStatus(src) {
+export async function cmdAuctionStatus(src, leagueArg) {
     const guildId = getSourceGuildId(src);
     if (!guildId)
         return;
     await deferIfSlash(src, false);
-    const { season, teams } = await getOrCreateActiveSeason(guildId);
+    const { season } = await resolveLeagueSeasonForContext({
+        guildId,
+        channelId: src.channelId,
+        teamOrLeagueInput: leagueArg,
+        userId: getSourceUser(src).id,
+        memberRoleIds: extractMemberRoleIds(src),
+        preferUserTeam: !leagueArg,
+    });
+    const teams = await prisma.franchiseTeam.findMany({
+        where: { seasonId: season.id },
+        orderBy: { code: 'asc' },
+    });
     const [state, activeLot, queuedCount, soldCount, unsoldCount, counts, rtmRosters] = await Promise.all([
         prisma.auctionState.findUnique({ where: { seasonId: season.id } }),
         prisma.auctionLot.findFirst({
@@ -257,12 +323,19 @@ export async function cmdAuctionStatus(src) {
         .addFields({ name: 'State', value: `**${state?.status || 'IDLE'}** • Timer: **${state?.autoTimerSeconds || 25}s**`, inline: true }, { name: 'Pool Counts', value: `Queued: **${queuedCount}** • Sold: **${soldCount}** • Unsold: **${unsoldCount}**`, inline: true }, { name: 'Active Lot', value: activeText }, { name: '💰 Team Purses', value: purseLines });
     await replySource(src, { embeds: [embed] });
 }
-export async function cmdAuctionPause(src) {
+export async function cmdAuctionPause(src, leagueArg) {
     const guildId = getSourceGuildId(src);
     if (!guildId)
         return;
-    const { config, season } = await getOrCreateActiveSeason(guildId);
-    if (!isStaffOrAdmin(src, config.staffRoleId)) {
+    const { config, season } = await resolveLeagueSeasonForContext({
+        guildId,
+        channelId: src.channelId,
+        teamOrLeagueInput: leagueArg,
+        userId: getSourceUser(src).id,
+        memberRoleIds: extractMemberRoleIds(src),
+        preferUserTeam: false,
+    });
+    if (!isAuctioneerOrAdmin(src, config.staffRoleId, config.auctioneerRoleId)) {
         await replySource(src, '❌ Only Admins / Auctioneers can pause or resume the auction.');
         return;
     }
@@ -270,12 +343,19 @@ export async function cmdAuctionPause(src) {
     const res = await togglePauseAuction(src.client, season.id);
     await replySource(src, res.message);
 }
-export async function cmdAuctionSold(src) {
+export async function cmdAuctionSold(src, leagueArg) {
     const guildId = getSourceGuildId(src);
     if (!guildId)
         return;
-    const { config, season } = await getOrCreateActiveSeason(guildId);
-    if (!isStaffOrAdmin(src, config.staffRoleId)) {
+    const { config, season } = await resolveLeagueSeasonForContext({
+        guildId,
+        channelId: src.channelId,
+        teamOrLeagueInput: leagueArg,
+        userId: getSourceUser(src).id,
+        memberRoleIds: extractMemberRoleIds(src),
+        preferUserTeam: false,
+    });
+    if (!isAuctioneerOrAdmin(src, config.staffRoleId, config.auctioneerRoleId)) {
         await replySource(src, '❌ Only Admins / Auctioneers can force gavel sale.');
         return;
     }
@@ -293,12 +373,19 @@ function extractMemberRoleIds(src) {
         ? Array.from(src.member.roles.cache.keys())
         : [];
 }
-export async function cmdAuctionUnsold(src, modeArg) {
+export async function cmdAuctionUnsold(src, modeArg, leagueArg) {
     const guildId = getSourceGuildId(src);
     if (!guildId)
         return;
-    const { config, season } = await getOrCreateActiveSeason(guildId);
-    if (!isStaffOrAdmin(src, config.staffRoleId)) {
+    const { config, season, channels } = await resolveLeagueSeasonForContext({
+        guildId,
+        channelId: src.channelId,
+        teamOrLeagueInput: leagueArg,
+        userId: getSourceUser(src).id,
+        memberRoleIds: extractMemberRoleIds(src),
+        preferUserTeam: false,
+    });
+    if (!isAuctioneerOrAdmin(src, config.staffRoleId, config.auctioneerRoleId)) {
         await replySource(src, '❌ Only Admins / Auctioneers can pass lots or launch unsold re-auctions.');
         return;
     }
@@ -320,7 +407,7 @@ export async function cmdAuctionUnsold(src, modeArg) {
         client: src.client,
         seasonId: season.id,
         guildId,
-        channelId: src.channelId,
+        channelId: channels.auctionChannelId || src.channelId,
         actorUserId: getSourceUser(src).id,
         allowAllFallback: false,
     });
@@ -330,10 +417,17 @@ export async function cmdAuctionHelper(src, playerQuery, teamArg) {
     const guildId = getSourceGuildId(src);
     if (!guildId)
         return;
-    const { config, season } = await getOrCreateActiveSeason(guildId);
     const user = getSourceUser(src);
     const roleIds = extractMemberRoleIds(src);
-    const admin = isStaffOrAdmin(src, config.staffRoleId);
+    const { config, season } = await resolveLeagueSeasonForContext({
+        guildId,
+        channelId: src.channelId,
+        teamOrLeagueInput: teamArg,
+        userId: user.id,
+        memberRoleIds: roleIds,
+        preferUserTeam: true,
+    });
+    const admin = isAuctioneerOrAdmin(src, config.staffRoleId, config.auctioneerRoleId);
     const auth = await resolveAuthorizedTeam(season.id, user.id, admin, teamArg, roleIds, undefined, src.channelId);
     let team = auth.team;
     if (!team && isMemberAdvisor(src.member, config.advisorRoleId)) {
@@ -385,10 +479,17 @@ export async function cmdAuctionNominate(src, playerArg, removeFlag = false, tea
     const guildId = getSourceGuildId(src);
     if (!guildId)
         return;
-    const { config, season } = await getOrCreateActiveSeason(guildId);
     const user = getSourceUser(src);
     const roleIds = extractMemberRoleIds(src);
-    const admin = isStaffOrAdmin(src, config.staffRoleId);
+    const { config, season } = await resolveLeagueSeasonForContext({
+        guildId,
+        channelId: src.channelId,
+        teamOrLeagueInput: teamArg,
+        userId: user.id,
+        memberRoleIds: roleIds,
+        preferUserTeam: true,
+    });
+    const admin = isAuctioneerOrAdmin(src, config.staffRoleId, config.auctioneerRoleId);
     const cleaned = playerArg?.trim() || '';
     const low = cleaned.toLowerCase();
     if (low === 'board' || low === 'list') {
@@ -463,13 +564,20 @@ export async function cmdAuctionNominate(src, playerArg, removeFlag = false, tea
     });
     await replySource(src, { content: nomRes.message, ephemeral: outsideWarRoom || !nomRes.success });
 }
-export async function cmdAuctionTimer(src, seconds) {
+export async function cmdAuctionTimer(src, seconds, leagueArg) {
     const guildId = getSourceGuildId(src);
     if (!guildId)
         return;
-    const { config, season } = await getOrCreateActiveSeason(guildId);
-    if (!isStaffOrAdmin(src, config.staffRoleId)) {
-        await replySource(src, '❌ Admin permission required.');
+    const { config, season } = await resolveLeagueSeasonForContext({
+        guildId,
+        channelId: src.channelId,
+        teamOrLeagueInput: leagueArg,
+        userId: getSourceUser(src).id,
+        memberRoleIds: extractMemberRoleIds(src),
+        preferUserTeam: false,
+    });
+    if (!isAuctioneerOrAdmin(src, config.staffRoleId, config.auctioneerRoleId)) {
+        await replySource(src, '❌ Admin / Auctioneer permission required.');
         return;
     }
     const clamped = Math.max(10, Math.min(120, seconds));
@@ -485,8 +593,16 @@ export async function cmdBid(src, amountArg, teamArg) {
     if (!guildId)
         return;
     const user = getSourceUser(src);
-    const { config, season } = await getOrCreateActiveSeason(guildId);
-    const admin = isStaffOrAdmin(src, config.staffRoleId);
+    const roleIds = extractMemberRoleIds(src);
+    const { config, season } = await resolveLeagueSeasonForContext({
+        guildId,
+        channelId: src.channelId,
+        teamOrLeagueInput: teamArg,
+        userId: user.id,
+        memberRoleIds: roleIds,
+        preferUserTeam: true,
+    });
+    const admin = isAuctioneerOrAdmin(src, config.staffRoleId, config.auctioneerRoleId);
     let explicitAmountLakhs;
     if (amountArg) {
         const activeLot = await prisma.auctionLot.findFirst({ where: { seasonId: season.id, status: 'ACTIVE' } });
@@ -498,9 +614,6 @@ export async function cmdBid(src, amountArg, teamArg) {
         }
         explicitAmountLakhs = parsed;
     }
-    const roleIds = src.member && 'roles' in src.member && src.member.roles && 'cache' in src.member.roles
-        ? Array.from(src.member.roles.cache.keys())
-        : [];
     const res = await placeAuctionBid({
         client: src.client,
         seasonId: season.id,
@@ -521,7 +634,7 @@ export async function cmdScheduleGenerate(src, format = 'GROUP_IPL', reshuffleGr
         await replySource(src, { content: MATCH_LOCKED_MSG, ephemeral: true });
         return;
     }
-    const { season } = await getOrCreateActiveSeason(guildId);
+    const { season } = await resolveLeagueSeasonForContext({ guildId, channelId: src.channelId });
     const res = await generateSeasonSchedule(season.id, guildId, format, { reshuffleGroups });
     if (res.success) {
         const cal = await publishSeasonCalendarToChannel(src.client, guildId, season.id).catch(() => ({ ok: false }));
@@ -538,7 +651,7 @@ export async function cmdScheduleCalendar(src) {
         await replySource(src, { content: MATCH_LOCKED_MSG, ephemeral: true });
         return;
     }
-    const { season } = await getOrCreateActiveSeason(guildId);
+    const { season } = await resolveLeagueSeasonForContext({ guildId, channelId: src.channelId });
     const cal = await publishSeasonCalendarToChannel(src.client, guildId, season.id);
     if (!cal.ok || !cal.channelId) {
         await replySource(src, '❌ No `#calendar` channel found yet! Run `/setup` first so CricVerse creates `#calendar` & all 12 Stadium channels.');
@@ -550,7 +663,7 @@ export async function cmdScheduleGroups(src) {
     const guildId = getSourceGuildId(src);
     if (!guildId)
         return;
-    const { season } = await getOrCreateActiveSeason(guildId);
+    const { season } = await resolveLeagueSeasonForContext({ guildId, channelId: src.channelId });
     const grouped = await getGroupedStandings(season.id);
     if (!grouped.hasGroups) {
         await replySource(src, 'ℹ️ This season does not have **Group 1 & Group 2** seeded yet! Head Admin/Owner can run `/schedule generate` (`GROUP_IPL`) to draw the 2 groups of 6.');
@@ -575,7 +688,7 @@ export async function cmdScheduleBracket(src) {
     if (!guildId)
         return;
     await deferIfSlash(src, false);
-    const { season } = await getOrCreateActiveSeason(guildId);
+    const { season } = await resolveLeagueSeasonForContext({ guildId, channelId: src.channelId });
     const snap = await getSeasonPlayoffBracketSnapshot(season.id);
     const g1 = snap.grouped.group1;
     const g2 = snap.grouped.group2;
@@ -808,14 +921,20 @@ export async function cmdScheduleList(src, mode = 'FIXTURES', opts = {}) {
     if (!guildId)
         return;
     await deferIfSlash(src, false);
-    const { season } = await getOrCreateActiveSeason(guildId);
+    const user = getSourceUser(src);
+    const roleIds = extractMemberRoleIds(src);
+    const isMine = Boolean(opts.filter && ['mine', 'my', 'me'].includes(opts.filter.trim().toLowerCase()));
+    const { season } = await resolveLeagueSeasonForContext({
+        guildId,
+        channelId: src.channelId,
+        teamOrLeagueInput: isMine ? undefined : opts.filter,
+        userId: user.id,
+        memberRoleIds: roleIds,
+        preferUserTeam: isMine,
+    });
     if (opts.filter) {
         const low = opts.filter.trim().toLowerCase();
         if (low === 'mine' || low === 'my' || low === 'me') {
-            const user = getSourceUser(src);
-            const roleIds = src.member && 'roles' in src.member && src.member.roles && 'cache' in src.member.roles
-                ? Array.from(src.member.roles.cache.keys())
-                : [];
             const myTeam = await resolveUserTeam(season.id, user.id, roleIds);
             if (!myTeam) {
                 await replySource(src, {
@@ -896,7 +1015,7 @@ export async function cmdSchedulePlayoffs(src) {
         await replySource(src, { content: MATCH_LOCKED_MSG, ephemeral: true });
         return;
     }
-    const { season } = await getOrCreateActiveSeason(guildId);
+    const { season } = await resolveLeagueSeasonForContext({ guildId, channelId: src.channelId });
     const res = await generatePlayoffsForSeason(season.id, guildId);
     if (res.success) {
         await publishSeasonCalendarToChannel(src.client, guildId, season.id).catch(() => { });
@@ -911,7 +1030,7 @@ export async function cmdMatchSim(src, opts) {
         await replySource(src, { content: MATCH_LOCKED_MSG, ephemeral: true });
         return;
     }
-    const { season } = await getOrCreateActiveSeason(guildId);
+    const { season } = await resolveLeagueSeasonForContext({ guildId, channelId: src.channelId });
     await deferIfSlash(src, false);
     let fixtureId;
     if (opts.matchNumber) {
@@ -966,7 +1085,14 @@ export async function cmdMatchFriendly(src, opts) {
     const guildId = getSourceGuildId(src);
     if (!guildId)
         return;
-    const { config, season } = await getOrCreateActiveSeason(guildId);
+    const { config, season } = await resolveLeagueSeasonForContext({
+        guildId,
+        channelId: src.channelId,
+        teamOrLeagueInput: opts.home,
+        userId: getSourceUser(src).id,
+        memberRoleIds: extractMemberRoleIds(src),
+        preferUserTeam: false,
+    });
     if (!isFriendlyHostOrAdmin(src, config.friendlyRoleId)) {
         await replySource(src, {
             content: '🔒 **Friendlies are locked to Friendly Hosts & Admins!** Ask the Owner/Admin to grant you **`@🤝 Friendly Host`** (`/admin friendlyhost @you`), or challenge a rival manager directly with **`/challenge`** (`-challenge <team>`)!',
@@ -1009,7 +1135,7 @@ export async function cmdMatchScorecard(src, matchNumber) {
     const guildId = getSourceGuildId(src);
     if (!guildId)
         return;
-    const { season } = await getOrCreateActiveSeason(guildId);
+    const { season } = await resolveLeagueSeasonForContext({ guildId, channelId: src.channelId });
     const fixture = await prisma.matchFixture.findUnique({
         where: { seasonId_matchNumber: { seasonId: season.id, matchNumber } },
         include: { homeTeam: true, awayTeam: true },
@@ -1041,12 +1167,20 @@ export async function cmdMatchScorecard(src, matchNumber) {
     });
     await replySource(src, { embeds: [embed] });
 }
-export async function cmdStandings(src) {
+export async function cmdStandings(src, leagueArg) {
     const guildId = getSourceGuildId(src);
     if (!guildId)
         return;
     await deferIfSlash(src, false);
-    const { season } = await getOrCreateActiveSeason(guildId);
+    const { season } = await resolveLeagueSeasonForContext({
+        guildId,
+        channelId: src.channelId,
+        teamOrLeagueInput: leagueArg,
+        userId: getSourceUser(src).id,
+        memberRoleIds: extractMemberRoleIds(src),
+        preferUserTeam: !leagueArg,
+    });
+    const league = getLeagueDefinition(season.leagueCode);
     const grouped = await getGroupedStandings(season.id);
     const rows = grouped.overall;
     const png = await renderIplTableCard(season.name, rows, grouped.hasGroups ? { group1: grouped.group1, group2: grouped.group2 } : undefined).catch(() => null);
@@ -1058,8 +1192,8 @@ export async function cmdStandings(src) {
     })
         .join('\n');
     const embed = new EmbedBuilder()
-        .setColor('#F59E0B')
-        .setTitle(`🏆 IPL Points Table — ${season.name}`);
+        .setColor(league.colorHex)
+        .setTitle(`🏆 ${league.shortName} Points Table — ${season.name}`);
     if (grouped.hasGroups) {
         embed
             .addFields({ name: '🔹 Group 1 (Top 3 Qualify)', value: formatRows(grouped.group1, 3) || '*Empty*' }, { name: '🔸 Group 2 (Top 3 Qualify)', value: formatRows(grouped.group2, 3) || '*Empty*' })
@@ -1079,12 +1213,19 @@ export async function cmdStandings(src) {
         await replySource(src, { embeds: [embed] });
     }
 }
-export async function cmdCaps(src, category = 'ORANGE') {
+export async function cmdCaps(src, category = 'ORANGE', leagueArg) {
     const guildId = getSourceGuildId(src);
     if (!guildId)
         return;
     await deferIfSlash(src, false);
-    const { season } = await getOrCreateActiveSeason(guildId);
+    const { season } = await resolveLeagueSeasonForContext({
+        guildId,
+        channelId: src.channelId,
+        teamOrLeagueInput: leagueArg,
+        userId: getSourceUser(src).id,
+        memberRoleIds: extractMemberRoleIds(src),
+        preferUserTeam: !leagueArg,
+    });
     const [{ orangeCap, purpleCap, mvpRace, mostSixes }, expanded] = await Promise.all([
         getSeasonLeaderboards(season.id),
         computeExpandedSeasonAwards(season.id),
@@ -1238,7 +1379,16 @@ export async function cmdAuctionPick(src, opts) {
     const guildId = getSourceGuildId(src);
     if (!guildId)
         return;
-    const { config, season } = await getOrCreateActiveSeason(guildId);
+    const user = getSourceUser(src);
+    const roleIds = extractMemberRoleIds(src);
+    const { config, season } = await resolveLeagueSeasonForContext({
+        guildId,
+        channelId: src.channelId,
+        teamOrLeagueInput: opts?.teamArg,
+        userId: user.id,
+        memberRoleIds: roleIds,
+        preferUserTeam: true,
+    });
     await buildAuctionPoolForSeason(season.id, false);
     const rawPlayer = opts?.playerArg?.trim() || '';
     const low = rawPlayer.toLowerCase();
@@ -1248,9 +1398,7 @@ export async function cmdAuctionPick(src, opts) {
         return;
     }
     const resolvedAsPool = !opts?.poolArg && rawPlayer ? resolveAuctionSetKey(rawPlayer) : null;
-    const user = getSourceUser(src);
-    const roleIds = extractMemberRoleIds(src);
-    const admin = isStaffOrAdmin(src, config.staffRoleId);
+    const admin = isAuctioneerOrAdmin(src, config.staffRoleId, config.auctioneerRoleId);
     const auth = await resolveAuthorizedTeam(season.id, user.id, admin, opts?.teamArg, roleIds, 'AUCTION', src.channelId);
     if (!auth.team) {
         await replySource(src, {
@@ -1291,12 +1439,19 @@ export async function cmdAuctionPick(src, opts) {
     });
     await replySource(src, { content: res.message, ephemeral: outsideWarRoom || !res.success });
 }
-export async function cmdAuctionPoolMode(src, modeArg) {
+export async function cmdAuctionPoolMode(src, modeArg, leagueArg) {
     const guildId = getSourceGuildId(src);
     if (!guildId)
         return;
-    const { config, season } = await getOrCreateActiveSeason(guildId);
-    if (!isStaffOrAdmin(src, config.staffRoleId)) {
+    const { config, season } = await resolveLeagueSeasonForContext({
+        guildId,
+        channelId: src.channelId,
+        teamOrLeagueInput: leagueArg,
+        userId: getSourceUser(src).id,
+        memberRoleIds: extractMemberRoleIds(src),
+        preferUserTeam: false,
+    });
+    if (!isAuctioneerOrAdmin(src, config.staffRoleId, config.auctioneerRoleId)) {
         await replySource(src, { content: '❌ Only Admins / Auctioneers can switch Pool Auction Mode.', ephemeral: true });
         return;
     }
@@ -1311,12 +1466,19 @@ export async function cmdAuctionPoolMode(src, modeArg) {
         ? '🎯 **Pool Mode = Picked Players Only!** When pools run, **only manager-picked players** (`-pick` / `/auction pick`) will appear in `#auction-hall`.'
         : '🎲 **Pool Mode = All Players!** All unowned players in each pool will appear in `#auction-hall`.');
 }
-export async function cmdAuctionPools(src, poolArg) {
+export async function cmdAuctionPools(src, poolArg, leagueArg) {
     const guildId = getSourceGuildId(src);
     if (!guildId)
         return;
     await deferIfSlash(src, false);
-    const { season } = await getOrCreateActiveSeason(guildId);
+    const { season } = await resolveLeagueSeasonForContext({
+        guildId,
+        channelId: src.channelId,
+        teamOrLeagueInput: leagueArg,
+        userId: getSourceUser(src).id,
+        memberRoleIds: extractMemberRoleIds(src),
+        preferUserTeam: !leagueArg,
+    });
     if (!poolArg) {
         const { pools, aucState, pickedOnlyMode } = await getAuctionPoolsOverview(season.id);
         const lines = pools.map((p, idx) => {
@@ -1415,17 +1577,24 @@ export async function cmdAuctionPools(src, poolArg) {
         .setStyle(ButtonStyle.Success));
     await replySource(src, { embeds: [embed], components: [row] });
 }
-export async function cmdAuctionSneakPeek(src, setFilter) {
+export async function cmdAuctionSneakPeek(src, setFilter, leagueArg) {
     const guildId = getSourceGuildId(src);
     if (!guildId)
         return;
-    const { season } = await getOrCreateActiveSeason(guildId);
+    const { season } = await resolveLeagueSeasonForContext({
+        guildId,
+        channelId: src.channelId,
+        teamOrLeagueInput: leagueArg,
+        userId: getSourceUser(src).id,
+        memberRoleIds: extractMemberRoleIds(src),
+        preferUserTeam: !leagueArg,
+    });
     const { totalRemaining, preview, resolvedSet } = await getAuctionSetSneakPeek(season.id, setFilter);
     if (preview.length === 0) {
         await replySource(src, 'ℹ️ No queued players remain in that auction set.');
         return;
     }
-    const lines = preview.map((l) => `• **${l.player.name}** (${l.player.isOverseas ? '✈️' : '🇮🇳'} ${l.player.retentionCategory}) — OVR **${l.player.overallRating}** • Base **${formatLakhs(l.basePriceLakhs)}**`);
+    const lines = preview.map((l) => `• **${l.player.name}** (${formatLeagueOriginFlag(l.player.country, season.leagueCode)} ${l.player.retentionCategory}) — OVR **${l.player.overallRating}** • Base **${formatLakhs(l.basePriceLakhs)}**`);
     const label = resolvedSet ? AUCTION_SET_LABELS[resolvedSet] || resolvedSet : setFilter ? AUCTION_SET_LABELS[setFilter] || setFilter : 'All Queued Sets';
     const embed = new EmbedBuilder()
         .setColor('#9B59B6')
@@ -1595,7 +1764,7 @@ export async function cmdMatchSimMatchday(src, opts) {
         return;
     }
     await deferIfSlash(src, false);
-    const { season } = await getOrCreateActiveSeason(guildId);
+    const { season } = await resolveLeagueSeasonForContext({ guildId, channelId: src.channelId });
     const targetMd = opts.matchday ?? (await resolveActiveMatchday(season.id));
     const pending = await prisma.matchFixture.findMany({
         where: { seasonId: season.id, matchday: targetMd, status: 'SCHEDULED' },
@@ -1650,11 +1819,18 @@ export async function cmdH2H(src, teamAArg, teamBArg) {
     const codeA = resolveTeamCode(teamAArg);
     const codeB = resolveTeamCode(teamBArg);
     if (!codeA || !codeB || codeA === codeB) {
-        await replySource(src, '❌ Specify two distinct IPL franchises (e.g. `/h2h MI CSK` or `-h2h rcb kkr`).');
+        await replySource(src, '❌ Specify two distinct franchises (e.g. `/h2h MI CSK` or `-h2h sec pr`).');
         return;
     }
     await deferIfSlash(src, false);
-    const { season } = await getOrCreateActiveSeason(guildId);
+    const { season } = await resolveLeagueSeasonForContext({
+        guildId,
+        channelId: src.channelId,
+        teamOrLeagueInput: codeA,
+        userId: getSourceUser(src).id,
+        memberRoleIds: extractMemberRoleIds(src),
+        preferUserTeam: false,
+    });
     const h2h = await computeTeamH2H(guildId, season.id, codeA, codeB);
     const emojiA = h2h.teamA?.emoji || '';
     const emojiB = h2h.teamB?.emoji || '';
@@ -1677,7 +1853,7 @@ export async function cmdRecords(src) {
     if (!guildId)
         return;
     await deferIfSlash(src, false);
-    const { season } = await getOrCreateActiveSeason(guildId);
+    const { season } = await resolveLeagueSeasonForContext({ guildId, channelId: src.channelId });
     const rec = await computeSeasonRecords(season.id);
     if (rec.matchesCompleted === 0) {
         await replySource(src, 'ℹ️ No completed matches recorded yet this season.');
@@ -1743,7 +1919,11 @@ export async function cmdScheduleSetGroup(src, teamArg, groupNum) {
         await replySource(src, '❌ Usage: `-setgroup <team> <1|2>` (e.g. `-setgroup mi 1`).');
         return;
     }
-    const { season } = await getOrCreateActiveSeason(guildId);
+    const { season } = await resolveLeagueSeasonForContext({
+        guildId,
+        channelId: src.channelId,
+        teamOrLeagueInput: code,
+    });
     const team = await prisma.franchiseTeam.findUnique({ where: { seasonId_code: { seasonId: season.id, code } } });
     if (!team) {
         await replySource(src, `❌ Team \`${code}\` not found.`);
@@ -1761,7 +1941,7 @@ export async function cmdLineupLock(src, lockedArg) {
         await replySource(src, { content: MATCH_LOCKED_MSG, ephemeral: true });
         return;
     }
-    const { season } = await getOrCreateActiveSeason(guildId);
+    const { season } = await resolveLeagueSeasonForContext({ guildId, channelId: src.channelId });
     const nextVal = lockedArg ?? !season.lineupsLocked;
     await prisma.leagueSeason.update({
         where: { id: season.id },
@@ -1776,7 +1956,7 @@ export async function cmdMatchdayDigest(src, matchdayArg, variant) {
     if (!guildId)
         return;
     await deferIfSlash(src, false);
-    const { season } = await getOrCreateActiveSeason(guildId);
+    const { season } = await resolveLeagueSeasonForContext({ guildId, channelId: src.channelId });
     let targetMd = matchdayArg;
     if (!targetMd) {
         const latestDone = await prisma.matchFixture.findFirst({
@@ -1809,7 +1989,7 @@ export async function cmdScheduleAutopilot(src, opts = {}) {
         await replySource(src, { content: MATCH_LOCKED_MSG, ephemeral: true });
         return;
     }
-    const { season } = await getOrCreateActiveSeason(guildId);
+    const { season } = await resolveLeagueSeasonForContext({ guildId, channelId: src.channelId });
     const parsedClock = opts.kickoffIst ? parseIstClock(opts.kickoffIst) : null;
     if (opts.kickoffIst && !parsedClock) {
         await replySource(src, '❌ Invalid IST clock! Use e.g. `19:30`, `20:00`, or `7:30pm`.');
@@ -1904,7 +2084,7 @@ export async function cmdMatchStop(src) {
         await replySource(src, { content: MATCH_LOCKED_MSG, ephemeral: true });
         return;
     }
-    const { season } = await getOrCreateActiveSeason(guildId);
+    const { season } = await resolveLeagueSeasonForContext({ guildId, channelId: src.channelId });
     const stoppedLive = requestStopAllActiveMatches();
     await prisma.leagueSeason.update({
         where: { id: season.id },
@@ -1929,7 +2109,7 @@ export async function cmdScheduleAutoSeason(src, opts = {}) {
         return;
     }
     await deferIfSlash(src, false);
-    const { season } = await getOrCreateActiveSeason(guildId);
+    const { season } = await resolveLeagueSeasonForContext({ guildId, channelId: src.channelId });
     const res = await autoScheduleEverythingForSeason({
         client: src.client,
         guildId,
@@ -1966,7 +2146,7 @@ export async function cmdSchedulePostpone(src, shiftMins) {
         await replySource(src, { content: MATCH_LOCKED_MSG, ephemeral: true });
         return;
     }
-    const { season } = await getOrCreateActiveSeason(guildId);
+    const { season } = await resolveLeagueSeasonForContext({ guildId, channelId: src.channelId });
     const res = await postponeSeasonSchedule(season.id, guildId, shiftMins);
     if (res.success) {
         await publishSeasonCalendarToChannel(src.client, guildId, season.id).catch(() => { });
@@ -1987,7 +2167,7 @@ export async function cmdScheduleSetTime(src, opts) {
         return;
     }
     await deferIfSlash(src, false);
-    const { season } = await getOrCreateActiveSeason(guildId);
+    const { season } = await resolveLeagueSeasonForContext({ guildId, channelId: src.channelId });
     const res = await setSeasonFirstMatchTime({
         client: src.client,
         guildId,
@@ -2028,10 +2208,17 @@ export async function cmdSuperOver(src, opts) {
     const hCode = resolveTeamCode(opts.home);
     const aCode = resolveTeamCode(opts.away);
     if (!hCode || !aCode || hCode === aCode) {
-        await replySource(src, 'Usage: `-superover <team1> <team2> [flat|pace|spin|balanced]` (pick two distinct IPL teams!)');
+        await replySource(src, 'Usage: `-superover <team1> <team2> [flat|pace|spin|balanced]` (pick two distinct teams!)');
         return;
     }
-    const { season } = await getOrCreateActiveSeason(guildId);
+    const { season } = await resolveLeagueSeasonForContext({
+        guildId,
+        channelId: src.channelId,
+        teamOrLeagueInput: hCode,
+        userId: getSourceUser(src).id,
+        memberRoleIds: extractMemberRoleIds(src),
+        preferUserTeam: false,
+    });
     const [homeTeam, awayTeam] = await Promise.all([
         getTeamWithSquad(season.id, hCode),
         getTeamWithSquad(season.id, aCode),
@@ -2064,7 +2251,14 @@ export async function cmdChallenge(src, opts) {
         }
         wagerCoins = parsed;
     }
-    const { season } = await getOrCreateActiveSeason(guildId);
+    const { season } = await resolveLeagueSeasonForContext({
+        guildId,
+        channelId: src.channelId,
+        teamOrLeagueInput: opts.opponent,
+        userId: getSourceUser(src).id,
+        memberRoleIds: extractMemberRoleIds(src),
+        preferUserTeam: false,
+    });
     const user = getSourceUser(src);
     const res = await createFriendlyChallenge({
         seasonId: season.id,

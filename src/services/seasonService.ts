@@ -1,5 +1,12 @@
 import { prisma } from '../database/prisma.js';
-import { IPL_FRANCHISES, resolveTeamCode } from '../config/teams.js';
+import {
+  IPL_FRANCHISES,
+  getLeagueDefinition,
+  getLeagueForTeamCode,
+  resolveLeagueCode,
+  resolveTeamCode,
+  type LeagueCode,
+} from '../config/teams.js';
 import {
   DEFAULT_MAX_CAPPED_INDIAN_RETENTIONS,
   DEFAULT_MAX_OVERSEAS_RETENTIONS,
@@ -52,13 +59,28 @@ export async function getOrCreateGuildConfig(guildId: string, guildName?: string
   return upserted;
 }
 
-export async function ensureSeasonTeams(seasonId: string, guildId: string, purseLakhs = DEFAULT_TOTAL_PURSE_LAKHS): Promise<FranchiseTeam[]> {
+export async function ensureSeasonTeams(
+  seasonId: string,
+  guildId: string,
+  purseLakhs?: number,
+  leagueCodeArg?: LeagueCode
+): Promise<FranchiseTeam[]> {
+  const seasonMeta = leagueCodeArg
+    ? null
+    : await prisma.leagueSeason.findUnique({
+        where: { id: seasonId },
+        select: { leagueCode: true, seasonNumber: true, totalPurseLakhs: true },
+      });
+  const league = getLeagueDefinition(leagueCodeArg || seasonMeta?.leagueCode || 'IPL');
+  const effectivePurse = purseLakhs ?? seasonMeta?.totalPurseLakhs ?? league.defaultPurseLakhs;
+  const seasonNum = seasonMeta?.seasonNumber ?? 1;
+
   const existing = await prisma.franchiseTeam.findMany({
     where: { seasonId },
     orderBy: { code: 'asc' },
   });
 
-  if (teamsBootstrappedSeasons.has(seasonId) && existing.length >= IPL_FRANCHISES.length) {
+  if (teamsBootstrappedSeasons.has(seasonId) && existing.length >= league.teams.length) {
     return existing;
   }
 
@@ -66,7 +88,8 @@ export async function ensureSeasonTeams(seasonId: string, guildId: string, purse
   const byCode = new Map(existing.map((t) => [t.code, t]));
   let mutated = false;
 
-  for (const def of IPL_FRANCHISES) {
+  for (const def of league.teams) {
+    const noRtm = isNoRtmExpansionTeam(def.code) || (league.code !== 'IPL' && seasonNum <= 1);
     if (!existingCodes.has(def.code)) {
       await prisma.franchiseTeam.create({
         data: {
@@ -79,12 +102,12 @@ export async function ensureSeasonTeams(seasonId: string, guildId: string, purse
           colorHex: def.colorHex,
           homeVenue: def.homeVenue,
           homePitchType: def.homePitchType,
-          totalPurseLakhs: purseLakhs,
-          rtmCardsLeft: isNoRtmExpansionTeam(def.code) ? 0 : DEFAULT_MAX_RETENTIONS,
+          totalPurseLakhs: effectivePurse,
+          rtmCardsLeft: noRtm ? 0 : DEFAULT_MAX_RETENTIONS,
         },
       });
       mutated = true;
-    } else if (isNoRtmExpansionTeam(def.code) && (byCode.get(def.code)?.rtmCardsLeft ?? 0) !== 0) {
+    } else if (noRtm && (byCode.get(def.code)?.rtmCardsLeft ?? 0) !== 0 && league.code === 'IPL') {
       await prisma.franchiseTeam.updateMany({
         where: { seasonId, code: def.code, rtmCardsLeft: { not: 0 } },
         data: { rtmCardsLeft: 0 },
@@ -104,6 +127,16 @@ export async function ensureSeasonTeams(seasonId: string, guildId: string, purse
     where: { seasonId },
     orderBy: { code: 'asc' },
   });
+}
+
+export async function setGuildActiveSeason(guildId: string, seasonId: string): Promise<GuildConfig> {
+  const updated = await prisma.guildConfig.upsert({
+    where: { guildId },
+    update: { activeSeasonId: seasonId },
+    create: { guildId, activeSeasonId: seasonId },
+  });
+  setBoundedMapEntry(guildConfigCache, guildId, { config: updated, expiresAt: Date.now() + GUILD_CONFIG_TTL_MS }, MAX_GUILD_CONFIG_CACHE);
+  return updated;
 }
 
 export async function getOrCreateActiveSeason(guildId: string, guildName?: string): Promise<{
@@ -163,16 +196,18 @@ export async function getOrCreateActiveSeason(guildId: string, guildName?: strin
     setBoundedMapEntry(guildConfigCache, guildId, { config: updatedCfg, expiresAt: Date.now() + GUILD_CONFIG_TTL_MS }, MAX_GUILD_CONFIG_CACHE);
   }
 
+  const expectedTeamCount = getLeagueDefinition((season as any).leagueCode || 'IPL').teams.length;
   const teams =
-    prefetchedTeams && prefetchedTeams.length >= IPL_FRANCHISES.length
+    prefetchedTeams && prefetchedTeams.length >= expectedTeamCount
       ? prefetchedTeams
-      : await ensureSeasonTeams(season.id, guildId, season.totalPurseLakhs);
+      : await ensureSeasonTeams(season.id, guildId, season.totalPurseLakhs, (season as any).leagueCode || 'IPL');
   return { config: { ...config, activeSeasonId: season.id }, season, teams };
 }
 
 export async function startNewSeason(
   guildId: string,
   opts: {
+    leagueCode?: LeagueCode;
     seasonNumber?: number;
     auctionType?: 'MEGA' | 'MINI';
     purseLakhs?: number;
@@ -181,39 +216,56 @@ export async function startNewSeason(
     iconPicksEnabled?: boolean;
     rtmEnabled?: boolean;
     carryOverManagers?: boolean;
+    setAsActive?: boolean;
   }
 ): Promise<{ season: LeagueSeason; teams: FranchiseTeam[] }> {
   await ensurePlayerCatalogSeeded();
+  const league = getLeagueDefinition(opts.leagueCode || 'IPL');
   const prev = await prisma.leagueSeason.findFirst({
-    where: { guildId },
+    where: { guildId, leagueCode: league.code },
     orderBy: { seasonNumber: 'desc' },
     include: { teams: true },
   });
 
   const nextNumber = opts.seasonNumber ?? (prev ? prev.seasonNumber + 1 : 1);
-  const purseLakhs = opts.purseLakhs ?? DEFAULT_TOTAL_PURSE_LAKHS;
+  const purseLakhs = opts.purseLakhs ?? league.defaultPurseLakhs ?? DEFAULT_TOTAL_PURSE_LAKHS;
   const auctionType = opts.auctionType ?? 'MEGA';
+  const hasHistory = league.code === 'IPL' || nextNumber > 1;
+  const seasonName = league.code === 'IPL' ? `Season ${nextNumber}` : `${league.shortName} Season ${nextNumber}`;
 
   const season = await prisma.leagueSeason.create({
     data: {
       guildId,
+      leagueCode: league.code,
       seasonNumber: nextNumber,
-      name: `Season ${nextNumber}`,
+      name: seasonName,
       auctionType,
       megaAuctionEnabled: auctionType === 'MEGA',
-      iconPicksEnabled: opts.iconPicksEnabled ?? true,
-      rtmEnabled: opts.rtmEnabled ?? auctionType === 'MEGA',
+      iconPicksEnabled: opts.iconPicksEnabled ?? (league.code === 'IPL'),
+      rtmEnabled: opts.rtmEnabled ?? (auctionType === 'MEGA' && hasHistory),
       status: 'REGISTRATION',
       totalPurseLakhs: purseLakhs,
-      maxRetentions: opts.maxRetentions ?? DEFAULT_MAX_RETENTIONS,
+      maxRetentions: opts.maxRetentions ?? (hasHistory ? DEFAULT_MAX_RETENTIONS : 0),
       maxOverseasRetentions: opts.maxOverseasRetentions ?? DEFAULT_MAX_OVERSEAS_RETENTIONS,
       minSquadSize: DEFAULT_MIN_SQUAD_SIZE,
       maxSquadSize: DEFAULT_MAX_SQUAD_SIZE,
-      maxOverseasSquad: 8,
+      maxOverseasSquad: league.maxSquadOverseas,
+      ...(prev
+        ? {
+            categoryId: prev.categoryId,
+            registrationChannelId: prev.registrationChannelId,
+            auctionChannelId: prev.auctionChannelId,
+            auctionLogChannelId: prev.auctionLogChannelId,
+            tradeChannelId: prev.tradeChannelId,
+            calendarChannelId: prev.calendarChannelId,
+            matchChannelId: prev.matchChannelId,
+            standingsChannelId: prev.standingsChannelId,
+          }
+        : {}),
     },
   });
 
-  const teams = await ensureSeasonTeams(season.id, guildId, purseLakhs);
+  const teams = await ensureSeasonTeams(season.id, guildId, purseLakhs, league.code);
 
   if (opts.carryOverManagers && prev) {
     const prevByCode = new Map(prev.teams.map((t) => [t.code, t]));
@@ -228,18 +280,21 @@ export async function startNewSeason(
             coManagersJson: old.coManagersJson,
             roleId: old.roleId,
             officeChannelId: old.officeChannelId,
+            stadiumChannelId: old.stadiumChannelId,
           },
         });
       }
     }
   }
 
-  const upCfg = await prisma.guildConfig.upsert({
-    where: { guildId },
-    update: { activeSeasonId: season.id },
-    create: { guildId, activeSeasonId: season.id },
-  });
-  setBoundedMapEntry(guildConfigCache, guildId, { config: upCfg, expiresAt: Date.now() + GUILD_CONFIG_TTL_MS }, MAX_GUILD_CONFIG_CACHE);
+  if (opts.setAsActive !== false) {
+    const upCfg = await prisma.guildConfig.upsert({
+      where: { guildId },
+      update: { activeSeasonId: season.id },
+      create: { guildId, activeSeasonId: season.id },
+    });
+    setBoundedMapEntry(guildConfigCache, guildId, { config: upCfg, expiresAt: Date.now() + GUILD_CONFIG_TTL_MS }, MAX_GUILD_CONFIG_CACHE);
+  }
 
   const refreshedTeams = await prisma.franchiseTeam.findMany({
     where: { seasonId: season.id },

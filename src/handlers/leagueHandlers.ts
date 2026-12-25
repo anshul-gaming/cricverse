@@ -6,11 +6,23 @@ import {
   ChatInputCommandInteraction,
   EmbedBuilder,
   GuildMember,
+  PermissionFlagsBits,
   StringSelectMenuBuilder,
   UserSelectMenuBuilder,
 } from 'discord.js';
 import { prisma } from '../database/prisma.js';
-import { FRANCHISE_MAP, IPL_FRANCHISES, resolveTeamCode, type PitchType } from '../config/teams.js';
+import {
+  FRANCHISE_MAP,
+  IPL_FRANCHISES,
+  LEAGUE_CATALOG,
+  formatLeagueOriginFlag,
+  getLeagueDefinition,
+  getLeagueForTeamCode,
+  isPlayerOverseasForLeague,
+  resolveLeagueCode,
+  resolveTeamCode,
+  type PitchType,
+} from '../config/teams.js';
 import {
   BOWLING_LINE_MAP,
   BOWLING_LINE_ORDER,
@@ -19,6 +31,7 @@ import {
 } from '../config/fieldPresets.js';
 import {
   AUCTION_SET_LABELS,
+  BOT_OWNER_ID,
   DEFAULT_MAX_CAPPED_INDIAN_RETENTIONS,
   DEFAULT_MAX_UNCAPPED_RETENTIONS,
   MAX_RETENTION_PRICE_LAKHS,
@@ -54,10 +67,14 @@ import {
   deferIfSlash,
   getSourceGuildId,
   getSourceUser,
+  isAuctioneerOrAdmin,
+  isMemberAuctioneer,
+  isOwnerUser,
   isStaffOrAdmin,
   replySource,
   type CommandSource,
 } from '../utils/discordHelpers.js';
+import { getBoundedMapEntry, setBoundedMapEntry } from '../utils/boundedCache.js';
 import { getActiveLiveConditionSnapshotForTeam } from '../services/liveMatchConsole.js';
 import {
   clampFormTier,
@@ -67,7 +84,15 @@ import {
   parseRecentFormJson,
   resolveGuildFormEmojis,
 } from '../services/formService.js';
-import { getOrCreateActiveSeason } from '../services/seasonService.js';
+import { getOrCreateActiveSeason, setGuildActiveSeason } from '../services/seasonService.js';
+import {
+  checkAndAutoUnlockNextLeague,
+  getAllOpenTeamsAcrossUnlockedLeagues,
+  getLeagueUnlockOverview,
+  provisionLeagueDiscordSpace,
+  resolveLeagueSeasonForContext,
+  syncRegistrationBoardForGuild,
+} from '../services/leagueUnlockService.js';
 import { findPlayerByQuery, searchPlayers } from '../services/playerService.js';
 import {
   CO_MANAGER_PRESETS,
@@ -81,6 +106,7 @@ import {
   removeTeamCoManager,
   resolveCoManagerPresetKey,
   resolveUserTeam,
+  setTeamAdvisorAccess,
   submitManagerApplication,
   updateCoManagerDuties,
   type CoManagerPresetKey,
@@ -156,8 +182,9 @@ export async function cmdHelp(src: CommandSource): Promise<void> {
           '• `/retentions` (`-retentions`) — All-team Mega Retention Board',
       },
       {
-        name: '🔍 Real Player Database & Team Info (0–100 Ratings)',
+        name: '🔍 Real Player Database, Help & Team Info (0–100 Ratings)',
         value:
+          '• `/staff` (`-staff`, `-helpers`, `-advisors`) — See **Owner, Head Admins, Auctioneers, Advisors & Friendly Hosts** *(5m cooldown)*\n' +
           '• `/player view <name>` (`-player Jasprit Bumrah`) — Meridian Stats Card + real photo\n' +
           '• `/player search [query] [role] [origin] [set]` (`-players ...`)\n' +
           '• `/team [code]` (`-team mi`) — Official Logo, Motto, Stadium, Purse & Star Showcase\n' +
@@ -194,10 +221,13 @@ export async function cmdHelp(src: CommandSource): Promise<void> {
           '• `/match sim|friendly` — **Official matches 7:30 PM IST**; **Fast-Sim Friendlies** open to `@🤝 Friendly Host` & Admins!',
       },
       {
-        name: '⚙️ Commissioner / Admin',
+        name: '⚙️ Commissioner / Auctioneer / Multi-League',
         value:
-          '• `/setup` • `/admin megaauction` • `/admin friendlyhost @user` • `/admin friendlyrole @role`\n' +
-          '• `/admin assign` • `/admin sack` • `/admin assistant` • `/admin advisor` • `/admin purse` • `/admin stimulus`',
+          '• `/league list` (`-leagues`) — View unlocked World T20 leagues (**IPL, SA20, BBL, PSL, CPL, ILT20, The Hundred, MLC**)\n' +
+          '• `/league unlock|switch|autounlock|setup` — Sequential 1-at-a-time league unlock & Discord space provisioning\n' +
+          '• `/comanager advisor [enabled]` — Grant/revoke `@🎓 Advisor` permission to edit **Lineup & Tactics**\n' +
+          '• `/setup` • `/admin auctioneer @user` • `/admin auctioneerrole @role` • `/admin advisorallow <team>`\n' +
+          '• `/admin friendlyhost @user` • `/admin assign` • `/admin sack` • `/admin assistant` • `/admin purse`',
       }
     )
     .setFooter({ text: 'CricVerse — Where Legends Are Made!' });
@@ -275,18 +305,27 @@ export async function cmdRegister(src: CommandSource, teamArg?: string, note?: s
   }
 
   if (!teamArg) {
-    const openTeams = teams.filter((t) => !t.managerId);
-    if (openTeams.length === 0) {
-      await replySource(src, `❌ All ${teams.length} IPL franchises currently have managers assigned!`);
+    const [openAcross, overview] = await Promise.all([
+      getAllOpenTeamsAcrossUnlockedLeagues(guildId),
+      getLeagueUnlockOverview(guildId),
+    ]);
+    if (openAcross.length === 0) {
+      const nextLocked = overview.leagues.find((l) => !l.unlocked);
+      await replySource(
+        src,
+        nextLocked
+          ? `❌ All currently unlocked franchises are full! ${overview.config.autoUnlockLeagues ? `Run \`/league unlock\` or contact Staff to unlock ${nextLocked.def.emoji} **${nextLocked.def.shortName}**.` : `Run \`/league unlock\` when ready for ${nextLocked.def.emoji} **${nextLocked.def.shortName}**!`}`
+          : '❌ Every world league franchise currently has a manager assigned!'
+      );
       return;
     }
     const select = new StringSelectMenuBuilder()
       .setCustomId('reg:pick_team')
-      .setPlaceholder('Choose an open IPL Franchise to manage')
+      .setPlaceholder('Choose an open franchise from unlocked leagues')
       .addOptions(
-        openTeams.map((t) => ({
-          label: `${t.code} — ${t.name}`,
-          description: `Home: ${t.homeVenue}`.slice(0, 100),
+        openAcross.slice(0, 25).map(({ team: t, league }) => ({
+          label: `[${league.shortName}] ${t.code} — ${t.name}`.slice(0, 100),
+          description: `${league.homeFlag} Home: ${t.homeVenue}`.slice(0, 100),
           value: t.code,
           emoji: t.emoji,
         }))
@@ -340,22 +379,34 @@ export async function cmdRegister(src: CommandSource, teamArg?: string, note?: s
   await replySource(src, { content: res.message, embeds: [appEmbed], components: [row] });
 }
 
-export async function cmdTeams(src: CommandSource): Promise<void> {
+export async function cmdTeams(src: CommandSource, leagueArg?: string): Promise<void> {
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
   await deferIfSlash(src, false);
-  const { season, teams } = await getOrCreateActiveSeason(guildId);
+  const { season } = await resolveLeagueSeasonForContext({
+    guildId,
+    channelId: src.channelId,
+    teamOrLeagueInput: leagueArg,
+    userId: getSourceUser(src).id,
+    memberRoleIds: getSourceRoleIds(src),
+    preferUserTeam: !leagueArg,
+  });
+  const league = getLeagueDefinition(season.leagueCode);
+  const teams = await prisma.franchiseTeam.findMany({
+    where: { seasonId: season.id },
+    orderBy: { code: 'asc' },
+  });
 
   const rosterCounts = await prisma.teamRosterPlayer.findMany({
     where: { seasonId: season.id },
-    include: { player: { select: { isOverseas: true } } },
+    include: { player: { select: { country: true } } },
   });
 
   const statsMap = new Map<string, { total: number; overseas: number }>();
   for (const r of rosterCounts) {
     const curr = statsMap.get(r.teamId) || { total: 0, overseas: 0 };
     curr.total++;
-    if (r.player.isOverseas) curr.overseas++;
+    if (isPlayerOverseasForLeague(r.player.country, league.code)) curr.overseas++;
     statsMap.set(r.teamId, curr);
   }
 
@@ -365,15 +416,16 @@ export async function cmdTeams(src: CommandSource): Promise<void> {
     const mgr = t.managerId ? `<@${t.managerId}>` : '*Vacant*';
     const staffInline = formatTeamStaffInline(t);
     const ast = staffInline ? ` (Co: ${staffInline})` : '';
+    const advTag = t.advisorAccessAllowed ? ' • 🎓' : '';
     const rtmTag = season.rtmEnabled ? ` | 🪪 RTM: **${t.rtmCardsLeft}**` : '';
-    return `${t.emoji} **${t.code}** | Mgr: ${mgr}${ast} | Squad: **${s.total}/${season.maxSquadSize}** (✈️ ${s.overseas}/${season.maxOverseasSquad}) | Purse: **${formatLakhs(remaining)}**${rtmTag}`;
+    return `${t.emoji} **${t.code}** | Mgr: ${mgr}${ast}${advTag} | Squad: **${s.total}/${season.maxSquadSize}** (✈️ ${s.overseas}/${season.maxOverseasSquad}) | Purse: **${formatLakhs(remaining)}**${rtmTag}`;
   });
 
   const embed = new EmbedBuilder()
-    .setColor('#0EA5E9')
-    .setTitle(`🏏 IPL Franchises — ${season.name} (${season.status})`)
+    .setColor(league.colorHex)
+    .setTitle(`${league.emoji} ${league.shortName} Franchises — ${season.name} (${season.status})`)
     .setDescription(lines.join('\n'))
-    .setFooter({ text: `Purse Cap: ${formatLakhs(season.totalPurseLakhs)} • Min Squad: ${season.minSquadSize}` });
+    .setFooter({ text: `Purse Cap: ${formatLakhs(season.totalPurseLakhs)} • Min Squad: ${season.minSquadSize} • Home: ${league.homeCountry}` });
 
   await replySource(src, { embeds: [embed] });
 }
@@ -411,8 +463,15 @@ export async function cmdRetainables(src: CommandSource, teamArg?: string): Prom
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
   const user = getSourceUser(src);
-  const { season } = await getOrCreateActiveSeason(guildId);
   const roleIds = getSourceRoleIds(src);
+  const { season } = await resolveLeagueSeasonForContext({
+    guildId,
+    channelId: src.channelId,
+    teamOrLeagueInput: teamArg,
+    userId: user.id,
+    memberRoleIds: roleIds,
+    preferUserTeam: true,
+  });
 
   let team = null;
   if (teamArg) {
@@ -542,7 +601,14 @@ export async function cmdRetain(
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
   const user = getSourceUser(src);
-  const { config, season } = await getOrCreateActiveSeason(guildId);
+  const { config, season } = await resolveLeagueSeasonForContext({
+    guildId,
+    channelId: src.channelId,
+    teamOrLeagueInput: teamArg,
+    userId: user.id,
+    memberRoleIds: getSourceRoleIds(src),
+    preferUserTeam: true,
+  });
   const admin = isStaffOrAdmin(src, config.staffRoleId);
 
   let customPriceLakhs: number | undefined;
@@ -579,7 +645,14 @@ export async function cmdRelease(src: CommandSource, playerQuery: string, teamAr
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
   const user = getSourceUser(src);
-  const { config, season } = await getOrCreateActiveSeason(guildId);
+  const { config, season } = await resolveLeagueSeasonForContext({
+    guildId,
+    channelId: src.channelId,
+    teamOrLeagueInput: teamArg,
+    userId: user.id,
+    memberRoleIds: getSourceRoleIds(src),
+    preferUserTeam: true,
+  });
   const res = await releaseRetainedPlayer({
     seasonId: season.id,
     actorUserId: user.id,
@@ -598,11 +671,18 @@ export async function cmdRelease(src: CommandSource, playerQuery: string, teamAr
   }
 }
 
-export async function cmdRetentionsList(src: CommandSource): Promise<void> {
+export async function cmdRetentionsList(src: CommandSource, leagueArg?: string): Promise<void> {
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
   await deferIfSlash(src, false);
-  const { season } = await getOrCreateActiveSeason(guildId);
+  const { season } = await resolveLeagueSeasonForContext({
+    guildId,
+    channelId: src.channelId,
+    teamOrLeagueInput: leagueArg,
+    userId: getSourceUser(src).id,
+    memberRoleIds: getSourceRoleIds(src),
+    preferUserTeam: !leagueArg,
+  });
   const summary = await getSeasonRetentionSummary(season.id);
 
   if (summary.blocks.length === 0) {
@@ -729,13 +809,20 @@ export async function cmdTeamInfo(src: CommandSource, teamArg?: string): Promise
   await deferIfSlash(src, false);
 
   const user = getSourceUser(src);
-  const { season } = await getOrCreateActiveSeason(guildId);
+  const { season } = await resolveLeagueSeasonForContext({
+    guildId,
+    channelId: src.channelId,
+    teamOrLeagueInput: teamArg,
+    userId: user.id,
+    memberRoleIds: getSourceRoleIds(src),
+    preferUserTeam: true,
+  });
 
   let code = teamArg ? resolveTeamCode(teamArg) : null;
   if (!code) {
-    const owned = await resolveUserTeam(season.id, user.id);
+    const owned = await resolveUserTeam(season.id, user.id, getSourceRoleIds(src));
     if (!owned) {
-      await replySource(src, '❌ Specify an IPL franchise code (e.g. `/team mi`) or register as a manager first.');
+      await replySource(src, '❌ Specify a franchise code (e.g. `/team mi` or `/team sec`) or register as a manager first.');
       return;
     }
     code = owned.code;
@@ -759,7 +846,7 @@ export async function cmdTeamInfo(src: CommandSource, teamArg?: string): Promise
     mgrTag = m ? m.user.username : `User ${team.managerId.slice(-4)}`;
   }
 
-  const overseasCount = team.roster.filter((r) => r.player.isOverseas).length;
+  const overseasCount = team.roster.filter((r) => isPlayerOverseasForLeague(r.player.country, season.leagueCode)).length;
   const remPurse = team.totalPurseLakhs - team.spentLakhs;
   const nrr = computeNetRunRate(team.runsScored, team.ballsFaced, team.runsConceded, team.ballsBowled);
   const topStars = [...team.roster]
@@ -865,7 +952,14 @@ export async function cmdSquad(src: CommandSource, teamArg?: string): Promise<vo
   if (!guildId) return;
   await deferIfSlash(src, false);
   const user = getSourceUser(src);
-  const { season } = await getOrCreateActiveSeason(guildId);
+  const { season } = await resolveLeagueSeasonForContext({
+    guildId,
+    channelId: src.channelId,
+    teamOrLeagueInput: teamArg,
+    userId: user.id,
+    memberRoleIds: getSourceRoleIds(src),
+    preferUserTeam: true,
+  });
 
   let code = teamArg ? resolveTeamCode(teamArg) : null;
   if (!code && src.channelId) {
@@ -900,11 +994,11 @@ export async function cmdSquad(src: CommandSource, teamArg?: string): Promise<vo
 
   let overseasCount = 0;
   for (const r of team.roster) {
-    if (r.player.isOverseas) overseasCount++;
+    if (isPlayerOverseasForLeague(r.player.country, season.leagueCode)) overseasCount++;
     const fTier = clampFormTier(r.formTier);
     const badges = [
       emojiMap[fTier],
-      r.player.isOverseas ? '✈️' : '🇮🇳',
+      formatLeagueOriginFlag(r.player.country, season.leagueCode).split(' ')[0],
       r.player.id === team.captainPlayerId ? '**(C)**' : '',
       r.player.id === team.viceCaptainPlayerId ? '**(VC)**' : '',
       r.player.id === team.wicketkeeperPlayerId ? '**(WK)**' : '',
@@ -943,10 +1037,27 @@ export async function cmdLineupView(src: CommandSource, teamArg?: string): Promi
   if (!guildId) return;
   const user = getSourceUser(src);
   const roleIds = getSourceRoleIds(src);
-  const { config, season } = await getOrCreateActiveSeason(guildId);
+  const { config, season } = await resolveLeagueSeasonForContext({
+    guildId,
+    channelId: src.channelId,
+    teamOrLeagueInput: teamArg,
+    userId: user.id,
+    memberRoleIds: roleIds,
+    preferUserTeam: true,
+  });
   const isAdmin = isStaffOrAdmin(src, config.staffRoleId);
+  const isAdvisor = isMemberAdvisor(src.member as GuildMember | null, config.advisorRoleId);
 
-  const { team, error } = await resolveAuthorizedTeam(season.id, user.id, isAdmin, teamArg, roleIds, undefined, src.channelId);
+  const { team, error } = await resolveAuthorizedTeam(
+    season.id,
+    user.id,
+    isAdmin,
+    teamArg,
+    roleIds,
+    'LINEUP',
+    src.channelId,
+    isAdvisor
+  );
   if (!team) {
     await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
     return;
@@ -979,6 +1090,7 @@ export async function buildLineupCardPayload(
   opts: { outsideWarRoom?: boolean; emojiMap?: Record<number, string> } = {}
 ) {
   const { xi, subs, capId, vcId, wkId, isSavedCustom } = resolveTeamXiAndSubs(team);
+  const teamLeague = getLeagueForTeamCode(team.code);
   const emojiMap =
     opts.emojiMap ||
     (await resolveGuildFormEmojis({ guildId: team.guildId }).catch(() => defaultFallbackEmojiMap()));
@@ -994,7 +1106,7 @@ export async function buildLineupCardPayload(
         p.id === capId ? '(C)' : '',
         p.id === vcId ? '(VC)' : '',
         p.id === wkId ? '(WK)' : '',
-        p.isOverseas ? '✈️' : '',
+        isPlayerOverseasForLeague(p.country, teamLeague.code) ? '✈️' : '',
       ]
         .filter(Boolean)
         .join(' ');
@@ -1005,7 +1117,7 @@ export async function buildLineupCardPayload(
   const subsText = subs
     .map(
       (p) =>
-        `• **${p.name}** ${emojiMap[formTierByPlayerId.get(p.id) ?? 3] || ''}${p.isOverseas ? ' ✈️' : ''} (${formatPlayerRoleTag(p)} • OVR ${p.overallRating})`
+        `• **${p.name}** ${emojiMap[formTierByPlayerId.get(p.id) ?? 3] || ''}${isPlayerOverseasForLeague(p.country, teamLeague.code) ? ' ✈️' : ''} (${formatPlayerRoleTag(p)} • OVR ${p.overallRating})`
     )
     .join('\n');
 
@@ -1020,7 +1132,7 @@ export async function buildLineupCardPayload(
     subs: mapPlayersToLineupCard(subs, { formTierByPlayerId }),
   }).catch(() => null);
 
-  const xiOsCount = xi.filter((p) => p.isOverseas).length;
+  const xiOsCount = xi.filter((p) => isPlayerOverseasForLeague(p.country, teamLeague.code)).length;
 
   const embed = new EmbedBuilder()
     .setColor(team.colorHex as `#${string}`)
@@ -1029,7 +1141,7 @@ export async function buildLineupCardPayload(
       (isSavedCustom
         ? '*Custom Manager XI*'
         : '*Auto-Generated Optimal XI (tap **Pick 11** or **Batting Order** below to customize!)*') +
-        `\n✈️ **Starting XI Overseas:** **${xiOsCount}/${MAX_XI_OVERSEAS}** *(5th Overseas may enter as your 1 Impact Player)*` +
+        `\n✈️ **Starting XI Overseas:** **${xiOsCount}/${teamLeague.maxXiOverseas}** *(extra Overseas allowed as Impact Player)*` +
         (opts.outsideWarRoom && team.officeChannelId
           ? `\n📌 *Private tip: Manage your lineup inside <#${team.officeChannelId}>.*`
           : '')
@@ -1079,8 +1191,9 @@ export async function buildLineupBuilderPayload(teamId: string, opts: BuildLineu
   }
 
   const tab: LineupBuilderTab = opts.tab || 'ORDER';
+  const teamLeague = getLeagueForTeamCode(team.code);
   const { xi, subs, bench, capId, vcId, wkId, isSavedCustom } = resolveTeamXiAndSubs(team);
-  const xiOsCount = xi.filter((p) => p.isOverseas).length;
+  const xiOsCount = xi.filter((p) => isPlayerOverseasForLeague(p.country, teamLeague.code)).length;
   const subSet = new Set(subs.map((s) => s.id));
   const emojiMap = await resolveGuildFormEmojis({ guildId: team.guildId }).catch(() => defaultFallbackEmojiMap());
   const rosterByPlayerId = new Map(team.roster.map((r) => [r.playerId, r]));
@@ -1164,7 +1277,7 @@ export async function buildLineupBuilderPayload(teamId: string, opts: BuildLineu
     .setDescription(
       (opts.notice ? `${opts.notice}\n\n` : '') +
         `**Mode:** ${isSavedCustom ? 'Saved Custom XI' : 'Auto-Optimal Baseline'} • ` +
-        `✈️ **Starting XI Overseas:** **${xiOsCount}/${MAX_XI_OVERSEAS}**\n` +
+        `✈️ **Starting XI Overseas:** **${xiOsCount}/${teamLeague.maxXiOverseas}**\n` +
         `💡 *${tabHint}*`
     )
     .addFields(
@@ -1372,8 +1485,16 @@ export async function cmdLineupBuilder(
   if (!guildId) return;
   const user = getSourceUser(src);
   const roleIds = getSourceRoleIds(src);
-  const { config, season } = await getOrCreateActiveSeason(guildId);
+  const { config, season } = await resolveLeagueSeasonForContext({
+    guildId,
+    channelId: src.channelId,
+    teamOrLeagueInput: teamArg,
+    userId: user.id,
+    memberRoleIds: roleIds,
+    preferUserTeam: true,
+  });
   const isAdmin = isStaffOrAdmin(src, config.staffRoleId);
+  const isAdvisor = isMemberAdvisor(src.member as GuildMember | null, config.advisorRoleId);
 
   const outsideWarRoom = Boolean(
     !src.channel || !('name' in src.channel) || !src.channel.name?.toLowerCase().includes('war-room')
@@ -1387,7 +1508,8 @@ export async function cmdLineupBuilder(
     teamArg,
     roleIds,
     'LINEUP',
-    src.channelId
+    src.channelId,
+    isAdvisor
   );
   if (!team) {
     await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
@@ -1419,15 +1541,24 @@ export async function cmdLineupAuto(src: CommandSource, teamArg?: string): Promi
   if (!guildId) return;
   await deferIfSlash(src, !src.channel || !('name' in src.channel) || !src.channel.name?.toLowerCase().includes('war-room'));
   const user = getSourceUser(src);
-  const { config, season } = await getOrCreateActiveSeason(guildId);
+  const roleIds = getSourceRoleIds(src);
+  const { config, season } = await resolveLeagueSeasonForContext({
+    guildId,
+    channelId: src.channelId,
+    teamOrLeagueInput: teamArg,
+    userId: user.id,
+    memberRoleIds: roleIds,
+    preferUserTeam: true,
+  });
   const { team, error } = await resolveAuthorizedTeam(
     season.id,
     user.id,
     isStaffOrAdmin(src, config.staffRoleId),
     teamArg,
-    getSourceRoleIds(src),
+    roleIds,
     'LINEUP',
-    src.channelId
+    src.channelId,
+    isMemberAdvisor(src.member as GuildMember | null, config.advisorRoleId)
   );
   if (!team) {
     await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
@@ -1443,15 +1574,24 @@ export async function cmdLineupSet(src: CommandSource, playersCsv: string, teamA
   if (!guildId) return;
   await deferIfSlash(src, !src.channel || !('name' in src.channel) || !src.channel.name?.toLowerCase().includes('war-room'));
   const user = getSourceUser(src);
-  const { config, season } = await getOrCreateActiveSeason(guildId);
+  const roleIds = getSourceRoleIds(src);
+  const { config, season } = await resolveLeagueSeasonForContext({
+    guildId,
+    channelId: src.channelId,
+    teamOrLeagueInput: teamArg,
+    userId: user.id,
+    memberRoleIds: roleIds,
+    preferUserTeam: true,
+  });
   const { team, error } = await resolveAuthorizedTeam(
     season.id,
     user.id,
     isStaffOrAdmin(src, config.staffRoleId),
     teamArg,
-    getSourceRoleIds(src),
+    roleIds,
     'LINEUP',
-    src.channelId
+    src.channelId,
+    isMemberAdvisor(src.member as GuildMember | null, config.advisorRoleId)
   );
   if (!team) {
     await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
@@ -1472,15 +1612,23 @@ export async function cmdLineupLeadership(
   if (!guildId) return;
   await deferIfSlash(src, !src.channel || !('name' in src.channel) || !src.channel.name?.toLowerCase().includes('war-room'));
   const user = getSourceUser(src);
-  const { config, season } = await getOrCreateActiveSeason(guildId);
+  const roleIds = getSourceRoleIds(src);
+  const { config, season } = await resolveLeagueSeasonForContext({
+    guildId,
+    channelId: src.channelId,
+    userId: user.id,
+    memberRoleIds: roleIds,
+    preferUserTeam: true,
+  });
   const { team, error } = await resolveAuthorizedTeam(
     season.id,
     user.id,
     isStaffOrAdmin(src, config.staffRoleId),
     undefined,
-    getSourceRoleIds(src),
+    roleIds,
     'LINEUP',
-    src.channelId
+    src.channelId,
+    isMemberAdvisor(src.member as GuildMember | null, config.advisorRoleId)
   );
   if (!team) {
     await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
@@ -2825,15 +2973,23 @@ export async function cmdTactics(src: CommandSource, args: string[] = []): Promi
   if (!guildId) return;
   await deferIfSlash(src, !src.channel || !('name' in src.channel) || !src.channel.name?.toLowerCase().includes('war-room'));
   const user = getSourceUser(src);
-  const { config, season } = await getOrCreateActiveSeason(guildId);
+  const roleIds = getSourceRoleIds(src);
+  const { config, season } = await resolveLeagueSeasonForContext({
+    guildId,
+    channelId: src.channelId,
+    userId: user.id,
+    memberRoleIds: roleIds,
+    preferUserTeam: true,
+  });
   const { team, error } = await resolveAuthorizedTeam(
     season.id,
     user.id,
     isStaffOrAdmin(src, config.staffRoleId),
     undefined,
-    getSourceRoleIds(src),
+    roleIds,
     'TACTICS',
-    src.channelId
+    src.channelId,
+    isMemberAdvisor(src.member as GuildMember | null, config.advisorRoleId)
   );
   if (!team) {
     await replySource(src, { content: error || '❌ Unauthorized.', ephemeral: true });
@@ -2914,7 +3070,8 @@ export async function buildCoManagerPanelPayload(teamId: string, selectedUserId?
     .setDescription(
       `Distribute franchise work freely between your **Head Manager** and up to **${MAX_CO_MANAGERS_PER_TEAM} Co-Managers**. Every Co-Manager gets your private ${team.roleId ? `<@&${team.roleId}>` : 'Franchise Role'} & ${team.officeChannelId ? `<#${team.officeChannelId}>` : 'War Room'} access automatically!\n\n` +
         `👑 **Head Manager:** ${team.managerId ? `<@${team.managerId}>` : '*Vacant*'} *(Full Authority)*\n` +
-        `🔨 **Active Auction Bidder (\`@🔨 Auction Bidder\`):** ${activeBidderId ? `<@${activeBidderId}>` : '*None*'} *(1 per team)*\n\n` +
+        `🔨 **Active Auction Bidder (\`@🔨 Auction Bidder\`):** ${activeBidderId ? `<@${activeBidderId}>` : '*None*'} *(1 per team)*\n` +
+        `🎓 **Advisor Tactical Edit:** ${team.advisorAccessAllowed ? '✅ **ALLOWED** *(Lineup & Tactics unlocked)*' : '🔒 **View-Only** *(Tap button below or run `/comanager advisor enabled:True`)*'}\n\n` +
         `**📋 Assigned Co-Managers (${coManagers.length}/${MAX_CO_MANAGERS_PER_TEAM}):**\n` +
         staffLines.join('\n')
     )
@@ -3019,6 +3176,11 @@ export async function buildCoManagerPanelPayload(teamId: string, selectedUserId?
       .setLabel('Refresh')
       .setEmoji('🔄')
       .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId(`cmbtn:advisor:${team.id}`)
+      .setLabel(team.advisorAccessAllowed ? 'Advisor Edit: ON' : 'Advisor Edit: OFF')
+      .setEmoji('🎓')
+      .setStyle(team.advisorAccessAllowed ? ButtonStyle.Success : ButtonStyle.Secondary),
   ];
   if (team.managerId && activeBidderId !== team.managerId) {
     utilBtns.push(
@@ -3047,11 +3209,18 @@ export async function cmdCoManagerPanel(src: CommandSource, teamArg?: string): P
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
   const user = getSourceUser(src);
-  const { config, season } = await getOrCreateActiveSeason(guildId);
+  const { config, season } = await resolveLeagueSeasonForContext({
+    guildId,
+    channelId: src.channelId,
+    teamOrLeagueInput: teamArg,
+    userId: user.id,
+    memberRoleIds: getSourceRoleIds(src),
+    preferUserTeam: true,
+  });
   const { team, error } = await resolveAuthorizedTeam(
     season.id,
     user.id,
-    isStaffOrAdmin(src, config.staffRoleId),
+    isAuctioneerOrAdmin(src, config.staffRoleId, config.auctioneerRoleId),
     teamArg,
     getSourceRoleIds(src),
     undefined,
@@ -3076,16 +3245,24 @@ export async function cmdCoManagerAssign(
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
   const user = getSourceUser(src);
-  const { config, season } = await getOrCreateActiveSeason(guildId);
+  const { config, season } = await resolveLeagueSeasonForContext({
+    guildId,
+    channelId: src.channelId,
+    teamOrLeagueInput: teamArg,
+    userId: user.id,
+    memberRoleIds: getSourceRoleIds(src),
+    preferUserTeam: true,
+  });
   const preset = roleArg ? resolveCoManagerPresetKey(roleArg) || 'FULL' : 'FULL';
   const res = await assignOrUpdateTeamCoManager({
     seasonId: season.id,
     guildId,
     guild: src.guild || null,
     actorId: user.id,
-    isAdmin: isStaffOrAdmin(src, config.staffRoleId),
+    isAdmin: isAuctioneerOrAdmin(src, config.staffRoleId, config.auctioneerRoleId),
     targetUserId,
     targetIsBot,
+    channelId: src.channelId,
     teamInput: teamArg,
     preset,
   });
@@ -3102,7 +3279,14 @@ export async function cmdCoManagerWork(
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
   const user = getSourceUser(src);
-  const { config, season } = await getOrCreateActiveSeason(guildId);
+  const { config, season } = await resolveLeagueSeasonForContext({
+    guildId,
+    channelId: src.channelId,
+    teamOrLeagueInput: teamArg,
+    userId: user.id,
+    memberRoleIds: getSourceRoleIds(src),
+    preferUserTeam: true,
+  });
   const preset = resolveCoManagerPresetKey(roleArg);
   if (!preset) {
     await replySource(src, {
@@ -3116,8 +3300,9 @@ export async function cmdCoManagerWork(
     guildId,
     guild: src.guild || null,
     actorId: user.id,
-    isAdmin: isStaffOrAdmin(src, config.staffRoleId),
+    isAdmin: isAuctioneerOrAdmin(src, config.staffRoleId, config.auctioneerRoleId),
     targetUserId,
+    channelId: src.channelId,
     teamInput: teamArg,
     preset,
   });
@@ -3128,15 +3313,50 @@ export async function cmdCoManagerRemove(src: CommandSource, targetUserId: strin
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
   const user = getSourceUser(src);
-  const { config, season } = await getOrCreateActiveSeason(guildId);
+  const { config, season } = await resolveLeagueSeasonForContext({
+    guildId,
+    channelId: src.channelId,
+    teamOrLeagueInput: teamArg,
+    userId: user.id,
+    memberRoleIds: getSourceRoleIds(src),
+    preferUserTeam: true,
+  });
   const res = await removeTeamCoManager({
     seasonId: season.id,
     guildId,
     guild: src.guild || null,
     actorId: user.id,
-    isAdmin: isStaffOrAdmin(src, config.staffRoleId),
+    isAdmin: isAuctioneerOrAdmin(src, config.staffRoleId, config.auctioneerRoleId),
     targetUserId,
+    channelId: src.channelId,
     teamInput: teamArg,
+  });
+  await replySource(src, { content: res.message, ephemeral: !res.success });
+}
+
+export async function cmdCoManagerAdvisor(
+  src: CommandSource,
+  enabled?: boolean,
+  teamArg?: string
+): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const user = getSourceUser(src);
+  const { config, season } = await resolveLeagueSeasonForContext({
+    guildId,
+    channelId: src.channelId,
+    teamOrLeagueInput: teamArg,
+    userId: user.id,
+    memberRoleIds: getSourceRoleIds(src),
+    preferUserTeam: true,
+  });
+  const res = await setTeamAdvisorAccess({
+    seasonId: season.id,
+    actorId: user.id,
+    isAdmin: isStaffOrAdmin(src, config.staffRoleId),
+    teamInput: teamArg,
+    channelId: src.channelId,
+    enabled,
   });
   await replySource(src, { content: res.message, ephemeral: !res.success });
 }
@@ -3161,7 +3381,14 @@ export async function cmdCoManagerLeave(src: CommandSource): Promise<void> {
 export async function cmdIconList(src: CommandSource, teamInput?: string): Promise<void> {
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
-  const { season } = await getOrCreateActiveSeason(guildId);
+  const { season } = await resolveLeagueSeasonForContext({
+    guildId,
+    channelId: src.channelId,
+    teamOrLeagueInput: teamInput,
+    userId: getSourceUser(src).id,
+    memberRoleIds: getSourceRoleIds(src),
+    preferUserTeam: true,
+  });
   const embed = await buildIconListEmbed(season.id, teamInput);
   await replySource(src, { embeds: [embed] });
 }
@@ -3178,7 +3405,14 @@ export async function cmdIconPick(
     return;
   }
   const user = getSourceUser(src);
-  const { config, season } = await getOrCreateActiveSeason(guildId);
+  const { config, season } = await resolveLeagueSeasonForContext({
+    guildId,
+    channelId: src.channelId,
+    teamOrLeagueInput: teamOverride,
+    userId: user.id,
+    memberRoleIds: getSourceRoleIds(src),
+    preferUserTeam: true,
+  });
   const res = await pickFranchiseIcon({
     seasonId: season.id,
     actorUserId: user.id,
@@ -3202,7 +3436,14 @@ export async function cmdIconRelease(src: CommandSource, teamOverride?: string):
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
   const user = getSourceUser(src);
-  const { config, season } = await getOrCreateActiveSeason(guildId);
+  const { config, season } = await resolveLeagueSeasonForContext({
+    guildId,
+    channelId: src.channelId,
+    teamOrLeagueInput: teamOverride,
+    userId: user.id,
+    memberRoleIds: getSourceRoleIds(src),
+    preferUserTeam: true,
+  });
   const res = await releaseFranchiseIcon({
     seasonId: season.id,
     actorUserId: user.id,
@@ -3264,7 +3505,14 @@ export async function cmdTradePropose(
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
   const user = getSourceUser(src);
-  const { config, season } = await getOrCreateActiveSeason(guildId);
+  const { config, season } = await resolveLeagueSeasonForContext({
+    guildId,
+    channelId: src.channelId,
+    teamOrLeagueInput: opts.targetTeam,
+    userId: user.id,
+    memberRoleIds: getSourceRoleIds(src),
+    preferUserTeam: true,
+  });
 
   await deferIfSlash(src, true);
   const res = await proposePlayerTrade({
@@ -3288,7 +3536,14 @@ export async function cmdTradePropose(
 export async function cmdTradeList(src: CommandSource, teamArg?: string): Promise<void> {
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
-  const { season } = await getOrCreateActiveSeason(guildId);
+  const { season } = await resolveLeagueSeasonForContext({
+    guildId,
+    channelId: src.channelId,
+    teamOrLeagueInput: teamArg,
+    userId: getSourceUser(src).id,
+    memberRoleIds: getSourceRoleIds(src),
+    preferUserTeam: !teamArg,
+  });
   const embed = await buildTradeListEmbed(season.id, teamArg);
   await replySource(src, { embeds: [embed] });
 }
@@ -3301,7 +3556,13 @@ export async function cmdTradeRespond(
   const guildId = getSourceGuildId(src);
   if (!guildId) return;
   const user = getSourceUser(src);
-  const { config, season } = await getOrCreateActiveSeason(guildId);
+  const { config, season } = await resolveLeagueSeasonForContext({
+    guildId,
+    channelId: src.channelId,
+    userId: user.id,
+    memberRoleIds: getSourceRoleIds(src),
+    preferUserTeam: true,
+  });
 
   await deferIfSlash(src, action !== 'ACCEPT');
   const res = await respondToPlayerTrade({
@@ -3538,8 +3799,16 @@ export async function cmdAnalyzer(
   if (!guildId) return;
   const user = getSourceUser(src);
   const roleIds = getSourceRoleIds(src);
-  const { config, season } = await getOrCreateActiveSeason(guildId);
+  const { config, season } = await resolveLeagueSeasonForContext({
+    guildId,
+    channelId: src.channelId,
+    teamOrLeagueInput: opts.teamCode,
+    userId: user.id,
+    memberRoleIds: roleIds,
+    preferUserTeam: true,
+  });
   const admin = isStaffOrAdmin(src, config.staffRoleId);
+  const isAdvisor = isMemberAdvisor(src.member as GuildMember | null, config.advisorRoleId);
   const mode = opts.mode || (opts.matchNumber ? 'MATCH' : 'SQUAD');
 
   if (mode === 'MATCH') {
@@ -3568,7 +3837,8 @@ export async function cmdAnalyzer(
       opts.teamCode,
       roleIds,
       'TACTICS',
-      src.channelId
+      src.channelId,
+      isAdvisor
     );
     if (!auth.team) {
       await replySource(src, { content: auth.error || '❌ Unauthorized.', ephemeral: true });
@@ -3598,7 +3868,7 @@ export async function cmdAnalyzer(
   // SQUAD mode
   const requestedCode = opts.teamCode ? resolveTeamCode(opts.teamCode) : null;
   if (opts.teamCode && !requestedCode) {
-    await replySource(src, { content: `❌ Unknown IPL franchise \`${opts.teamCode}\`.`, ephemeral: true });
+    await replySource(src, { content: `❌ Unknown franchise \`${opts.teamCode}\`.`, ephemeral: true });
     return;
   }
 
@@ -3612,7 +3882,8 @@ export async function cmdAnalyzer(
       undefined,
       roleIds,
       'TACTICS',
-      src.channelId
+      src.channelId,
+      isAdvisor
     );
     if (auth.team) {
       targetTeam = auth.team;
@@ -3631,7 +3902,8 @@ export async function cmdAnalyzer(
       targetTeam.code,
       roleIds,
       'TACTICS',
-      src.channelId
+      src.channelId,
+      isAdvisor
     );
     canApply = Boolean(authCheck.team);
   }
@@ -3648,4 +3920,451 @@ export async function cmdAnalyzer(
   await deferIfSlash(src, canApply && outsideOwnWarRoom);
   const payload = buildSquadAnalyzerPayload(targetTeam, { pitch: opts.pitch, canApply });
   await replySource(src, { ...payload, ephemeral: canApply && outsideOwnWarRoom });
+}
+
+// ---------------------------------------------------------------------------
+// World Leagues Hub (`/league list|unlock|switch|autounlock|setup`)
+// ---------------------------------------------------------------------------
+
+export async function cmdLeagueList(src: CommandSource): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  await deferIfSlash(src, false);
+
+  const overview = await getLeagueUnlockOverview(guildId);
+  const lines = overview.leagues.map((entry, idx) => {
+    const d = entry.def;
+    if (!entry.unlocked || !entry.season) {
+      return `🔒 **#${idx + 1} ${d.emoji} ${d.shortName}** — *Locked* (${d.teams.length} teams • Unlocks automatically when prior league fills!)`;
+    }
+    const isFilling = entry.openTeams.length > 0;
+    const isDefault = overview.config.activeSeasonId === entry.season.id;
+    const badge = isFilling ? `🟢 **OPEN FOR REGISTRATION (${entry.openTeams.length} left)**` : `✅ **FULL (${entry.filledCount}/${entry.totalCount})**`;
+    const roomLinks = [
+      entry.season.auctionChannelId ? `<#${entry.season.auctionChannelId}>` : null,
+      entry.season.calendarChannelId ? `<#${entry.season.calendarChannelId}>` : null,
+    ]
+      .filter(Boolean)
+      .join(' • ');
+    return (
+      `${d.emoji} **#${idx + 1} ${d.name}** ${isDefault ? '⭐' : ''}\n` +
+      `┗ ${badge} • Phase: \`${entry.season.status}\`${roomLinks ? ` • ${roomLinks}` : ''}`
+    );
+  });
+
+  const embed = new EmbedBuilder()
+    .setColor('#38BDF8')
+    .setTitle('🌍 CricVerse World T20 Leagues — Sequential Progression')
+    .setDescription(
+      `Only **1 league opens for registration at a time** — as soon as every team is claimed, the next league unlocks automatically with real squad catalogs!\n` +
+        `**Auto-Unlock Queue:** ${overview.config.autoUnlockLeagues ? '🟢 **ON**' : '🔒 **OFF**'} • ` +
+        `**Currently Filling:** ${overview.currentlyFillingLeague ? `${overview.currentlyFillingLeague.def.emoji} **${overview.currentlyFillingLeague.def.shortName}** (${overview.currentlyFillingLeague.openTeams.length} open)` : '✅ All unlocked leagues full!'}\n\n` +
+        lines.join('\n\n')
+    )
+    .setFooter({ text: 'Claim an open franchise in #franchise-registration or via /register • Owner/Admin: /league unlock' });
+
+  await replySource(src, { embeds: [embed] });
+}
+
+export async function cmdLeagueUnlock(src: CommandSource, leagueArg?: string): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const { config } = await getOrCreateActiveSeason(guildId);
+  if (!isStaffOrAdmin(src, config.staffRoleId)) {
+    await replySource(src, { content: '❌ Only Owner / Head Admin can manually unlock leagues.', ephemeral: true });
+    return;
+  }
+
+  let forceLeagueCode: ReturnType<typeof resolveLeagueCode> | undefined;
+  if (leagueArg?.trim()) {
+    forceLeagueCode = resolveLeagueCode(leagueArg);
+    if (!forceLeagueCode) {
+      await replySource(src, {
+        content: `❌ Unknown league \`${leagueArg}\`. Available: \`${LEAGUE_CATALOG.map((l) => l.code).join(', ')}\``,
+        ephemeral: true,
+      });
+      return;
+    }
+  }
+
+  await deferIfSlash(src, false);
+  const res = await checkAndAutoUnlockNextLeague({
+    guildId,
+    guild: src.guild,
+    client: src.client,
+    forceLeagueCode: forceLeagueCode || undefined,
+    announce: true,
+  });
+
+  if (!res.unlocked || !res.league || !res.season) {
+    await replySource(src, `ℹ️ No league unlocked: ${res.reason || 'Unknown reason.'}`);
+    return;
+  }
+
+  await replySource(
+    src,
+    `🔓 **${res.league.emoji} ${res.league.name} (${res.league.teams.length} teams)** unlocked cleanly!\n` +
+      `• Purse: **${formatLakhs(res.league.defaultPurseLakhs)}** • Overseas XI Cap: **${res.league.maxXiOverseas}**\n` +
+      `• ${res.season.auctionChannelId ? `Auction: <#${res.season.auctionChannelId}>` : 'Channels provisioned'} • \`#franchise-registration\` updated!`
+  );
+}
+
+export async function cmdLeagueSwitch(src: CommandSource, leagueArg: string): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const { config } = await getOrCreateActiveSeason(guildId);
+  if (!isStaffOrAdmin(src, config.staffRoleId)) {
+    await replySource(src, { content: '❌ Only Owner / Head Admin can switch the default league focus.', ephemeral: true });
+    return;
+  }
+  const lCode = resolveLeagueCode(leagueArg);
+  if (!lCode) {
+    await replySource(src, {
+      content: `❌ Unknown league \`${leagueArg}\`. Valid: \`${LEAGUE_CATALOG.map((l) => l.code).join(', ')}\``,
+      ephemeral: true,
+    });
+    return;
+  }
+
+  const season = await prisma.leagueSeason.findFirst({
+    where: { guildId, leagueCode: lCode },
+    orderBy: [{ seasonNumber: 'desc' }, { createdAt: 'desc' }],
+  });
+  if (!season) {
+    await replySource(src, `🔒 **${getLeagueDefinition(lCode).name}** is not unlocked yet! Run \`/league unlock league:${lCode}\` first.`);
+    return;
+  }
+
+  await setGuildActiveSeason(guildId, season.id);
+  const def = getLeagueDefinition(lCode);
+  await replySource(
+    src,
+    `⭐ Default guild league focus switched to **${def.emoji} ${def.name}** (\`${season.name}\`). *(Note: commands run inside any league's War Room, Hub, or Auction Hall always auto-scope to that league automatically!)*`
+  );
+}
+
+export async function cmdLeagueAutoUnlock(src: CommandSource, enabled?: boolean): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId) return;
+  const { config } = await getOrCreateActiveSeason(guildId);
+  if (!isStaffOrAdmin(src, config.staffRoleId)) {
+    await replySource(src, { content: '❌ Only Owner / Head Admin can toggle sequential league auto-unlock.', ephemeral: true });
+    return;
+  }
+  const nextVal = enabled ?? !config.autoUnlockLeagues;
+  await prisma.guildConfig.update({
+    where: { guildId },
+    data: { autoUnlockLeagues: nextVal },
+  });
+
+  if (nextVal) {
+    const triggered = await checkAndAutoUnlockNextLeague({
+      guildId,
+      guild: src.guild,
+      client: src.client,
+      announce: true,
+    });
+    if (triggered.unlocked && triggered.league) {
+      await replySource(
+        src,
+        `🟢 **Auto-Unlock Leagues: ON** — All previous franchises were already full, so **${triggered.league.emoji} ${triggered.league.name}** unlocked automatically!`
+      );
+      return;
+    }
+  }
+  await replySource(
+    src,
+    nextVal
+      ? '🟢 **Auto-Unlock Leagues: ON** — As soon as the current open league hits 100% filled managers, the next league unlocks automatically!'
+      : '🔒 **Auto-Unlock Leagues: OFF** — Next league will remain locked until an Admin runs `/league unlock`.'
+  );
+}
+
+export async function cmdLeagueSetup(src: CommandSource, leagueArg?: string): Promise<void> {
+  const guildId = getSourceGuildId(src);
+  if (!guildId || !src.guild) return;
+  const { config, season } = await resolveLeagueSeasonForContext({
+    guildId,
+    channelId: src.channelId,
+    teamOrLeagueInput: leagueArg,
+    userId: getSourceUser(src).id,
+    memberRoleIds: getSourceRoleIds(src),
+    preferUserTeam: false,
+  });
+  if (!isStaffOrAdmin(src, config.staffRoleId)) {
+    await replySource(src, { content: '❌ Only Owner / Head Admin can provision league channels.', ephemeral: true });
+    return;
+  }
+  await deferIfSlash(src, false);
+  const prov = await provisionLeagueDiscordSpace(src.guild, src.client, season);
+  await syncRegistrationBoardForGuild(src.guild, guildId).catch(() => {});
+  const def = getLeagueDefinition(season.leagueCode);
+  await replySource(
+    src,
+    `✅ Provisioned **${def.emoji} ${def.name}** Discord workspace!\n` +
+      `• Auction: <#${prov.auctionChannelId}> • Hub: <#${prov.hubChannelId}> • Arena: <#${prov.arenaChannelId}>\n` +
+      `• War Rooms Checked/Created: **${prov.warRoomsCount}**`
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Help Directory (`/staff`, `-staff` — 5-Minute Member Cooldown)
+// ---------------------------------------------------------------------------
+
+const STAFF_CMD_COOLDOWN_MS = 5 * 60_000;
+const STAFF_SNAPSHOT_TTL_MS = 3 * 60_000;
+const STAFF_FETCH_COOLDOWN_MS = 5 * 60_000;
+const MAX_STAFF_COOLDOWN_USERS = 100;
+const MAX_STAFF_SNAPSHOT_GUILDS = 15;
+
+interface StaffDirectorySnapshot {
+  fetchedAtMs: number;
+  headAdminRoleId: string | null;
+  staffRoleId: string | null;
+  auctioneerRoleId: string | null;
+  advisorRoleId: string | null;
+  friendlyRoleId: string | null;
+  owners: string[];
+  headAdmins: string[];
+  staffMods: string[];
+  auctioneers: string[];
+  advisors: string[];
+  friendlyHosts: string[];
+}
+
+const staffDirectoryCooldownByUser = new Map<string, number>();
+const staffDirectorySnapshotCache = new Map<string, StaffDirectorySnapshot>();
+const staffDirectoryLastMemberFetch = new Map<string, number>();
+
+export function invalidateStaffDirectoryCache(guildId: string): void {
+  staffDirectorySnapshotCache.delete(guildId);
+}
+
+function formatStaffMentionList(userIds: string[], emptyLabel: string, limit = 15): string {
+  if (userIds.length === 0) return emptyLabel;
+  const shown = userIds.slice(0, limit).map((id) => `<@${id}>`);
+  const extra = userIds.length > limit ? ` *+${userIds.length - limit} more*` : '';
+  return shown.join(' · ') + extra;
+}
+
+export async function cmdStaffDirectory(src: CommandSource): Promise<void> {
+  const guild = src.guild;
+  const guildId = getSourceGuildId(src);
+  if (!guild || !guildId) {
+    await replySource(src, { content: '❌ Run this command inside a Discord server.', ephemeral: true });
+    return;
+  }
+
+  const user = getSourceUser(src);
+  const nowMs = Date.now();
+  const isOwnerActor = isOwnerUser(guild, user.id);
+  const cdKey = `${guildId}:${user.id}`;
+  const lastUsedMs = getBoundedMapEntry(staffDirectoryCooldownByUser, cdKey);
+  if (!isOwnerActor && lastUsedMs && nowMs - lastUsedMs < STAFF_CMD_COOLDOWN_MS) {
+    const retryUnix = Math.ceil((lastUsedMs + STAFF_CMD_COOLDOWN_MS) / 1000);
+    await replySource(src, {
+      content: `⏳ **5-Minute Cooldown:** You already checked the Staff & Help Directory recently. You can run \`/staff\` again <t:${retryUnix}:R>.`,
+      ephemeral: true,
+    });
+    return;
+  }
+
+  if (!isOwnerActor) {
+    setBoundedMapEntry(staffDirectoryCooldownByUser, cdKey, nowMs, MAX_STAFF_COOLDOWN_USERS);
+  }
+  await deferIfSlash(src, false);
+
+  let snap = getBoundedMapEntry(staffDirectorySnapshotCache, guildId);
+  if (!snap || nowMs - snap.fetchedAtMs > STAFF_SNAPSHOT_TTL_MS) {
+    const cfg = await prisma.guildConfig
+      .findUnique({
+        where: { guildId },
+        select: {
+          staffRoleId: true,
+          auctioneerRoleId: true,
+          advisorRoleId: true,
+          friendlyRoleId: true,
+        },
+      })
+      .catch(() => null);
+
+    if (guild.roles.cache.size <= 1) {
+      await guild.roles.fetch().catch(() => null);
+    }
+
+    const lastMemberFetchMs = getBoundedMapEntry(staffDirectoryLastMemberFetch, guildId) ?? 0;
+    const shouldFetchMembers =
+      guild.memberCount <= 2500 &&
+      guild.members.cache.size < Math.min(guild.memberCount || 0, 500) &&
+      nowMs - lastMemberFetchMs >= STAFF_FETCH_COOLDOWN_MS;
+    if (shouldFetchMembers) {
+      setBoundedMapEntry(staffDirectoryLastMemberFetch, guildId, nowMs, MAX_STAFF_SNAPSHOT_GUILDS);
+      await guild.members.fetch({ time: 8_000 }).catch(() => null);
+    }
+
+    const normRoleName = (name?: string | null) =>
+      (name || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const isHeadAdminRoleName = (n?: string | null) => {
+      const k = normRoleName(n);
+      return k.includes('head admin') || k === 'headadmin' || k.includes('commissioner');
+    };
+    const isStaffModRoleName = (n?: string | null) => {
+      const k = normRoleName(n);
+      return k.includes('staff') || k.includes('moderator') || k === 'mod' || k.includes('tournament mod');
+    };
+    const isFriendlyRoleName = (n?: string | null) => {
+      const k = normRoleName(n);
+      return k.includes('friendly host') || k === 'friendlyhost' || k.includes('friendly hoster');
+    };
+    const isAdvisorRoleName = (n?: string | null) => {
+      const k = normRoleName(n);
+      return k === 'advisor' || k.includes('advisor') || k.includes('mentor');
+    };
+    const isAuctioneerRoleName = (n?: string | null) => {
+      const k = normRoleName(n);
+      return k === 'auctioneer' || k.includes('auctioneer');
+    };
+
+    const headAdminRole = guild.roles.cache.find((r) => isHeadAdminRoleName(r.name)) || null;
+    const resolvedStaffRole =
+      (cfg?.staffRoleId ? guild.roles.cache.get(cfg.staffRoleId) : null) ||
+      guild.roles.cache.find((r) => isStaffModRoleName(r.name)) ||
+      null;
+    const resolvedAuctioneerRole =
+      (cfg?.auctioneerRoleId ? guild.roles.cache.get(cfg.auctioneerRoleId) : null) ||
+      guild.roles.cache.find((r) => isAuctioneerRoleName(r.name)) ||
+      null;
+    const resolvedAdvisorRole =
+      (cfg?.advisorRoleId ? guild.roles.cache.get(cfg.advisorRoleId) : null) ||
+      guild.roles.cache.find((r) => isAdvisorRoleName(r.name)) ||
+      null;
+    const resolvedFriendlyRole =
+      (cfg?.friendlyRoleId ? guild.roles.cache.get(cfg.friendlyRoleId) : null) ||
+      guild.roles.cache.find((r) => isFriendlyRoleName(r.name)) ||
+      null;
+
+    const ownerSet = new Set<string>();
+    if (guild.ownerId) ownerSet.add(guild.ownerId);
+    const headAdminSet = new Set<string>();
+    const staffModSet = new Set<string>();
+    const auctioneerSet = new Set<string>();
+    const advisorSet = new Set<string>();
+    const friendlySet = new Set<string>();
+
+    const extraOwnerIds = new Set<string>([
+      BOT_OWNER_ID,
+      ...(process.env.OWNER_ID?.split(',').map((s) => s.trim()).filter(Boolean) || []),
+    ]);
+
+    for (const member of guild.members.cache.values()) {
+      if (member.user.bot) continue;
+      if (member.id === guild.ownerId || extraOwnerIds.has(member.id)) {
+        ownerSet.add(member.id);
+      }
+
+      const isAdminPerm = member.permissions.has(PermissionFlagsBits.Administrator);
+      const hasHeadRole = member.roles.cache.some((r) => isHeadAdminRoleName(r.name));
+      const hasStaffRole = Boolean(cfg?.staffRoleId && member.roles.cache.has(cfg.staffRoleId));
+      const hasModRole = member.roles.cache.some((r) => isStaffModRoleName(r.name));
+
+      if (!ownerSet.has(member.id) && (hasHeadRole || isAdminPerm)) {
+        headAdminSet.add(member.id);
+      } else if (!ownerSet.has(member.id) && (hasStaffRole || hasModRole)) {
+        staffModSet.add(member.id);
+      }
+
+      if (isMemberAuctioneer(member, cfg?.auctioneerRoleId)) {
+        auctioneerSet.add(member.id);
+      }
+      if (isMemberAdvisor(member, cfg?.advisorRoleId)) {
+        advisorSet.add(member.id);
+      }
+      if (
+        (cfg?.friendlyRoleId && member.roles.cache.has(cfg.friendlyRoleId)) ||
+        member.roles.cache.some((r) => isFriendlyRoleName(r.name))
+      ) {
+        friendlySet.add(member.id);
+      }
+    }
+
+    const sortIds = (ids: Set<string>) =>
+      Array.from(ids).sort((a, b) => {
+        const na = guild.members.cache.get(a)?.displayName || a;
+        const nb = guild.members.cache.get(b)?.displayName || b;
+        return na.localeCompare(nb);
+      });
+
+    snap = {
+      fetchedAtMs: nowMs,
+      headAdminRoleId: headAdminRole?.id || null,
+      staffRoleId: resolvedStaffRole?.id || null,
+      auctioneerRoleId: resolvedAuctioneerRole?.id || null,
+      advisorRoleId: resolvedAdvisorRole?.id || null,
+      friendlyRoleId: resolvedFriendlyRole?.id || null,
+      owners: sortIds(ownerSet),
+      headAdmins: sortIds(headAdminSet),
+      staffMods: sortIds(staffModSet),
+      auctioneers: sortIds(auctioneerSet),
+      advisors: sortIds(advisorSet),
+      friendlyHosts: sortIds(friendlySet),
+    };
+    setBoundedMapEntry(staffDirectorySnapshotCache, guildId, snap, MAX_STAFF_SNAPSHOT_GUILDS);
+  }
+
+  const embed = new EmbedBuilder()
+    .setColor('#38BDF8')
+    .setTitle(`🛟 ${guild.name} — Help, Advisors & League Staff Directory`)
+    .setDescription(
+      `Need help with **rules, auctions, Playing XI, or tactics**? Reach out to the right team below!\n` +
+        `💡 *Read \`/guide\` or \`#how-to-play\` first — this list sends **zero ping notifications**.*`
+    )
+    .addFields(
+      {
+        name: '👑 Server Owner',
+        value:
+          `${formatStaffMentionList(snap.owners, '*Not cached*')}\n` +
+          `┗ *Server settings, role grants & final escalations*`,
+      },
+      {
+        name: `🛡️ Head Admins${snap.headAdminRoleId ? ` (<@&${snap.headAdminRoleId}>)` : ''}`,
+        value:
+          `${formatStaffMentionList(snap.headAdmins, '*None currently cached*')}\n` +
+          `┗ *Official matches, schedules, playoffs, rule disputes & admin overrides*`,
+      },
+      ...(snap.staffMods.length > 0
+        ? [
+            {
+              name: `🧰 Staff & Moderators${snap.staffRoleId ? ` (<@&${snap.staffRoleId}>)` : ''}`,
+              value:
+                `${formatStaffMentionList(snap.staffMods, '*None*')}\n` +
+                `┗ *Registrations, ticket support & league moderation*`,
+            },
+          ]
+        : []),
+      {
+        name: `🔨 Auctioneers${snap.auctioneerRoleId ? ` (<@&${snap.auctioneerRoleId}>)` : ''}`,
+        value:
+          `${formatStaffMentionList(snap.auctioneers, '*None assigned yet — Owner can grant via `/admin auctioneer`*')}\n` +
+          `┗ *Run live auctions, call players & assign/remove Franchise Managers or Co-Managers*`,
+      },
+      {
+        name: `🎓 League Advisors${snap.advisorRoleId ? ` (<@&${snap.advisorRoleId}>)` : ''}`,
+        value:
+          `${formatStaffMentionList(snap.advisors, '*None assigned yet — Owner can grant via `/admin advisor`*')}\n` +
+          `┗ *Ask for auction/lineup advice — unlock War Room editing with \`/comanager advisor\`*`,
+      },
+      {
+        name: `🤝 Friendly Hosts${snap.friendlyRoleId ? ` (<@&${snap.friendlyRoleId}>)` : ''}`,
+        value:
+          `${formatStaffMentionList(snap.friendlyHosts, '*None assigned yet — Owner can grant via `/admin friendlyhost`*')}\n` +
+          `┗ *Host Fast-Sim Friendly exhibition matches (\`/match friendly\`)*`,
+      }
+    )
+    .setFooter({ text: '5-minute cooldown per member • Check /guide anytime before pinging Staff!' })
+    .setTimestamp(snap.fetchedAtMs);
+
+  await replySource(src, {
+    embeds: [embed],
+    allowedMentions: { parse: [] },
+  });
 }

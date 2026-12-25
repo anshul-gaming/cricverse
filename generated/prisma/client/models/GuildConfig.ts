@@ -41,8 +41,10 @@ export type GuildConfigMinAggregateOutputType = {
   coachRoleId: string | null
   bidderRoleId: string | null
   advisorRoleId: string | null
+  auctioneerRoleId: string | null
   staffRoleId: string | null
   friendlyRoleId: string | null
+  autoUnlockLeagues: boolean | null
   formEmojisJson: string | null
   slashSignature: string | null
   antiPingEnabled: boolean | null
@@ -70,8 +72,10 @@ export type GuildConfigMaxAggregateOutputType = {
   coachRoleId: string | null
   bidderRoleId: string | null
   advisorRoleId: string | null
+  auctioneerRoleId: string | null
   staffRoleId: string | null
   friendlyRoleId: string | null
+  autoUnlockLeagues: boolean | null
   formEmojisJson: string | null
   slashSignature: string | null
   antiPingEnabled: boolean | null
@@ -99,8 +103,10 @@ export type GuildConfigCountAggregateOutputType = {
   coachRoleId: number
   bidderRoleId: number
   advisorRoleId: number
+  auctioneerRoleId: number
   staffRoleId: number
   friendlyRoleId: number
+  autoUnlockLeagues: number
   formEmojisJson: number
   slashSignature: number
   antiPingEnabled: number
@@ -130,8 +136,10 @@ export type GuildConfigMinAggregateInputType = {
   coachRoleId?: true
   bidderRoleId?: true
   advisorRoleId?: true
+  auctioneerRoleId?: true
   staffRoleId?: true
   friendlyRoleId?: true
+  autoUnlockLeagues?: true
   formEmojisJson?: true
   slashSignature?: true
   antiPingEnabled?: true
@@ -159,8 +167,10 @@ export type GuildConfigMaxAggregateInputType = {
   coachRoleId?: true
   bidderRoleId?: true
   advisorRoleId?: true
+  auctioneerRoleId?: true
   staffRoleId?: true
   friendlyRoleId?: true
+  autoUnlockLeagues?: true
   formEmojisJson?: true
   slashSignature?: true
   antiPingEnabled?: true
@@ -188,8 +198,10 @@ export type GuildConfigCountAggregateInputType = {
   coachRoleId?: true
   bidderRoleId?: true
   advisorRoleId?: true
+  auctioneerRoleId?: true
   staffRoleId?: true
   friendlyRoleId?: true
+  autoUnlockLeagues?: true
   formEmojisJson?: true
   slashSignature?: true
   antiPingEnabled?: true
@@ -290,8 +302,10 @@ export type GuildConfigGroupByOutputType = {
   coachRoleId: string | null
   bidderRoleId: string | null
   advisorRoleId: string | null
+  auctioneerRoleId: string | null
   staffRoleId: string | null
   friendlyRoleId: string | null
+  autoUnlockLeagues: boolean
   formEmojisJson: string
   slashSignature: string | null
   antiPingEnabled: boolean
@@ -340,8 +354,10 @@ export type GuildConfigWhereInput = {
   coachRoleId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   bidderRoleId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   advisorRoleId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
+  auctioneerRoleId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   staffRoleId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   friendlyRoleId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
+  autoUnlockLeagues?: Prisma.BoolFilter<"GuildConfig"> | boolean
   formEmojisJson?: Prisma.StringFilter<"GuildConfig"> | string
   slashSignature?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   antiPingEnabled?: Prisma.BoolFilter<"GuildConfig"> | boolean
@@ -369,8 +385,10 @@ export type GuildConfigOrderByWithRelationInput = {
   coachRoleId?: Prisma.SortOrderInput | Prisma.SortOrder
   bidderRoleId?: Prisma.SortOrderInput | Prisma.SortOrder
   advisorRoleId?: Prisma.SortOrderInput | Prisma.SortOrder
+  auctioneerRoleId?: Prisma.SortOrderInput | Prisma.SortOrder
   staffRoleId?: Prisma.SortOrderInput | Prisma.SortOrder
   friendlyRoleId?: Prisma.SortOrderInput | Prisma.SortOrder
+  autoUnlockLeagues?: Prisma.SortOrder
   formEmojisJson?: Prisma.SortOrder
   slashSignature?: Prisma.SortOrderInput | Prisma.SortOrder
   antiPingEnabled?: Prisma.SortOrder
@@ -401,8 +419,10 @@ export type GuildConfigWhereUniqueInput = Prisma.AtLeast<{
   coachRoleId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   bidderRoleId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   advisorRoleId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
+  auctioneerRoleId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   staffRoleId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   friendlyRoleId?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
+  autoUnlockLeagues?: Prisma.BoolFilter<"GuildConfig"> | boolean
   formEmojisJson?: Prisma.StringFilter<"GuildConfig"> | string
   slashSignature?: Prisma.StringNullableFilter<"GuildConfig"> | string | null
   antiPingEnabled?: Prisma.BoolFilter<"GuildConfig"> | boolean
@@ -430,8 +450,10 @@ export type GuildConfigOrderByWithAggregationInput = {
   coachRoleId?: Prisma.SortOrderInput | Prisma.SortOrder
   bidderRoleId?: Prisma.SortOrderInput | Prisma.SortOrder
   advisorRoleId?: Prisma.SortOrderInput | Prisma.SortOrder
+  auctioneerRoleId?: Prisma.SortOrderInput | Prisma.SortOrder
   staffRoleId?: Prisma.SortOrderInput | Prisma.SortOrder
   friendlyRoleId?: Prisma.SortOrderInput | Prisma.SortOrder
+  autoUnlockLeagues?: Prisma.SortOrder
   formEmojisJson?: Prisma.SortOrder
   slashSignature?: Prisma.SortOrderInput | Prisma.SortOrder
   antiPingEnabled?: Prisma.SortOrder
@@ -465,8 +487,10 @@ export type GuildConfigScalarWhereWithAggregatesInput = {
   coachRoleId?: Prisma.StringNullableWithAggregatesFilter<"GuildConfig"> | string | null
   bidderRoleId?: Prisma.StringNullableWithAggregatesFilter<"GuildConfig"> | string | null
   advisorRoleId?: Prisma.StringNullableWithAggregatesFilter<"GuildConfig"> | string | null
+  auctioneerRoleId?: Prisma.StringNullableWithAggregatesFilter<"GuildConfig"> | string | null
   staffRoleId?: Prisma.StringNullableWithAggregatesFilter<"GuildConfig"> | string | null
   friendlyRoleId?: Prisma.StringNullableWithAggregatesFilter<"GuildConfig"> | string | null
+  autoUnlockLeagues?: Prisma.BoolWithAggregatesFilter<"GuildConfig"> | boolean
   formEmojisJson?: Prisma.StringWithAggregatesFilter<"GuildConfig"> | string
   slashSignature?: Prisma.StringNullableWithAggregatesFilter<"GuildConfig"> | string | null
   antiPingEnabled?: Prisma.BoolWithAggregatesFilter<"GuildConfig"> | boolean
@@ -494,8 +518,10 @@ export type GuildConfigCreateInput = {
   coachRoleId?: string | null
   bidderRoleId?: string | null
   advisorRoleId?: string | null
+  auctioneerRoleId?: string | null
   staffRoleId?: string | null
   friendlyRoleId?: string | null
+  autoUnlockLeagues?: boolean
   formEmojisJson?: string
   slashSignature?: string | null
   antiPingEnabled?: boolean
@@ -523,8 +549,10 @@ export type GuildConfigUncheckedCreateInput = {
   coachRoleId?: string | null
   bidderRoleId?: string | null
   advisorRoleId?: string | null
+  auctioneerRoleId?: string | null
   staffRoleId?: string | null
   friendlyRoleId?: string | null
+  autoUnlockLeagues?: boolean
   formEmojisJson?: string
   slashSignature?: string | null
   antiPingEnabled?: boolean
@@ -552,8 +580,10 @@ export type GuildConfigUpdateInput = {
   coachRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bidderRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   advisorRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctioneerRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   staffRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   friendlyRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  autoUnlockLeagues?: Prisma.BoolFieldUpdateOperationsInput | boolean
   formEmojisJson?: Prisma.StringFieldUpdateOperationsInput | string
   slashSignature?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   antiPingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -581,8 +611,10 @@ export type GuildConfigUncheckedUpdateInput = {
   coachRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bidderRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   advisorRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctioneerRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   staffRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   friendlyRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  autoUnlockLeagues?: Prisma.BoolFieldUpdateOperationsInput | boolean
   formEmojisJson?: Prisma.StringFieldUpdateOperationsInput | string
   slashSignature?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   antiPingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -610,8 +642,10 @@ export type GuildConfigCreateManyInput = {
   coachRoleId?: string | null
   bidderRoleId?: string | null
   advisorRoleId?: string | null
+  auctioneerRoleId?: string | null
   staffRoleId?: string | null
   friendlyRoleId?: string | null
+  autoUnlockLeagues?: boolean
   formEmojisJson?: string
   slashSignature?: string | null
   antiPingEnabled?: boolean
@@ -639,8 +673,10 @@ export type GuildConfigUpdateManyMutationInput = {
   coachRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bidderRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   advisorRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctioneerRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   staffRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   friendlyRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  autoUnlockLeagues?: Prisma.BoolFieldUpdateOperationsInput | boolean
   formEmojisJson?: Prisma.StringFieldUpdateOperationsInput | string
   slashSignature?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   antiPingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -668,8 +704,10 @@ export type GuildConfigUncheckedUpdateManyInput = {
   coachRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bidderRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   advisorRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  auctioneerRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   staffRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   friendlyRoleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  autoUnlockLeagues?: Prisma.BoolFieldUpdateOperationsInput | boolean
   formEmojisJson?: Prisma.StringFieldUpdateOperationsInput | string
   slashSignature?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   antiPingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -697,8 +735,10 @@ export type GuildConfigCountOrderByAggregateInput = {
   coachRoleId?: Prisma.SortOrder
   bidderRoleId?: Prisma.SortOrder
   advisorRoleId?: Prisma.SortOrder
+  auctioneerRoleId?: Prisma.SortOrder
   staffRoleId?: Prisma.SortOrder
   friendlyRoleId?: Prisma.SortOrder
+  autoUnlockLeagues?: Prisma.SortOrder
   formEmojisJson?: Prisma.SortOrder
   slashSignature?: Prisma.SortOrder
   antiPingEnabled?: Prisma.SortOrder
@@ -726,8 +766,10 @@ export type GuildConfigMaxOrderByAggregateInput = {
   coachRoleId?: Prisma.SortOrder
   bidderRoleId?: Prisma.SortOrder
   advisorRoleId?: Prisma.SortOrder
+  auctioneerRoleId?: Prisma.SortOrder
   staffRoleId?: Prisma.SortOrder
   friendlyRoleId?: Prisma.SortOrder
+  autoUnlockLeagues?: Prisma.SortOrder
   formEmojisJson?: Prisma.SortOrder
   slashSignature?: Prisma.SortOrder
   antiPingEnabled?: Prisma.SortOrder
@@ -755,8 +797,10 @@ export type GuildConfigMinOrderByAggregateInput = {
   coachRoleId?: Prisma.SortOrder
   bidderRoleId?: Prisma.SortOrder
   advisorRoleId?: Prisma.SortOrder
+  auctioneerRoleId?: Prisma.SortOrder
   staffRoleId?: Prisma.SortOrder
   friendlyRoleId?: Prisma.SortOrder
+  autoUnlockLeagues?: Prisma.SortOrder
   formEmojisJson?: Prisma.SortOrder
   slashSignature?: Prisma.SortOrder
   antiPingEnabled?: Prisma.SortOrder
@@ -802,8 +846,10 @@ export type GuildConfigSelect<ExtArgs extends runtime.Types.Extensions.InternalA
   coachRoleId?: boolean
   bidderRoleId?: boolean
   advisorRoleId?: boolean
+  auctioneerRoleId?: boolean
   staffRoleId?: boolean
   friendlyRoleId?: boolean
+  autoUnlockLeagues?: boolean
   formEmojisJson?: boolean
   slashSignature?: boolean
   antiPingEnabled?: boolean
@@ -831,8 +877,10 @@ export type GuildConfigSelectCreateManyAndReturn<ExtArgs extends runtime.Types.E
   coachRoleId?: boolean
   bidderRoleId?: boolean
   advisorRoleId?: boolean
+  auctioneerRoleId?: boolean
   staffRoleId?: boolean
   friendlyRoleId?: boolean
+  autoUnlockLeagues?: boolean
   formEmojisJson?: boolean
   slashSignature?: boolean
   antiPingEnabled?: boolean
@@ -860,8 +908,10 @@ export type GuildConfigSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.E
   coachRoleId?: boolean
   bidderRoleId?: boolean
   advisorRoleId?: boolean
+  auctioneerRoleId?: boolean
   staffRoleId?: boolean
   friendlyRoleId?: boolean
+  autoUnlockLeagues?: boolean
   formEmojisJson?: boolean
   slashSignature?: boolean
   antiPingEnabled?: boolean
@@ -889,8 +939,10 @@ export type GuildConfigSelectScalar = {
   coachRoleId?: boolean
   bidderRoleId?: boolean
   advisorRoleId?: boolean
+  auctioneerRoleId?: boolean
   staffRoleId?: boolean
   friendlyRoleId?: boolean
+  autoUnlockLeagues?: boolean
   formEmojisJson?: boolean
   slashSignature?: boolean
   antiPingEnabled?: boolean
@@ -901,7 +953,7 @@ export type GuildConfigSelectScalar = {
   updatedAt?: boolean
 }
 
-export type GuildConfigOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"guildId" | "guildName" | "activeSeasonId" | "registrationOpen" | "autoApproveApps" | "registrationChannelId" | "auctionChannelId" | "auctionLogChannelId" | "tradeChannelId" | "calendarChannelId" | "announcementChannelId" | "matchChannelId" | "standingsChannelId" | "coachRoleId" | "bidderRoleId" | "advisorRoleId" | "staffRoleId" | "friendlyRoleId" | "formEmojisJson" | "slashSignature" | "antiPingEnabled" | "antiPingUserId" | "antiPingRuleId" | "newspaperEnabled" | "createdAt" | "updatedAt", ExtArgs["result"]["guildConfig"]>
+export type GuildConfigOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"guildId" | "guildName" | "activeSeasonId" | "registrationOpen" | "autoApproveApps" | "registrationChannelId" | "auctionChannelId" | "auctionLogChannelId" | "tradeChannelId" | "calendarChannelId" | "announcementChannelId" | "matchChannelId" | "standingsChannelId" | "coachRoleId" | "bidderRoleId" | "advisorRoleId" | "auctioneerRoleId" | "staffRoleId" | "friendlyRoleId" | "autoUnlockLeagues" | "formEmojisJson" | "slashSignature" | "antiPingEnabled" | "antiPingUserId" | "antiPingRuleId" | "newspaperEnabled" | "createdAt" | "updatedAt", ExtArgs["result"]["guildConfig"]>
 
 export type $GuildConfigPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "GuildConfig"
@@ -923,8 +975,10 @@ export type $GuildConfigPayload<ExtArgs extends runtime.Types.Extensions.Interna
     coachRoleId: string | null
     bidderRoleId: string | null
     advisorRoleId: string | null
+    auctioneerRoleId: string | null
     staffRoleId: string | null
     friendlyRoleId: string | null
+    autoUnlockLeagues: boolean
     formEmojisJson: string
     slashSignature: string | null
     antiPingEnabled: boolean
@@ -1372,8 +1426,10 @@ export interface GuildConfigFieldRefs {
   readonly coachRoleId: Prisma.FieldRef<"GuildConfig", 'String'>
   readonly bidderRoleId: Prisma.FieldRef<"GuildConfig", 'String'>
   readonly advisorRoleId: Prisma.FieldRef<"GuildConfig", 'String'>
+  readonly auctioneerRoleId: Prisma.FieldRef<"GuildConfig", 'String'>
   readonly staffRoleId: Prisma.FieldRef<"GuildConfig", 'String'>
   readonly friendlyRoleId: Prisma.FieldRef<"GuildConfig", 'String'>
+  readonly autoUnlockLeagues: Prisma.FieldRef<"GuildConfig", 'Boolean'>
   readonly formEmojisJson: Prisma.FieldRef<"GuildConfig", 'String'>
   readonly slashSignature: Prisma.FieldRef<"GuildConfig", 'String'>
   readonly antiPingEnabled: Prisma.FieldRef<"GuildConfig", 'Boolean'>

@@ -4,7 +4,7 @@ import { AUCTION_SET_LABELS, AUCTION_SET_ORDER, DEFAULT_MIN_RESERVE_PER_EMPTY_SL
 import { analyzeTeamAuctionState, evaluatePlayerFitForTeam, getSmartCandidatePoolPlayers, } from './auctionAiHelperService.js';
 import { resolveAuthorizedTeam } from './squadService.js';
 import { logSoldTrackerEvent, logUnsoldTrackerEvent, resolveAuctionTrackerChannelId, } from './auctionLogService.js';
-import { resolveTeamCode } from '../config/teams.js';
+import { getLeagueForTeamCode, isPlayerOverseasForLeague, resolveTeamCode, } from '../config/teams.js';
 import { formatBowlingStyleLabel, formatLakhs, formatPlayerRoleTag, formatStatBar, parseAuctionChatBidLakhs, } from '../utils/formatters.js';
 import { logger } from '../utils/logger.js';
 import { findPlayerByQuery } from './playerService.js';
@@ -164,7 +164,11 @@ async function resolvePreviousTeamIdMapForSeason(seasonId) {
     const prevRosterCodeByPlayerId = new Map();
     if (season && season.seasonNumber > 1) {
         const prevSeason = await prisma.leagueSeason.findFirst({
-            where: { guildId: season.guildId, seasonNumber: season.seasonNumber - 1 },
+            where: {
+                guildId: season.guildId,
+                leagueCode: season.leagueCode || 'IPL',
+                seasonNumber: season.seasonNumber - 1,
+            },
         });
         if (prevSeason) {
             const prevRows = await prisma.teamRosterPlayer.findMany({
@@ -232,14 +236,21 @@ export async function buildAuctionPoolForSeason(seasonId, includeUnsold = false)
         },
         data: { nominatedByJson: '[]' },
     });
-    const prevTeamIdByPlayerId = await resolvePreviousTeamIdMapForSeason(seasonId);
+    const [seasonMeta, prevTeamIdByPlayerId] = await Promise.all([
+        prisma.leagueSeason.findUnique({ where: { id: seasonId }, select: { leagueCode: true } }),
+        resolvePreviousTeamIdMapForSeason(seasonId),
+    ]);
+    const leagueCode = seasonMeta?.leagueCode || 'IPL';
     const existingLots = await prisma.auctionLot.findMany({
         where: { seasonId },
         select: { id: true, playerId: true, status: true, auctionSet: true, basePriceLakhs: true, previousTeamId: true },
     });
     const lotByPlayer = new Map(existingLots.map((l) => [l.playerId, l]));
     const allPlayers = await prisma.cricketPlayer.findMany({
-        where: { auctionSet: { not: ICON_AUCTION_SET } },
+        where: {
+            auctionSet: { not: ICON_AUCTION_SET },
+            ...(leagueCode === 'IPL' ? { country: { not: 'Pakistan' } } : {}),
+        },
         select: { id: true, auctionSet: true, basePriceLakhs: true },
     });
     const playerById = new Map(allPlayers.map((p) => [p.id, p]));
@@ -640,7 +651,7 @@ export async function announceAuctionPoolStart(client, guildId, seasonId, channe
                 ...(pickedOnly ? { nominatedByJson: { not: '[]' } } : {}),
             },
         }),
-        resolveAuctionTrackerChannelId(client, guildId),
+        resolveAuctionTrackerChannelId(client, guildId, seasonId),
     ]);
     const poolLabel = AUCTION_SET_LABELS[setKey] || setKey;
     const bidderPing = cfg?.bidderRoleId ? `<@&${cfg.bidderRoleId}> ` : '';
@@ -1060,7 +1071,7 @@ export async function placeAuctionBid(opts) {
                 where: { id: team.id },
                 include: {
                     roster: {
-                        select: { player: { select: { isOverseas: true } } },
+                        select: { player: { select: { country: true, isOverseas: true } } },
                     },
                 },
             });
@@ -1099,8 +1110,9 @@ export async function placeAuctionBid(opts) {
                     message: `❌ ${freshTeam.emoji} **${freshTeam.name}** has already hit the max squad limit of **${season.maxSquadSize} players**.`,
                 };
             }
-            const overseasCount = roster.filter((r) => r.player.isOverseas).length;
-            if (freshLot.player.isOverseas && overseasCount >= season.maxOverseasSquad) {
+            const league = getLeagueForTeamCode(freshTeam.code);
+            const overseasCount = roster.filter((r) => isPlayerOverseasForLeague(r.player.country, league.code)).length;
+            if (isPlayerOverseasForLeague(freshLot.player.country, league.code) && overseasCount >= season.maxOverseasSquad) {
                 return {
                     success: false,
                     message: `❌ Overseas cap reached (${overseasCount}/${season.maxOverseasSquad}) for ${freshTeam.emoji} **${freshTeam.name}**!`,
@@ -1352,6 +1364,7 @@ async function publishLotSaleOutcome(client, seasonId, lotId, outcome) {
     await logSoldTrackerEvent({
         client,
         guildId: outcome.guildId,
+        seasonId,
         player: outcome.player,
         team: outcome.winningTeam,
         priceLakhs: outcome.finalPriceLakhs,
@@ -1728,7 +1741,8 @@ export async function settleActiveLot(client, seasonId, lotId, reason, settleOpt
                         where: { teamId: prevTeam.id },
                         include: { player: true },
                     });
-                    const prevOs = prevRoster.filter((r) => r.player.isOverseas).length;
+                    const league = getLeagueForTeamCode(prevTeam.code);
+                    const prevOs = prevRoster.filter((r) => isPlayerOverseasForLeague(r.player.country, league.code)).length;
                     const lotBucket = classifyCoreRetentionBucket(lot.player);
                     const avail = computeTeamRtmAvailabilityFromRoster({
                         teamCode: prevTeam.code,
@@ -1744,7 +1758,7 @@ export async function settleActiveLot(client, seasonId, lotId, reason, settleOpt
                         minSquadSize: season.minSquadSize,
                     });
                     const underSquad = prevRoster.length < season.maxSquadSize;
-                    const underOs = !lot.player.isOverseas || prevOs < season.maxOverseasSquad;
+                    const underOs = !isPlayerOverseasForLeague(lot.player.country, league.code) || prevOs < season.maxOverseasSquad;
                     const underCategory = avail.canRtmBucket(lotBucket);
                     if (!underCategory) {
                         rtmBlockedNote = `🪪 *${prevTeam.code} could not use RTM (${avail.blockedReasonForBucket(lotBucket)}; remaining RTM: ${avail.slotsTag}).*`;
@@ -1827,6 +1841,7 @@ export async function settleActiveLot(client, seasonId, lotId, reason, settleOpt
             await logUnsoldTrackerEvent({
                 client,
                 guildId: check.guildId,
+                seasonId,
                 player: check.player,
             });
             await maybeScheduleNextContinuousLot(client, seasonId);

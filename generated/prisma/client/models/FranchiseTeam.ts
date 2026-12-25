@@ -75,6 +75,7 @@ export type FranchiseTeamMinAggregateOutputType = {
   assistantId: string | null
   coManagersJson: string | null
   activeBidderId: string | null
+  advisorAccessAllowed: boolean | null
   roleId: string | null
   officeChannelId: string | null
   stadiumChannelId: string | null
@@ -119,6 +120,7 @@ export type FranchiseTeamMaxAggregateOutputType = {
   assistantId: string | null
   coManagersJson: string | null
   activeBidderId: string | null
+  advisorAccessAllowed: boolean | null
   roleId: string | null
   officeChannelId: string | null
   stadiumChannelId: string | null
@@ -163,6 +165,7 @@ export type FranchiseTeamCountAggregateOutputType = {
   assistantId: number
   coManagersJson: number
   activeBidderId: number
+  advisorAccessAllowed: number
   roleId: number
   officeChannelId: number
   stadiumChannelId: number
@@ -241,6 +244,7 @@ export type FranchiseTeamMinAggregateInputType = {
   assistantId?: true
   coManagersJson?: true
   activeBidderId?: true
+  advisorAccessAllowed?: true
   roleId?: true
   officeChannelId?: true
   stadiumChannelId?: true
@@ -285,6 +289,7 @@ export type FranchiseTeamMaxAggregateInputType = {
   assistantId?: true
   coManagersJson?: true
   activeBidderId?: true
+  advisorAccessAllowed?: true
   roleId?: true
   officeChannelId?: true
   stadiumChannelId?: true
@@ -329,6 +334,7 @@ export type FranchiseTeamCountAggregateInputType = {
   assistantId?: true
   coManagersJson?: true
   activeBidderId?: true
+  advisorAccessAllowed?: true
   roleId?: true
   officeChannelId?: true
   stadiumChannelId?: true
@@ -460,6 +466,7 @@ export type FranchiseTeamGroupByOutputType = {
   assistantId: string | null
   coManagersJson: string
   activeBidderId: string | null
+  advisorAccessAllowed: boolean
   roleId: string | null
   officeChannelId: string | null
   stadiumChannelId: string | null
@@ -527,6 +534,7 @@ export type FranchiseTeamWhereInput = {
   assistantId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
   coManagersJson?: Prisma.StringFilter<"FranchiseTeam"> | string
   activeBidderId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
+  advisorAccessAllowed?: Prisma.BoolFilter<"FranchiseTeam"> | boolean
   roleId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
   officeChannelId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
   stadiumChannelId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
@@ -580,6 +588,7 @@ export type FranchiseTeamOrderByWithRelationInput = {
   assistantId?: Prisma.SortOrderInput | Prisma.SortOrder
   coManagersJson?: Prisma.SortOrder
   activeBidderId?: Prisma.SortOrderInput | Prisma.SortOrder
+  advisorAccessAllowed?: Prisma.SortOrder
   roleId?: Prisma.SortOrderInput | Prisma.SortOrder
   officeChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
   stadiumChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -637,6 +646,7 @@ export type FranchiseTeamWhereUniqueInput = Prisma.AtLeast<{
   assistantId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
   coManagersJson?: Prisma.StringFilter<"FranchiseTeam"> | string
   activeBidderId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
+  advisorAccessAllowed?: Prisma.BoolFilter<"FranchiseTeam"> | boolean
   roleId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
   officeChannelId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
   stadiumChannelId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
@@ -690,6 +700,7 @@ export type FranchiseTeamOrderByWithAggregationInput = {
   assistantId?: Prisma.SortOrderInput | Prisma.SortOrder
   coManagersJson?: Prisma.SortOrder
   activeBidderId?: Prisma.SortOrderInput | Prisma.SortOrder
+  advisorAccessAllowed?: Prisma.SortOrder
   roleId?: Prisma.SortOrderInput | Prisma.SortOrder
   officeChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
   stadiumChannelId?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -742,6 +753,7 @@ export type FranchiseTeamScalarWhereWithAggregatesInput = {
   assistantId?: Prisma.StringNullableWithAggregatesFilter<"FranchiseTeam"> | string | null
   coManagersJson?: Prisma.StringWithAggregatesFilter<"FranchiseTeam"> | string
   activeBidderId?: Prisma.StringNullableWithAggregatesFilter<"FranchiseTeam"> | string | null
+  advisorAccessAllowed?: Prisma.BoolWithAggregatesFilter<"FranchiseTeam"> | boolean
   roleId?: Prisma.StringNullableWithAggregatesFilter<"FranchiseTeam"> | string | null
   officeChannelId?: Prisma.StringNullableWithAggregatesFilter<"FranchiseTeam"> | string | null
   stadiumChannelId?: Prisma.StringNullableWithAggregatesFilter<"FranchiseTeam"> | string | null
@@ -785,6 +797,7 @@ export type FranchiseTeamCreateInput = {
   assistantId?: string | null
   coManagersJson?: string
   activeBidderId?: string | null
+  advisorAccessAllowed?: boolean
   roleId?: string | null
   officeChannelId?: string | null
   stadiumChannelId?: string | null
@@ -838,6 +851,7 @@ export type FranchiseTeamUncheckedCreateInput = {
   assistantId?: string | null
   coManagersJson?: string
   activeBidderId?: string | null
+  advisorAccessAllowed?: boolean
   roleId?: string | null
   officeChannelId?: string | null
   stadiumChannelId?: string | null
@@ -889,6 +903,7 @@ export type FranchiseTeamUpdateInput = {
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  advisorAccessAllowed?: Prisma.BoolFieldUpdateOperationsInput | boolean
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -942,6 +957,7 @@ export type FranchiseTeamUncheckedUpdateInput = {
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  advisorAccessAllowed?: Prisma.BoolFieldUpdateOperationsInput | boolean
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -994,6 +1010,7 @@ export type FranchiseTeamCreateManyInput = {
   assistantId?: string | null
   coManagersJson?: string
   activeBidderId?: string | null
+  advisorAccessAllowed?: boolean
   roleId?: string | null
   officeChannelId?: string | null
   stadiumChannelId?: string | null
@@ -1037,6 +1054,7 @@ export type FranchiseTeamUpdateManyMutationInput = {
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  advisorAccessAllowed?: Prisma.BoolFieldUpdateOperationsInput | boolean
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1081,6 +1099,7 @@ export type FranchiseTeamUncheckedUpdateManyInput = {
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  advisorAccessAllowed?: Prisma.BoolFieldUpdateOperationsInput | boolean
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1140,6 +1159,7 @@ export type FranchiseTeamCountOrderByAggregateInput = {
   assistantId?: Prisma.SortOrder
   coManagersJson?: Prisma.SortOrder
   activeBidderId?: Prisma.SortOrder
+  advisorAccessAllowed?: Prisma.SortOrder
   roleId?: Prisma.SortOrder
   officeChannelId?: Prisma.SortOrder
   stadiumChannelId?: Prisma.SortOrder
@@ -1200,6 +1220,7 @@ export type FranchiseTeamMaxOrderByAggregateInput = {
   assistantId?: Prisma.SortOrder
   coManagersJson?: Prisma.SortOrder
   activeBidderId?: Prisma.SortOrder
+  advisorAccessAllowed?: Prisma.SortOrder
   roleId?: Prisma.SortOrder
   officeChannelId?: Prisma.SortOrder
   stadiumChannelId?: Prisma.SortOrder
@@ -1244,6 +1265,7 @@ export type FranchiseTeamMinOrderByAggregateInput = {
   assistantId?: Prisma.SortOrder
   coManagersJson?: Prisma.SortOrder
   activeBidderId?: Prisma.SortOrder
+  advisorAccessAllowed?: Prisma.SortOrder
   roleId?: Prisma.SortOrder
   officeChannelId?: Prisma.SortOrder
   stadiumChannelId?: Prisma.SortOrder
@@ -1469,6 +1491,7 @@ export type FranchiseTeamCreateWithoutSeasonInput = {
   assistantId?: string | null
   coManagersJson?: string
   activeBidderId?: string | null
+  advisorAccessAllowed?: boolean
   roleId?: string | null
   officeChannelId?: string | null
   stadiumChannelId?: string | null
@@ -1520,6 +1543,7 @@ export type FranchiseTeamUncheckedCreateWithoutSeasonInput = {
   assistantId?: string | null
   coManagersJson?: string
   activeBidderId?: string | null
+  advisorAccessAllowed?: boolean
   roleId?: string | null
   officeChannelId?: string | null
   stadiumChannelId?: string | null
@@ -1601,6 +1625,7 @@ export type FranchiseTeamScalarWhereInput = {
   assistantId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
   coManagersJson?: Prisma.StringFilter<"FranchiseTeam"> | string
   activeBidderId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
+  advisorAccessAllowed?: Prisma.BoolFilter<"FranchiseTeam"> | boolean
   roleId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
   officeChannelId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
   stadiumChannelId?: Prisma.StringNullableFilter<"FranchiseTeam"> | string | null
@@ -1644,6 +1669,7 @@ export type FranchiseTeamCreateWithoutRosterInput = {
   assistantId?: string | null
   coManagersJson?: string
   activeBidderId?: string | null
+  advisorAccessAllowed?: boolean
   roleId?: string | null
   officeChannelId?: string | null
   stadiumChannelId?: string | null
@@ -1696,6 +1722,7 @@ export type FranchiseTeamUncheckedCreateWithoutRosterInput = {
   assistantId?: string | null
   coManagersJson?: string
   activeBidderId?: string | null
+  advisorAccessAllowed?: boolean
   roleId?: string | null
   officeChannelId?: string | null
   stadiumChannelId?: string | null
@@ -1762,6 +1789,7 @@ export type FranchiseTeamUpdateWithoutRosterInput = {
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  advisorAccessAllowed?: Prisma.BoolFieldUpdateOperationsInput | boolean
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1814,6 +1842,7 @@ export type FranchiseTeamUncheckedUpdateWithoutRosterInput = {
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  advisorAccessAllowed?: Prisma.BoolFieldUpdateOperationsInput | boolean
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1864,6 +1893,7 @@ export type FranchiseTeamCreateWithoutHighestBidsInput = {
   assistantId?: string | null
   coManagersJson?: string
   activeBidderId?: string | null
+  advisorAccessAllowed?: boolean
   roleId?: string | null
   officeChannelId?: string | null
   stadiumChannelId?: string | null
@@ -1916,6 +1946,7 @@ export type FranchiseTeamUncheckedCreateWithoutHighestBidsInput = {
   assistantId?: string | null
   coManagersJson?: string
   activeBidderId?: string | null
+  advisorAccessAllowed?: boolean
   roleId?: string | null
   officeChannelId?: string | null
   stadiumChannelId?: string | null
@@ -1982,6 +2013,7 @@ export type FranchiseTeamUpdateWithoutHighestBidsInput = {
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  advisorAccessAllowed?: Prisma.BoolFieldUpdateOperationsInput | boolean
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2034,6 +2066,7 @@ export type FranchiseTeamUncheckedUpdateWithoutHighestBidsInput = {
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  advisorAccessAllowed?: Prisma.BoolFieldUpdateOperationsInput | boolean
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2084,6 +2117,7 @@ export type FranchiseTeamCreateWithoutHomeFixturesInput = {
   assistantId?: string | null
   coManagersJson?: string
   activeBidderId?: string | null
+  advisorAccessAllowed?: boolean
   roleId?: string | null
   officeChannelId?: string | null
   stadiumChannelId?: string | null
@@ -2136,6 +2170,7 @@ export type FranchiseTeamUncheckedCreateWithoutHomeFixturesInput = {
   assistantId?: string | null
   coManagersJson?: string
   activeBidderId?: string | null
+  advisorAccessAllowed?: boolean
   roleId?: string | null
   officeChannelId?: string | null
   stadiumChannelId?: string | null
@@ -2191,6 +2226,7 @@ export type FranchiseTeamCreateWithoutAwayFixturesInput = {
   assistantId?: string | null
   coManagersJson?: string
   activeBidderId?: string | null
+  advisorAccessAllowed?: boolean
   roleId?: string | null
   officeChannelId?: string | null
   stadiumChannelId?: string | null
@@ -2243,6 +2279,7 @@ export type FranchiseTeamUncheckedCreateWithoutAwayFixturesInput = {
   assistantId?: string | null
   coManagersJson?: string
   activeBidderId?: string | null
+  advisorAccessAllowed?: boolean
   roleId?: string | null
   officeChannelId?: string | null
   stadiumChannelId?: string | null
@@ -2309,6 +2346,7 @@ export type FranchiseTeamUpdateWithoutHomeFixturesInput = {
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  advisorAccessAllowed?: Prisma.BoolFieldUpdateOperationsInput | boolean
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2361,6 +2399,7 @@ export type FranchiseTeamUncheckedUpdateWithoutHomeFixturesInput = {
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  advisorAccessAllowed?: Prisma.BoolFieldUpdateOperationsInput | boolean
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2422,6 +2461,7 @@ export type FranchiseTeamUpdateWithoutAwayFixturesInput = {
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  advisorAccessAllowed?: Prisma.BoolFieldUpdateOperationsInput | boolean
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2474,6 +2514,7 @@ export type FranchiseTeamUncheckedUpdateWithoutAwayFixturesInput = {
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  advisorAccessAllowed?: Prisma.BoolFieldUpdateOperationsInput | boolean
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2524,6 +2565,7 @@ export type FranchiseTeamCreateWithoutPlayerStatsInput = {
   assistantId?: string | null
   coManagersJson?: string
   activeBidderId?: string | null
+  advisorAccessAllowed?: boolean
   roleId?: string | null
   officeChannelId?: string | null
   stadiumChannelId?: string | null
@@ -2576,6 +2618,7 @@ export type FranchiseTeamUncheckedCreateWithoutPlayerStatsInput = {
   assistantId?: string | null
   coManagersJson?: string
   activeBidderId?: string | null
+  advisorAccessAllowed?: boolean
   roleId?: string | null
   officeChannelId?: string | null
   stadiumChannelId?: string | null
@@ -2642,6 +2685,7 @@ export type FranchiseTeamUpdateWithoutPlayerStatsInput = {
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  advisorAccessAllowed?: Prisma.BoolFieldUpdateOperationsInput | boolean
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2694,6 +2738,7 @@ export type FranchiseTeamUncheckedUpdateWithoutPlayerStatsInput = {
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  advisorAccessAllowed?: Prisma.BoolFieldUpdateOperationsInput | boolean
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2744,6 +2789,7 @@ export type FranchiseTeamCreateWithoutUnsoldNominationsInput = {
   assistantId?: string | null
   coManagersJson?: string
   activeBidderId?: string | null
+  advisorAccessAllowed?: boolean
   roleId?: string | null
   officeChannelId?: string | null
   stadiumChannelId?: string | null
@@ -2796,6 +2842,7 @@ export type FranchiseTeamUncheckedCreateWithoutUnsoldNominationsInput = {
   assistantId?: string | null
   coManagersJson?: string
   activeBidderId?: string | null
+  advisorAccessAllowed?: boolean
   roleId?: string | null
   officeChannelId?: string | null
   stadiumChannelId?: string | null
@@ -2862,6 +2909,7 @@ export type FranchiseTeamUpdateWithoutUnsoldNominationsInput = {
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  advisorAccessAllowed?: Prisma.BoolFieldUpdateOperationsInput | boolean
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2914,6 +2962,7 @@ export type FranchiseTeamUncheckedUpdateWithoutUnsoldNominationsInput = {
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  advisorAccessAllowed?: Prisma.BoolFieldUpdateOperationsInput | boolean
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2964,6 +3013,7 @@ export type FranchiseTeamCreateWithoutProposedTradesInput = {
   assistantId?: string | null
   coManagersJson?: string
   activeBidderId?: string | null
+  advisorAccessAllowed?: boolean
   roleId?: string | null
   officeChannelId?: string | null
   stadiumChannelId?: string | null
@@ -3016,6 +3066,7 @@ export type FranchiseTeamUncheckedCreateWithoutProposedTradesInput = {
   assistantId?: string | null
   coManagersJson?: string
   activeBidderId?: string | null
+  advisorAccessAllowed?: boolean
   roleId?: string | null
   officeChannelId?: string | null
   stadiumChannelId?: string | null
@@ -3071,6 +3122,7 @@ export type FranchiseTeamCreateWithoutReceivedTradesInput = {
   assistantId?: string | null
   coManagersJson?: string
   activeBidderId?: string | null
+  advisorAccessAllowed?: boolean
   roleId?: string | null
   officeChannelId?: string | null
   stadiumChannelId?: string | null
@@ -3123,6 +3175,7 @@ export type FranchiseTeamUncheckedCreateWithoutReceivedTradesInput = {
   assistantId?: string | null
   coManagersJson?: string
   activeBidderId?: string | null
+  advisorAccessAllowed?: boolean
   roleId?: string | null
   officeChannelId?: string | null
   stadiumChannelId?: string | null
@@ -3189,6 +3242,7 @@ export type FranchiseTeamUpdateWithoutProposedTradesInput = {
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  advisorAccessAllowed?: Prisma.BoolFieldUpdateOperationsInput | boolean
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -3241,6 +3295,7 @@ export type FranchiseTeamUncheckedUpdateWithoutProposedTradesInput = {
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  advisorAccessAllowed?: Prisma.BoolFieldUpdateOperationsInput | boolean
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -3302,6 +3357,7 @@ export type FranchiseTeamUpdateWithoutReceivedTradesInput = {
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  advisorAccessAllowed?: Prisma.BoolFieldUpdateOperationsInput | boolean
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -3354,6 +3410,7 @@ export type FranchiseTeamUncheckedUpdateWithoutReceivedTradesInput = {
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  advisorAccessAllowed?: Prisma.BoolFieldUpdateOperationsInput | boolean
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -3404,6 +3461,7 @@ export type FranchiseTeamCreateManySeasonInput = {
   assistantId?: string | null
   coManagersJson?: string
   activeBidderId?: string | null
+  advisorAccessAllowed?: boolean
   roleId?: string | null
   officeChannelId?: string | null
   stadiumChannelId?: string | null
@@ -3447,6 +3505,7 @@ export type FranchiseTeamUpdateWithoutSeasonInput = {
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  advisorAccessAllowed?: Prisma.BoolFieldUpdateOperationsInput | boolean
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -3498,6 +3557,7 @@ export type FranchiseTeamUncheckedUpdateWithoutSeasonInput = {
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  advisorAccessAllowed?: Prisma.BoolFieldUpdateOperationsInput | boolean
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -3549,6 +3609,7 @@ export type FranchiseTeamUncheckedUpdateManyWithoutSeasonInput = {
   assistantId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coManagersJson?: Prisma.StringFieldUpdateOperationsInput | string
   activeBidderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  advisorAccessAllowed?: Prisma.BoolFieldUpdateOperationsInput | boolean
   roleId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   officeChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stadiumChannelId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -3687,6 +3748,7 @@ export type FranchiseTeamSelect<ExtArgs extends runtime.Types.Extensions.Interna
   assistantId?: boolean
   coManagersJson?: boolean
   activeBidderId?: boolean
+  advisorAccessAllowed?: boolean
   roleId?: boolean
   officeChannelId?: boolean
   stadiumChannelId?: boolean
@@ -3741,6 +3803,7 @@ export type FranchiseTeamSelectCreateManyAndReturn<ExtArgs extends runtime.Types
   assistantId?: boolean
   coManagersJson?: boolean
   activeBidderId?: boolean
+  advisorAccessAllowed?: boolean
   roleId?: boolean
   officeChannelId?: boolean
   stadiumChannelId?: boolean
@@ -3786,6 +3849,7 @@ export type FranchiseTeamSelectUpdateManyAndReturn<ExtArgs extends runtime.Types
   assistantId?: boolean
   coManagersJson?: boolean
   activeBidderId?: boolean
+  advisorAccessAllowed?: boolean
   roleId?: boolean
   officeChannelId?: boolean
   stadiumChannelId?: boolean
@@ -3831,6 +3895,7 @@ export type FranchiseTeamSelectScalar = {
   assistantId?: boolean
   coManagersJson?: boolean
   activeBidderId?: boolean
+  advisorAccessAllowed?: boolean
   roleId?: boolean
   officeChannelId?: boolean
   stadiumChannelId?: boolean
@@ -3858,7 +3923,7 @@ export type FranchiseTeamSelectScalar = {
   updatedAt?: boolean
 }
 
-export type FranchiseTeamOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "seasonId" | "guildId" | "code" | "name" | "shortName" | "emoji" | "colorHex" | "logoUrl" | "homeVenue" | "homePitchType" | "leagueGroup" | "managerId" | "assistantId" | "coManagersJson" | "activeBidderId" | "roleId" | "officeChannelId" | "stadiumChannelId" | "totalPurseLakhs" | "spentLakhs" | "rtmCardsLeft" | "captainPlayerId" | "viceCaptainPlayerId" | "wicketkeeperPlayerId" | "playingXiJson" | "impactSubsJson" | "tacticsJson" | "played" | "won" | "lost" | "tied" | "noResult" | "points" | "runsScored" | "ballsFaced" | "runsConceded" | "ballsBowled" | "formJson" | "createdAt" | "updatedAt", ExtArgs["result"]["franchiseTeam"]>
+export type FranchiseTeamOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "seasonId" | "guildId" | "code" | "name" | "shortName" | "emoji" | "colorHex" | "logoUrl" | "homeVenue" | "homePitchType" | "leagueGroup" | "managerId" | "assistantId" | "coManagersJson" | "activeBidderId" | "advisorAccessAllowed" | "roleId" | "officeChannelId" | "stadiumChannelId" | "totalPurseLakhs" | "spentLakhs" | "rtmCardsLeft" | "captainPlayerId" | "viceCaptainPlayerId" | "wicketkeeperPlayerId" | "playingXiJson" | "impactSubsJson" | "tacticsJson" | "played" | "won" | "lost" | "tied" | "noResult" | "points" | "runsScored" | "ballsFaced" | "runsConceded" | "ballsBowled" | "formJson" | "createdAt" | "updatedAt", ExtArgs["result"]["franchiseTeam"]>
 export type FranchiseTeamInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   season?: boolean | Prisma.LeagueSeasonDefaultArgs<ExtArgs>
   roster?: boolean | Prisma.FranchiseTeam$rosterArgs<ExtArgs>
@@ -3908,6 +3973,7 @@ export type $FranchiseTeamPayload<ExtArgs extends runtime.Types.Extensions.Inter
     assistantId: string | null
     coManagersJson: string
     activeBidderId: string | null
+    advisorAccessAllowed: boolean
     roleId: string | null
     officeChannelId: string | null
     stadiumChannelId: string | null
@@ -4381,6 +4447,7 @@ export interface FranchiseTeamFieldRefs {
   readonly assistantId: Prisma.FieldRef<"FranchiseTeam", 'String'>
   readonly coManagersJson: Prisma.FieldRef<"FranchiseTeam", 'String'>
   readonly activeBidderId: Prisma.FieldRef<"FranchiseTeam", 'String'>
+  readonly advisorAccessAllowed: Prisma.FieldRef<"FranchiseTeam", 'Boolean'>
   readonly roleId: Prisma.FieldRef<"FranchiseTeam", 'String'>
   readonly officeChannelId: Prisma.FieldRef<"FranchiseTeam", 'String'>
   readonly stadiumChannelId: Prisma.FieldRef<"FranchiseTeam", 'String'>

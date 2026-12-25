@@ -15,11 +15,14 @@ import { setBoundedMapEntry } from './boundedCache.js';
 export type CommandSource = ChatInputCommandInteraction | Message;
 
 const MAX_AUCTION_HALL_CACHE = 50;
-const auctionHallIdCache = new Map<string, { channelId: string | null; expiresAt: number }>();
+const auctionHallIdCache = new Map<string, { channelIds: Set<string>; expiresAt: number }>();
 
 export function invalidateAuctionHallCache(guildId: string, channelId?: string | null): void {
-  if (channelId !== undefined) {
-    setBoundedMapEntry(auctionHallIdCache, guildId, { channelId: channelId ?? null, expiresAt: Date.now() + 60_000 }, MAX_AUCTION_HALL_CACHE);
+  if (channelId) {
+    const cur = auctionHallIdCache.get(guildId);
+    const nextIds = new Set(cur?.channelIds || []);
+    nextIds.add(channelId);
+    setBoundedMapEntry(auctionHallIdCache, guildId, { channelIds: nextIds, expiresAt: Date.now() + 60_000 }, MAX_AUCTION_HALL_CACHE);
   } else {
     auctionHallIdCache.delete(guildId);
   }
@@ -38,22 +41,27 @@ export async function isAuctionHallChannel(
 ): Promise<boolean> {
   if (!guildId || !channel) return false;
   if (channel.name) {
-    const norm = channel.name.toLowerCase().replace(/[^a-z0-9-]+/g, '');
-    if (norm.includes('auction-hall')) return true;
+    const norm = channel.name.toLowerCase().replace(/[^a-z0-9-]+/g, '').replace(/^-+|-+$/g, '');
+    if (norm.includes('auction-hall') || norm.endsWith('-auction')) return true;
   }
 
   const now = Date.now();
   const cached = auctionHallIdCache.get(guildId);
   if (cached && cached.expiresAt > now) {
-    return Boolean(cached.channelId && cached.channelId === channel.id);
+    return cached.channelIds.has(channel.id);
   }
 
-  const cfg = await prisma.guildConfig
-    .findUnique({ where: { guildId }, select: { auctionChannelId: true } })
-    .catch(() => null);
-  const resolvedId = cfg?.auctionChannelId ?? null;
-  setBoundedMapEntry(auctionHallIdCache, guildId, { channelId: resolvedId, expiresAt: now + 60_000 }, MAX_AUCTION_HALL_CACHE);
-  return Boolean(resolvedId && resolvedId === channel.id);
+  const [cfg, seasonChs] = await Promise.all([
+    prisma.guildConfig.findUnique({ where: { guildId }, select: { auctionChannelId: true } }).catch(() => null),
+    prisma.leagueSeason.findMany({ where: { guildId, auctionChannelId: { not: null } }, select: { auctionChannelId: true } }).catch(() => []),
+  ]);
+  const ids = new Set<string>();
+  if (cfg?.auctionChannelId) ids.add(cfg.auctionChannelId);
+  for (const s of seasonChs) {
+    if (s.auctionChannelId) ids.add(s.auctionChannelId);
+  }
+  setBoundedMapEntry(auctionHallIdCache, guildId, { channelIds: ids, expiresAt: now + 60_000 }, MAX_AUCTION_HALL_CACHE);
+  return ids.has(channel.id);
 }
 
 export function getSourceGuildId(src: Interaction | Message): string | null {
@@ -80,6 +88,35 @@ export function isStaffOrAdmin(src: Interaction | Message, staffRoleId?: string 
     if (Array.isArray(member.roles) && member.roles.includes(staffRoleId)) return true;
   }
   return false;
+}
+
+export function isMemberAuctioneer(
+  member: GuildMember | { roles?: any } | null | undefined,
+  auctioneerRoleId?: string | null
+): boolean {
+  if (!member || !('roles' in member) || !member.roles) return false;
+  const isAuctioneerRoleName = (name?: string | null) => {
+    const norm = (name || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    return norm === 'auctioneer' || norm.includes('auctioneer');
+  };
+  if (auctioneerRoleId) {
+    if (typeof member.roles?.cache?.has === 'function' && member.roles.cache.has(auctioneerRoleId)) return true;
+    if (Array.isArray(member.roles) && member.roles.includes(auctioneerRoleId)) return true;
+  }
+  if (typeof member.roles?.cache?.some === 'function') {
+    if (member.roles.cache.some((r: { name?: string }) => isAuctioneerRoleName(r.name))) return true;
+  }
+  return false;
+}
+
+export function isAuctioneerOrAdmin(
+  src: Interaction | Message,
+  staffRoleId?: string | null,
+  auctioneerRoleId?: string | null
+): boolean {
+  if (isStaffOrAdmin(src, staffRoleId)) return true;
+  if (!src.guild) return false;
+  return isMemberAuctioneer(src.member as any, auctioneerRoleId);
 }
 
 export function isHeadAdminOrOwner(src: Interaction | Message): boolean {
