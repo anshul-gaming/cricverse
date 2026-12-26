@@ -16,6 +16,8 @@ import {
   parseJsonIdList,
   parseTeamTactics,
   resolvePlannedOverTactics,
+  resolveScenarioBaseSheet,
+  type ImpactScenarioKey,
   type ImpactSubMode,
   type PhaseBattingAggression,
   type PhaseBowlingPlan,
@@ -229,17 +231,22 @@ function pickWeighted<T>(items: Array<{ item: T; weight: number }>): T {
   return items[items.length - 1].item;
 }
 
-export function resolveLineup(team: TeamInput): {
+export function resolveLineup(
+  team: TeamInput,
+  opts?: { scenario?: ImpactScenarioKey }
+): {
   xi: CricketPlayer[];
   subs: CricketPlayer[];
   captain: CricketPlayer | null;
   keeper: CricketPlayer | null;
   tactics: TeamTacticsConfig;
   avgOvr: number;
+  tossSwapNote: string | null;
 } {
   const byId = new Map(team.roster.map((r) => [r.playerId, r.player]));
   const savedXiIds = parseJsonIdList(team.playingXiJson);
   const savedSubIds = parseJsonIdList(team.impactSubsJson);
+  const tactics = parseTeamTactics(team.tacticsJson);
 
   let xi = savedXiIds.map((id) => byId.get(id)).filter((p): p is CricketPlayer => Boolean(p));
   let subs = savedSubIds.map((id) => byId.get(id)).filter((p): p is CricketPlayer => Boolean(p));
@@ -250,8 +257,29 @@ export function resolveLineup(team: TeamInput): {
     subs = auto.impactSubs;
   }
 
+  let tossSwapNote: string | null = null;
+  if (opts?.scenario) {
+    const plan = opts.scenario === 'BAT_FIRST' ? tactics.impactBatFirstPlan : tactics.impactBowlFirstPlan;
+    const sheet = resolveScenarioBaseSheet({
+      xiPlayers: xi,
+      benchPlayers: subs,
+      roster: team.roster,
+      plan,
+      teamCode: team.code,
+    });
+    xi = sheet.xi;
+    subs = sheet.subs;
+    if (sheet.tossSwapApplied && sheet.tossIn && sheet.tossOut) {
+      const label = opts.scenario === 'BAT_FIRST' ? 'Bat 1st' : 'Bowl 1st';
+      tossSwapNote = `🪙 **Toss XI (${team.code} • ${label}):** **${sheet.tossIn.name}** IN ⇄ 🪑 ${sheet.tossOut.name}`;
+    }
+  }
+
   const captain =
-    (team.captainPlayerId ? xi.find((p) => p.id === team.captainPlayerId) : null) || xi[0] || null;
+    (team.captainPlayerId ? xi.find((p) => p.id === team.captainPlayerId) : null) ||
+    (team.viceCaptainPlayerId ? xi.find((p) => p.id === team.viceCaptainPlayerId) : null) ||
+    xi[0] ||
+    null;
   const keeper =
     (team.wicketkeeperPlayerId ? xi.find((p) => p.id === team.wicketkeeperPlayerId) : null) ||
     xi.find((p) => p.primaryRole === 'WICKETKEEPER') ||
@@ -266,9 +294,18 @@ export function resolveLineup(team: TeamInput): {
     subs,
     captain,
     keeper,
-    tactics: parseTeamTactics(team.tacticsJson),
+    tactics,
     avgOvr: Math.round(avgOvr * 10) / 10,
+    tossSwapNote,
   };
+}
+
+export function getTeamMatchScenario(session: MatchSessionRuntime, teamId: string): ImpactScenarioKey {
+  return session.firstBatTeam.id === teamId ? 'BAT_FIRST' : 'BOWL_FIRST';
+}
+
+export function resolveLineupForSession(team: TeamInput, session: MatchSessionRuntime) {
+  return resolveLineup(team, { scenario: getTeamMatchScenario(session, team.id) });
 }
 
 function getFutureReservedOversCount(
@@ -805,15 +842,6 @@ export function createMatchSessionRuntime(opts: {
   const dewActive = opts.dewActive ?? weatherRoll.dewActive;
   const umpire = rollUmpirePersonality();
 
-  const homeLineup = resolveLineup(opts.homeTeam);
-  const awayLineup = resolveLineup(opts.awayTeam);
-  const homeForm = computeFormAndHungerShift(opts.homeTeam.formJson);
-  const awayForm = computeFormAndHungerShift(opts.awayTeam.formJson);
-  const underdog = computeUnderdogShift(homeLineup.avgOvr, awayLineup.avgOvr);
-
-  const homeEdgeShift = (isNeutralVenue ? 0 : 1.5) + homeForm.skillShift + underdog.homeShift;
-  const awayEdgeShift = awayForm.skillShift + underdog.awayShift;
-
   const tossWinner = Math.random() < 0.5 ? opts.homeTeam : opts.awayTeam;
   const tossLoser = tossWinner.id === opts.homeTeam.id ? opts.awayTeam : opts.homeTeam;
   const tossDecision: 'BAT' | 'BOWL' =
@@ -827,6 +855,17 @@ export function createMatchSessionRuntime(opts: {
 
   const firstBatTeam = tossDecision === 'BAT' ? tossWinner : tossLoser;
   const secondBatTeam = tossDecision === 'BAT' ? tossLoser : tossWinner;
+
+  const homeScenario: ImpactScenarioKey = opts.homeTeam.id === firstBatTeam.id ? 'BAT_FIRST' : 'BOWL_FIRST';
+  const awayScenario: ImpactScenarioKey = opts.awayTeam.id === firstBatTeam.id ? 'BAT_FIRST' : 'BOWL_FIRST';
+  const homeLineup = resolveLineup(opts.homeTeam, { scenario: homeScenario });
+  const awayLineup = resolveLineup(opts.awayTeam, { scenario: awayScenario });
+  const homeForm = computeFormAndHungerShift(opts.homeTeam.formJson);
+  const awayForm = computeFormAndHungerShift(opts.awayTeam.formJson);
+  const underdog = computeUnderdogShift(homeLineup.avgOvr, awayLineup.avgOvr);
+
+  const homeEdgeShift = (isNeutralVenue ? 0 : 1.5) + homeForm.skillShift + underdog.homeShift;
+  const awayEdgeShift = awayForm.skillShift + underdog.awayShift;
 
   const overridesByTeamId = new Map<string, LiveTeamTacticalOverride>();
   overridesByTeamId.set(opts.homeTeam.id, {
@@ -1169,8 +1208,8 @@ export function createInningsRuntime(
   session.controlState.battingTeamId = battingTeam.id;
   session.controlState.bowlingTeamId = bowlingTeam.id;
 
-  const batSetup = resolveLineup(battingTeam);
-  const bowlSetup = resolveLineup(bowlingTeam);
+  const batSetup = resolveLineupForSession(battingTeam, session);
+  const bowlSetup = resolveLineupForSession(bowlingTeam, session);
   let battingOrder = [...batSetup.xi];
   let bowlingSquad = [...bowlSetup.xi];
 
@@ -2419,7 +2458,7 @@ export function finalizeMatchResult(
   if (pbw && pbw.balls > 0) summaryParts.push(`${pbw.wickets}/${pbw.runsConceded}`);
 
   const buildTeamMeta = (team: TeamInput, formTag: string, avgOvr: number): MatchTeamTacticalMeta => {
-    const setup = resolveLineup(team);
+    const setup = resolveLineupForSession(team, session);
     const t = setup.tactics;
     const bowlInn = innings1.bowlingTeamId === team.id ? innings1 : innings2;
     const spinIdSet = new Set(team.roster.filter((r) => r.player.bowlingCategory === 'SPIN').map((r) => r.playerId));

@@ -386,7 +386,12 @@ export function buildRecommendedTeamTacticsConfig(
 
   // Smart balanced 20-over schedule from top XI bowlers (+ Impact Sub Bowler if already planned)
   const plannedSubIds = new Set(
-    [current.impactBatFirstPlan.subInPlayerId, current.impactBowlFirstPlan.subInPlayerId].filter(Boolean) as string[]
+    [
+      current.impactBatFirstPlan.subInPlayerId,
+      current.impactBowlFirstPlan.subInPlayerId,
+      current.impactBatFirstPlan.tossSwapInPlayerId,
+      current.impactBowlFirstPlan.tossSwapInPlayerId,
+    ].filter(Boolean) as string[]
   );
   const overPool = [...xi, ...subs.filter((s) => plannedSubIds.has(s.id))]
     .filter((p) => p.bowlingOvr >= 50 || p.primaryRole === 'BOWLER' || p.primaryRole === 'ALL_ROUNDER')
@@ -591,11 +596,21 @@ export function buildSquadAnalyzerPayload(
     mistakes.push(`• **No Custom Player Instructions Set Yet:** Everyone is using generic phase settings. Setting roles boosts matchups cleanly!`);
   }
 
-  // Check Impact Plan setup
+  // Check Impact Plan & Toss XI Flip setup
   for (const [label, plan] of [
     ['Bat 1st', t.impactBatFirstPlan],
     ['Bowl 1st', t.impactBowlFirstPlan],
   ] as const) {
+    if ((plan.tossSwapInPlayerId && !plan.tossSwapOutPlayerId) || (!plan.tossSwapInPlayerId && plan.tossSwapOutPlayerId)) {
+      mistakes.push(
+        `• **${label} Free Toss XI Flip Incomplete:** Pick both the **Starter IN** and **XI Player to Bench** inside \`🔄 Impact Plans\` → **🪙 Toss XI Flip**.`
+      );
+    }
+    if (plan.enabled && plan.triggerMode === 'INNINGS_1_OVER' && plan.triggerOver <= 1) {
+      mistakes.push(
+        `• **${label} Uses Impact Sub at Ball 1:** Move that starter change to **🪙 Toss XI Flip** (FREE at Toss!) so you still keep your **1 Match Impact Sub** for the 2nd innings!`
+      );
+    }
     if (plan.enabled && plan.subInPlayerId) {
       const subP = playerMap.get(plan.subInPlayerId);
       if (subP && subP.battingOvr >= 70 && !plan.targetBatPos) {
