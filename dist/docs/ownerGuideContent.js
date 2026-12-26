@@ -170,7 +170,7 @@ export const CRICVERSE_FULL_DOC_MESSAGES = [
         title: '6. Secret War Room Tactics & Bat/Bowl-First Impact Sub',
         content: `## 🧠 6. SECRET WAR ROOM TACTICS & IMPACT PLAYER ENGINE\n` +
             `• **Zero-Leak Strategy (\`/tactics\`):** Configure **Powerplay (1–6)**, **Middle (7–15)** & **Death (16–20)** aggression, **2D Field Presets**, Bowling Lines, per-batter styles, bowler field overrides, head-to-head **Matchups**, and **Overs 1–20 Bowling Rotations**.\n` +
-            `• **Bat-First vs Bowl-First Impact Triggers:** Inside **🔄 Impact Plans**, configure independent **Plan A (Batting First)** and **Plan B (Bowling First)** triggers (\`2nd Innings Start\`, \`Specific Innings & Over\`, \`At 3+/4+ Wickets Lost\`, or custom over) plus exact **Sub IN / Sub OUT** choices.\n` +
+            `• **Free Toss XI Flip & Bat/Bowl-First Impact Sub:** Inside **🔄 Impact Plans**, configure a free **🪙 Toss XI Flip** per scenario (start different XI players when Bat First vs Bowl First without burning their sub) **plus** separate **Plan A / Plan B** Impact Sub triggers (\`2nd Innings Start\`, \`Specific Innings & Over\`, \`At 3+/4+ Wickets Lost\`) and exact **Sub IN / Sub OUT** choices.\n` +
             `• **Live Overrides:** Managers can still intervene ball-by-ball / over-by-over inside their live match controls — even switching the queued Impact Player before it fires!`,
     },
     {

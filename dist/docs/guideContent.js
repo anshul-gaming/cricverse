@@ -72,9 +72,9 @@ export const CRICVERSE_BEGINNER_SECTIONS = [
             `**Set Once, Runs Even Offline (\`/tactics\` inside your #war-room)**\n` +
             `• **Phase Plans:** Set Batting Aggression, **2D Field Presets**, Bowling Lines & Plans for **Powerplay (1–6)**, **Middle (7–15)** & **Death (16–20)**.\n` +
             `• **Per-Player & Matchups:** Give individual batters roles (\`Play Slow\`, \`Anchor\`, \`Finisher Blitz\`, \`Target Pace/Spin\`), override specific bowlers' fields, trap rival stars under **⚔️ Matchups**, and schedule **📅 Overs 1–20**!\n\n` +
-            `**Bat-First vs Bowl-First Impact Sub (\`/tactics\` → \`🔄 Impact Plans\`)**\n` +
-            `• Set two independent plans depending on the toss: **Plan A (If Batting First)** vs **Plan B (If Bowling First)**.\n` +
-            `• Pick exact **Trigger** (\`2nd Innings Start\`, \`Innings 1/2 Over #X\`, \`At 3+/4+ Wickets\`, or \`Custom Over\`) + exact **Sub IN** & **Sub OUT** players!\n\n` +
+            `**Bat-First vs Bowl-First Starters & Impact Sub (\`/tactics\` → \`🔄 Impact Plans\`)**\n` +
+            `• **🪙 Free Toss XI Flip:** Swap 1 starter right after the Coin Toss depending on **Bat First vs Bowl First** (*0 Impact Subs spent!*) — e.g. start an extra batter if batting 1st, or a bowler if bowling 1st.\n` +
+            `• **🔄 1 Match Impact Sub:** Set separate **Plan A (Batting First)** and **Plan B (Bowling First)** triggers (\`2nd Innings Start\`, \`At 3+/4+ Wickets\`, or \`Over #X\`) + exact **Sub IN / OUT**!\n\n` +
             `**Real-Time Live Match Coaching**\n` +
             `• Under every live Over Card inside Stadium channels, click **🗺️ 2D Field**, **🪵 Line & Tempo**, **🎯 Next Bowler**, **🔄 Live Impact Sub** *(1 swap/match in real time!)*, **⏱️ Timeout**, or challenge via **15s 📺 DRS**!`,
     },

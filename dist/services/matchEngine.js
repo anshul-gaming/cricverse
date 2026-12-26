@@ -1,7 +1,7 @@
 import { getLeagueForTeamCode, isPlayerOverseasForLeague } from '../config/teams.js';
 import { evaluateFieldAndLineTactics, resolveEffectiveFieldSpots, } from '../config/fieldPresets.js';
 import { formatOversFromBalls } from '../utils/formatters.js';
-import { battingOrderScore, buildAutoPlayingXi, parseJsonIdList, parseTeamTactics, resolvePlannedOverTactics, } from './squadService.js';
+import { battingOrderScore, buildAutoPlayingXi, parseJsonIdList, parseTeamTactics, resolvePlannedOverTactics, resolveScenarioBaseSheet, } from './squadService.js';
 import { computeFormAndHungerShift, computeUnderdogShift, getBallAgeEffects, getPowerplayOversCount, getWeatherSkillAdjustments, rollDrsDecisionOutcome, rollMatchWeather, rollPlayerConditionForMatch, rollUmpirePersonality, } from './matchVariance.js';
 function clamp(v, min, max) {
     return Math.max(min, Math.min(max, v));
@@ -18,10 +18,11 @@ function pickWeighted(items) {
     }
     return items[items.length - 1].item;
 }
-export function resolveLineup(team) {
+export function resolveLineup(team, opts) {
     const byId = new Map(team.roster.map((r) => [r.playerId, r.player]));
     const savedXiIds = parseJsonIdList(team.playingXiJson);
     const savedSubIds = parseJsonIdList(team.impactSubsJson);
+    const tactics = parseTeamTactics(team.tacticsJson);
     let xi = savedXiIds.map((id) => byId.get(id)).filter((p) => Boolean(p));
     let subs = savedSubIds.map((id) => byId.get(id)).filter((p) => Boolean(p));
     if (xi.length < Math.min(11, team.roster.length)) {
@@ -29,7 +30,27 @@ export function resolveLineup(team) {
         xi = auto.xi;
         subs = auto.impactSubs;
     }
-    const captain = (team.captainPlayerId ? xi.find((p) => p.id === team.captainPlayerId) : null) || xi[0] || null;
+    let tossSwapNote = null;
+    if (opts?.scenario) {
+        const plan = opts.scenario === 'BAT_FIRST' ? tactics.impactBatFirstPlan : tactics.impactBowlFirstPlan;
+        const sheet = resolveScenarioBaseSheet({
+            xiPlayers: xi,
+            benchPlayers: subs,
+            roster: team.roster,
+            plan,
+            teamCode: team.code,
+        });
+        xi = sheet.xi;
+        subs = sheet.subs;
+        if (sheet.tossSwapApplied && sheet.tossIn && sheet.tossOut) {
+            const label = opts.scenario === 'BAT_FIRST' ? 'Bat 1st' : 'Bowl 1st';
+            tossSwapNote = `🪙 **Toss XI (${team.code} • ${label}):** **${sheet.tossIn.name}** IN ⇄ 🪑 ${sheet.tossOut.name}`;
+        }
+    }
+    const captain = (team.captainPlayerId ? xi.find((p) => p.id === team.captainPlayerId) : null) ||
+        (team.viceCaptainPlayerId ? xi.find((p) => p.id === team.viceCaptainPlayerId) : null) ||
+        xi[0] ||
+        null;
     const keeper = (team.wicketkeeperPlayerId ? xi.find((p) => p.id === team.wicketkeeperPlayerId) : null) ||
         xi.find((p) => p.primaryRole === 'WICKETKEEPER') ||
         [...xi].sort((a, b) => b.keepingOvr - a.keepingOvr)[0] ||
@@ -40,9 +61,16 @@ export function resolveLineup(team) {
         subs,
         captain,
         keeper,
-        tactics: parseTeamTactics(team.tacticsJson),
+        tactics,
         avgOvr: Math.round(avgOvr * 10) / 10,
+        tossSwapNote,
     };
+}
+export function getTeamMatchScenario(session, teamId) {
+    return session.firstBatTeam.id === teamId ? 'BAT_FIRST' : 'BOWL_FIRST';
+}
+export function resolveLineupForSession(team, session) {
+    return resolveLineup(team, { scenario: getTeamMatchScenario(session, team.id) });
 }
 function getFutureReservedOversCount(overBowlerPlan, bowlerId, fromOverExclusive, maxOversPerSide) {
     let cnt = 0;
@@ -355,13 +383,6 @@ export function createMatchSessionRuntime(opts) {
     const weatherRoll = rollMatchWeather(pitchType);
     const dewActive = opts.dewActive ?? weatherRoll.dewActive;
     const umpire = rollUmpirePersonality();
-    const homeLineup = resolveLineup(opts.homeTeam);
-    const awayLineup = resolveLineup(opts.awayTeam);
-    const homeForm = computeFormAndHungerShift(opts.homeTeam.formJson);
-    const awayForm = computeFormAndHungerShift(opts.awayTeam.formJson);
-    const underdog = computeUnderdogShift(homeLineup.avgOvr, awayLineup.avgOvr);
-    const homeEdgeShift = (isNeutralVenue ? 0 : 1.5) + homeForm.skillShift + underdog.homeShift;
-    const awayEdgeShift = awayForm.skillShift + underdog.awayShift;
     const tossWinner = Math.random() < 0.5 ? opts.homeTeam : opts.awayTeam;
     const tossLoser = tossWinner.id === opts.homeTeam.id ? opts.awayTeam : opts.homeTeam;
     const tossDecision = dewActive || pitchType === 'FLAT_HIGHWAY'
@@ -373,6 +394,15 @@ export function createMatchSessionRuntime(opts) {
             : 'BAT';
     const firstBatTeam = tossDecision === 'BAT' ? tossWinner : tossLoser;
     const secondBatTeam = tossDecision === 'BAT' ? tossLoser : tossWinner;
+    const homeScenario = opts.homeTeam.id === firstBatTeam.id ? 'BAT_FIRST' : 'BOWL_FIRST';
+    const awayScenario = opts.awayTeam.id === firstBatTeam.id ? 'BAT_FIRST' : 'BOWL_FIRST';
+    const homeLineup = resolveLineup(opts.homeTeam, { scenario: homeScenario });
+    const awayLineup = resolveLineup(opts.awayTeam, { scenario: awayScenario });
+    const homeForm = computeFormAndHungerShift(opts.homeTeam.formJson);
+    const awayForm = computeFormAndHungerShift(opts.awayTeam.formJson);
+    const underdog = computeUnderdogShift(homeLineup.avgOvr, awayLineup.avgOvr);
+    const homeEdgeShift = (isNeutralVenue ? 0 : 1.5) + homeForm.skillShift + underdog.homeShift;
+    const awayEdgeShift = awayForm.skillShift + underdog.awayShift;
     const overridesByTeamId = new Map();
     overridesByTeamId.set(opts.homeTeam.id, {
         fieldSetting: homeLineup.tactics.fieldSetting || 'STANDARD',
@@ -648,8 +678,8 @@ export function createInningsRuntime(session, inningsNum, targetRuns) {
     session.controlState.currentOver = 0;
     session.controlState.battingTeamId = battingTeam.id;
     session.controlState.bowlingTeamId = bowlingTeam.id;
-    const batSetup = resolveLineup(battingTeam);
-    const bowlSetup = resolveLineup(bowlingTeam);
+    const batSetup = resolveLineupForSession(battingTeam, session);
+    const bowlSetup = resolveLineupForSession(bowlingTeam, session);
     let battingOrder = [...batSetup.xi];
     let bowlingSquad = [...bowlSetup.xi];
     const lockedBatSub = session.lockedSubByTeam.get(battingTeam.id);
@@ -1775,7 +1805,7 @@ export function finalizeMatchResult(session, innings1, innings2) {
     if (pbw && pbw.balls > 0)
         summaryParts.push(`${pbw.wickets}/${pbw.runsConceded}`);
     const buildTeamMeta = (team, formTag, avgOvr) => {
-        const setup = resolveLineup(team);
+        const setup = resolveLineupForSession(team, session);
         const t = setup.tactics;
         const bowlInn = innings1.bowlingTeamId === team.id ? innings1 : innings2;
         const spinIdSet = new Set(team.roster.filter((r) => r.player.bowlingCategory === 'SPIN').map((r) => r.playerId));

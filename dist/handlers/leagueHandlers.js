@@ -26,7 +26,7 @@ import { buildTradeListEmbed, proposePlayerTrade, respondToPlayerTrade, } from '
 import { logIconPickTrackerEvent, logIconReleaseTrackerEvent, logReleaseTrackerEvent, logRetentionTrackerEvent, } from '../services/auctionLogService.js';
 import { buildIconBoardEmbed, buildIconListEmbed, pickFranchiseIcon, releaseFranchiseIcon, } from '../services/iconService.js';
 import { applyRosterStatBoosts, getAllowedDrillsForPlayer, getTeamFacilityState, HARD_MAX_PLAYER_ATTR, MAX_MEDICAL_BEDS_PER_TEAM, MAX_PLAYER_SEASON_BOOSTS, MAX_SINGLE_STAT_BOOST, MAX_TRAINING_SLOTS_PER_TEAM, parseStatBoostsJson, resolveTrainingDrillKey, startMedicalSession, startTrainingSession, TRAINING_DRILL_MAP, TRAINING_FATIGUE_BLOCK_AT, TRAINING_FATIGUE_GAIN, } from '../services/facilityService.js';
-import { assignTeamLeadershipRole, autoConfigurePlayingXi, buildAutoPlayingXi, getOverPhaseKey, getTeamWithSquad, loadTacticsPreset, parseJsonIdList, parseTeamTactics, resolveAuthorizedTeam, resolvePlannedOverTactics, resolveTeamXiAndSubs, saveTacticsPreset, setPlayingXiFromNames, TACTICS_PRESET_SLOTS, } from '../services/squadService.js';
+import { assignTeamLeadershipRole, autoConfigurePlayingXi, buildAutoPlayingXi, getOverPhaseKey, getTeamWithSquad, loadTacticsPreset, parseJsonIdList, parseTeamTactics, resolveAuthorizedTeam, resolvePlannedOverTactics, resolveScenarioBaseSheet, resolveTeamXiAndSubs, saveTacticsPreset, setPlayingXiFromNames, TACTICS_PRESET_SLOTS, } from '../services/squadService.js';
 export async function cmdHelp(src) {
     const embed = new EmbedBuilder()
         .setColor('#F59E0B')
@@ -1405,16 +1405,17 @@ export async function buildTacticsMessagePayload(teamId, opts = {}) {
     const xiSet = new Set(xiIds);
     const impactSubIds = storedSubIds.length > 0 ? storedSubIds : autoPick.impactSubs.map((p) => p.id);
     const impactSubSet = new Set(impactSubIds.filter((id) => !xiSet.has(id)));
+    const tossSwapInSet = new Set([t.impactBatFirstPlan.tossSwapInPlayerId, t.impactBowlFirstPlan.tossSwapInPlayerId].filter((id) => Boolean(id)));
     const playerById = new Map(team.roster.map((r) => [r.playerId, r.player]));
     const xiPlayers = xiIds.map((id) => playerById.get(id)).filter((p) => Boolean(p));
     const impactSub = autoPick.impactSubs[0] || null;
     const bowlerCandidates = [...team.roster]
-        .filter((r) => xiSet.has(r.playerId) || impactSubSet.has(r.playerId)
+        .filter((r) => xiSet.has(r.playerId) || impactSubSet.has(r.playerId) || tossSwapInSet.has(r.playerId)
         ? r.player.bowlingOvr >= 44 || r.player.primaryRole === 'BOWLER' || r.player.primaryRole === 'ALL_ROUNDER'
         : r.player.bowlingOvr >= 58 || r.player.primaryRole === 'BOWLER')
         .sort((a, b) => {
-        const aTier = xiSet.has(a.playerId) ? 0 : impactSubSet.has(a.playerId) ? 1 : 2;
-        const bTier = xiSet.has(b.playerId) ? 0 : impactSubSet.has(b.playerId) ? 1 : 2;
+        const aTier = xiSet.has(a.playerId) ? 0 : impactSubSet.has(a.playerId) || tossSwapInSet.has(a.playerId) ? 1 : 2;
+        const bTier = xiSet.has(b.playerId) ? 0 : impactSubSet.has(b.playerId) || tossSwapInSet.has(b.playerId) ? 1 : 2;
         return aTier - bTier || b.player.bowlingOvr - a.player.bowlingOvr;
     })
         .slice(0, 22)
@@ -2078,18 +2079,34 @@ export async function buildTacticsMessagePayload(teamId, opts = {}) {
     }
     if (tab === 'IMPACT') {
         const scenario = opts.impactScenario || 'BAT_FIRST';
+        const impactView = opts.impactView === 'TOSS' ? 'TOSS' : 'SUB';
         const storedSubIds = parseJsonIdList(team.impactSubsJson);
-        const benchPlayers = storedSubIds.length > 0
+        const baseBenchPlayers = storedSubIds.length > 0
             ? storedSubIds.map((id) => playerById.get(id)).filter((p) => Boolean(p))
             : autoPick.impactSubs;
         const describePlan = (plan) => {
+            const sheet = resolveScenarioBaseSheet({
+                xiPlayers,
+                benchPlayers: baseBenchPlayers,
+                roster: team.roster,
+                plan,
+                teamCode: team.code,
+            });
+            let tossLine = '🪙 **Toss XI:** *Base Starting XI*';
+            if (sheet.tossSwapApplied && sheet.tossIn && sheet.tossOut) {
+                tossLine = `🪙 **Toss XI (FREE):** 🟢 **${sheet.tossIn.name}** IN ⇄ 🪑 ${sheet.tossOut.name}`;
+            }
+            else if (plan.tossSwapInPlayerId || plan.tossSwapOutPlayerId) {
+                const pickedName = playerById.get(plan.tossSwapInPlayerId || plan.tossSwapOutPlayerId || '')?.name || 'Player';
+                tossLine = `⏳ **Toss XI:** *Selected ${pickedName} — pick partner in 🪙 Toss XI Flip*`;
+            }
             if (!plan.enabled || (plan.triggerMode === 'AUTO' && !plan.subInPlayerId && !plan.subOutPlayerId)) {
-                return `🤖 **Smart Auto Fallback** (\`${impactShortLabel}\`)`;
+                return `${tossLine}\n🔄 **Impact Sub:** 🤖 **Smart Auto** (\`${impactShortLabel}\`)`;
             }
             const trig = plan.triggerMode === 'INNINGS_2_START'
                 ? '🚀 Start of 2nd Innings (Before Ball 1)'
                 : plan.triggerMode === 'INNINGS_1_OVER'
-                    ? `🏏 Innings 1 — Over ${plan.triggerOver}${plan.triggerOver === 1 ? ' (From Ball 1)' : ''}`
+                    ? `🏏 Innings 1 — Over ${plan.triggerOver}${plan.triggerOver === 1 ? ' (Uses Match Sub at Ball 1!)' : ''}`
                     : plan.triggerMode === 'INNINGS_2_OVER'
                         ? `🎯 Innings 2 — Over ${plan.triggerOver}`
                         : plan.triggerMode === 'AT_WICKETS'
@@ -2101,13 +2118,22 @@ export async function buildTacticsMessagePayload(teamId, opts = {}) {
             const outName = plan.subOutPlayerId
                 ? playerById.get(plan.subOutPlayerId)?.name || '*XI Player*'
                 : '*Lowest Role Fit in XI*';
-            const batSlotLine = plan.targetBatPos ? `\n• **Target Bat Pos:** **#${plan.targetBatPos}**` : '\n• **Target Bat Pos:** *Auto Role Slot*';
-            return `✅ **ACTIVE**\n• **Trigger:** ${trig}\n• **Swap:** 🟢 **${inName}** IN ⇄ 🔴 ~~${outName}~~ OUT${batSlotLine}`;
+            const batSlotLine = plan.targetBatPos ? `\n• **Target Bat Pos:** **#${plan.targetBatPos}**` : '';
+            return `${tossLine}\n🔄 **Impact Sub:** ✅ **ACTIVE**\n• **When:** ${trig}\n• **Sub:** 🟢 **${inName}** IN ⇄ 🔴 ~~${outName}~~ OUT${batSlotLine}`;
         };
         const curPlan = scenario === 'BAT_FIRST' ? t.impactBatFirstPlan : t.impactBowlFirstPlan;
+        const curSheet = resolveScenarioBaseSheet({
+            xiPlayers,
+            benchPlayers: baseBenchPlayers,
+            roster: team.roster,
+            plan: curPlan,
+            teamCode: team.code,
+        });
+        const effXiPlayers = curSheet.xi;
+        const effBenchPlayers = curSheet.subs;
         const scenarioTitle = scenario === 'BAT_FIRST' ? '🏏 When Batting First' : '🎯 When Bowling First';
-        const benchPreview = benchPlayers.length > 0
-            ? benchPlayers
+        const benchPreview = effBenchPlayers.length > 0
+            ? effBenchPlayers
                 .map((p, i) => `**${i + 1}. ${p.name}** (${p.isOverseas ? '✈️' : '🇮🇳'} ${formatPlayerRoleTag(p)} • BAT ${p.battingOvr} / BWL ${p.bowlingOvr})`)
                 .join('\n')
             : '*No Impact Bench players selected yet — configure up to 5 subs in `/lineup`!*';
@@ -2118,30 +2144,104 @@ export async function buildTacticsMessagePayload(teamId, opts = {}) {
                 : curPlan.triggerMode === 'AT_WICKETS'
                     ? `AT_WICKETS:${curPlan.triggerWickets}`
                     : curPlan.triggerMode;
+        const tossHasSwap = Boolean(curPlan.tossSwapInPlayerId && curPlan.tossSwapOutPlayerId && curSheet.tossSwapApplied);
         const embed = new EmbedBuilder()
             .setColor(team.colorHex)
-            .setTitle(`🔄 Impact Player Planner — ${team.emoji} ${team.name} | Editing: ${scenarioTitle}`)
-            .setDescription(`Set separate **auto-executing** Impact Player rules depending on Toss / Match Start (**Batting First** vs **Bowling First**)! Also during **live matches**, tap **🔄 Live Impact Sub** anytime before using your 1 match sub!\n` +
-            `*League Rule: Max 4 Overseas in Starting XI; a 5th Overseas is allowed via your 1 Impact Sub.*\n\n` +
-            `**🪑 Your Designated Impact Bench (${benchPlayers.length}/5):**\n${benchPreview}`)
+            .setTitle(`${impactView === 'TOSS' ? '🪙 Toss XI Starter Flip' : '🔄 Impact Player Planner'} — ${team.emoji} ${team.name} | ${scenarioTitle}`)
+            .setDescription((impactView === 'TOSS'
+            ? `Flip **1 Starting XI player** for FREE right after the **Coin Toss** (before Ball 1, **0 Impact Subs spent!**)\n` +
+                `• Example: Start **Harshal Patel** if Bowling First (` + '`🪙 Free Toss Flip`' + `), then still keep your **1 Match Impact Sub** to bring **Nicholas Pooran** in for the chase!\n` +
+                `• *Rule: Post-Toss Starting XI must still keep max 4 Overseas (5th Overseas comes via your Match Impact Sub).*`
+            : `1️⃣ Need a different starter for **Bat First vs Bowl First**? Tap **🪙 Toss XI Flip** (FREE at Toss — keeps your 1 Match Sub for later!).\n` +
+                `2️⃣ Pick **when & who** enters as your **1 Match Impact Sub** below (or trigger **🔄 Live Impact Sub** during matches!).\n` +
+                `*League Rule: Max 4 Overseas in Starting XI; a 5th Overseas is allowed via your 1 Impact Sub.*`) +
+            `\n\n**🪑 ${tossHasSwap ? `Post-Toss Bench (${scenarioTitle})` : 'Your Impact Bench'} (${effBenchPlayers.length}/5):**\n${benchPreview}`)
             .addFields({ name: '🏏 Plan A — If Batting First', value: describePlan(t.impactBatFirstPlan), inline: true }, { name: '🎯 Plan B — If Bowling First', value: describePlan(t.impactBowlFirstPlan), inline: true });
+        if (impactView === 'TOSS') {
+            const rowTossBtns = new ActionRowBuilder().addComponents(new ButtonBuilder()
+                .setCustomId(`tacimpact_tab:BAT_FIRST:${team.id}:TOSS`)
+                .setLabel('Bat-First Plan')
+                .setEmoji('🏏')
+                .setStyle(scenario === 'BAT_FIRST' ? ButtonStyle.Primary : ButtonStyle.Secondary), new ButtonBuilder()
+                .setCustomId(`tacimpact_tab:BOWL_FIRST:${team.id}:TOSS`)
+                .setLabel('Bowl-First Plan')
+                .setEmoji('🎯')
+                .setStyle(scenario === 'BOWL_FIRST' ? ButtonStyle.Primary : ButtonStyle.Secondary), new ButtonBuilder()
+                .setCustomId(`tacimpact_mode:SUB:${team.id}:${scenario}`)
+                .setLabel('Impact Sub Setup')
+                .setEmoji('🔄')
+                .setStyle(ButtonStyle.Primary), new ButtonBuilder()
+                .setCustomId(`tacbtn:cycle_impact_tab:${team.id}:${scenario}:TOSS`)
+                .setLabel(`Fallback: ${impactShortLabel}`)
+                .setEmoji('🔁')
+                .setStyle(ButtonStyle.Secondary), new ButtonBuilder()
+                .setCustomId(`tacbtn:reset_toss_swap:${team.id}:${scenario}`)
+                .setLabel('Clear Toss Flip')
+                .setEmoji('🧹')
+                .setStyle(ButtonStyle.Danger)
+                .setDisabled(!curPlan.tossSwapInPlayerId && !curPlan.tossSwapOutPlayerId));
+            const nonXiPool = [
+                ...baseBenchPlayers.filter((p) => !xiSet.has(p.id)),
+                ...team.roster
+                    .filter((r) => !xiSet.has(r.playerId) && !baseBenchPlayers.some((b) => b.id === r.playerId))
+                    .sort((a, b) => b.player.overallRating - a.player.overallRating)
+                    .map((r) => r.player),
+            ].slice(0, 24);
+            const curTossIn = curPlan.tossSwapInPlayerId ? playerById.get(curPlan.tossSwapInPlayerId) : undefined;
+            const curTossOut = curPlan.tossSwapOutPlayerId ? playerById.get(curPlan.tossSwapOutPlayerId) : undefined;
+            const rowTossIn = new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
+                .setCustomId(`tacimpact:toss_in:${team.id}:${scenario}:TOSS`)
+                .setPlaceholder(`🟢 Toss Starter IN (${scenario === 'BAT_FIRST' ? 'Bat 1st' : 'Bowl 1st'}): ${curTossIn ? curTossIn.name : 'None (Use Base XI)'}`)
+                .addOptions([
+                {
+                    label: '❌ None — Keep Base Starting XI (No Toss Flip)',
+                    value: '__NONE__',
+                    description: 'Use your Base Playing XI without swapping at the Toss',
+                    default: !curTossIn,
+                },
+                ...nonXiPool.map((p) => ({
+                    label: `🟢 Start: ${p.name} (${p.isOverseas ? '✈️' : '🇮🇳'} • BAT ${p.battingOvr}/BWL ${p.bowlingOvr})`.slice(0, 95),
+                    value: p.id,
+                    description: `${baseBenchPlayers.some((b) => b.id === p.id) ? 'Impact Bench' : 'Reserve Squad'} • ${p.primaryRole} • OVR ${p.overallRating}`.slice(0, 95),
+                    default: curTossIn?.id === p.id,
+                })),
+            ]));
+            const rowTossOut = new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
+                .setCustomId(`tacimpact:toss_out:${team.id}:${scenario}:TOSS`)
+                .setPlaceholder(`🔴 Moves to Bench (${scenario === 'BAT_FIRST' ? 'Bat 1st' : 'Bowl 1st'}): ${curTossOut ? curTossOut.name : 'Pick XI Player'}`)
+                .addOptions([
+                {
+                    label: '❌ None — Clear Bench Swap',
+                    value: '__NONE__',
+                    description: 'Keep all Base XI players starting at the Toss',
+                    default: !curTossOut,
+                },
+                ...xiPlayers.slice(0, 24).map((p, i) => ({
+                    label: `🔴 Bench #${i + 1}: ${p.name} (${p.isOverseas ? '✈️' : '🇮🇳'} • BAT ${p.battingOvr}/BWL ${p.bowlingOvr})`.slice(0, 95),
+                    value: p.id,
+                    description: `Base XI #${i + 1} • ${p.primaryRole} • OVR ${p.overallRating}`.slice(0, 95),
+                    default: curTossOut?.id === p.id,
+                })),
+            ]));
+            return { embeds: [embed], components: [rowTossBtns, rowTossIn, rowTossOut, navRow] };
+        }
         const rowScenarioBtns = new ActionRowBuilder().addComponents(new ButtonBuilder()
-            .setCustomId(`tacimpact_tab:BAT_FIRST:${team.id}`)
+            .setCustomId(`tacimpact_tab:BAT_FIRST:${team.id}:SUB`)
             .setLabel('Bat-First Plan')
             .setEmoji('🏏')
             .setStyle(scenario === 'BAT_FIRST' ? ButtonStyle.Primary : ButtonStyle.Secondary), new ButtonBuilder()
-            .setCustomId(`tacimpact_tab:BOWL_FIRST:${team.id}`)
+            .setCustomId(`tacimpact_tab:BOWL_FIRST:${team.id}:SUB`)
             .setLabel('Bowl-First Plan')
             .setEmoji('🎯')
             .setStyle(scenario === 'BOWL_FIRST' ? ButtonStyle.Primary : ButtonStyle.Secondary), new ButtonBuilder()
+            .setCustomId(`tacimpact_mode:TOSS:${team.id}:${scenario}`)
+            .setLabel(tossHasSwap ? 'Toss XI Flip ✅' : 'Toss XI Flip')
+            .setEmoji('🪙')
+            .setStyle(tossHasSwap ? ButtonStyle.Success : ButtonStyle.Primary), new ButtonBuilder()
             .setCustomId(`tacbtn:impact_batpos:${team.id}:${scenario}`)
             .setLabel(curPlan.targetBatPos ? `Bat Slot: #${curPlan.targetBatPos}` : 'Bat Slot: Auto')
             .setEmoji('🔢')
             .setStyle(curPlan.targetBatPos ? ButtonStyle.Success : ButtonStyle.Secondary), new ButtonBuilder()
-            .setCustomId(`tacbtn:cycle_impact_tab:${team.id}:${scenario}`)
-            .setLabel(`Fallback: ${impactShortLabel}`)
-            .setEmoji('🔁')
-            .setStyle(ButtonStyle.Secondary), new ButtonBuilder()
             .setCustomId(`tacbtn:reset_impact:${team.id}:${scenario}`)
             .setLabel('Reset Plan')
             .setEmoji('🧹')
@@ -2149,7 +2249,7 @@ export async function buildTacticsMessagePayload(teamId, opts = {}) {
         const triggerOptions = [
             { label: '🤖 Smart Auto (Use Fallback Rule)', value: 'AUTO', desc: 'Follow Auto / Bat Deep / Extra Bowler dynamically' },
             { label: '🚀 Start of 2nd Innings (Before Ball 1)', value: 'INNINGS_2_START', desc: 'Ideal after batting/bowling 1st innings to flip XI role!' },
-            { label: '🏏 Innings 1 — Over 1 (Swap Before Ball 1)', value: 'INNINGS_1_OVER:1', desc: 'Introduce Impact Player immediately at match start' },
+            { label: '🏏 Innings 1 — Over 1 (Uses Sub at Ball 1!)', value: 'INNINGS_1_OVER:1', desc: 'WARNING: Uses your 1 sub immediately (prefer Toss XI Flip instead!)' },
             { label: '🏏 Innings 1 — Over 10 (Mid-Innings)', value: 'INNINGS_1_OVER:10', desc: 'Auto-trigger right before 1st innings Over 10' },
             { label: '🏏 Innings 1 — Over 14 (Death Push)', value: 'INNINGS_1_OVER:14', desc: 'Auto-trigger right before 1st innings Over 14' },
             { label: '🚨 Collapse Shield — At 3+ Wkts Down (Bat)', value: 'AT_WICKETS:3', desc: 'Bring Impact Batter immediately upon 3rd wicket' },
@@ -2160,7 +2260,7 @@ export async function buildTacticsMessagePayload(teamId, opts = {}) {
             { label: '🔢 Custom Innings & Exact Over (1–20)...', value: '__CUSTOM_OVER__', desc: 'Type any exact Over 1-20 & Innings 1 or 2 via popup' },
         ];
         const rowTrigger = new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
-            .setCustomId(`tacimpact:trigger:${team.id}:${scenario}`)
+            .setCustomId(`tacimpact:trigger:${team.id}:${scenario}:SUB`)
             .setPlaceholder(`⏱️ When to Trigger (${scenarioTitle})`)
             .addOptions(triggerOptions.map((o) => ({
             label: o.label,
@@ -2169,7 +2269,7 @@ export async function buildTacticsMessagePayload(teamId, opts = {}) {
             default: o.value === curTriggerToken,
         }))));
         const rowSubIn = new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
-            .setCustomId(`tacimpact:in:${team.id}:${scenario}`)
+            .setCustomId(`tacimpact:in:${team.id}:${scenario}:SUB`)
             .setPlaceholder(`🟢 Coming IN: ${curPlan.subInPlayerId ? playerById.get(curPlan.subInPlayerId)?.name || 'Bench Player' : 'Best Fit Auto'}`)
             .addOptions([
             {
@@ -2178,7 +2278,7 @@ export async function buildTacticsMessagePayload(teamId, opts = {}) {
                 description: 'Engine picks highest-rated legal bench fit for the moment',
                 default: !curPlan.subInPlayerId,
             },
-            ...benchPlayers.slice(0, 24).map((p) => ({
+            ...effBenchPlayers.slice(0, 24).map((p) => ({
                 label: `🟢 IN: ${p.name} (${p.isOverseas ? '✈️' : '🇮🇳'} • BAT ${p.battingOvr}/BWL ${p.bowlingOvr})`.slice(0, 95),
                 value: p.id,
                 description: `${p.primaryRole} • OVR ${p.overallRating}`.slice(0, 95),
@@ -2186,7 +2286,7 @@ export async function buildTacticsMessagePayload(teamId, opts = {}) {
             })),
         ]));
         const rowSubOut = new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
-            .setCustomId(`tacimpact:out:${team.id}:${scenario}`)
+            .setCustomId(`tacimpact:out:${team.id}:${scenario}:SUB`)
             .setPlaceholder(`🔴 Going OUT: ${curPlan.subOutPlayerId ? playerById.get(curPlan.subOutPlayerId)?.name || 'XI Player' : 'Auto Lowest Role Fit'}`)
             .addOptions([
             {
@@ -2195,7 +2295,7 @@ export async function buildTacticsMessagePayload(teamId, opts = {}) {
                 description: 'Automatically replaces lowest-impact unused batter / non-bowler',
                 default: !curPlan.subOutPlayerId,
             },
-            ...xiPlayers.slice(0, 24).map((p) => ({
+            ...effXiPlayers.slice(0, 24).map((p) => ({
                 label: `🔴 OUT: ${p.name} (${p.isOverseas ? '✈️' : '🇮🇳'} • BAT ${p.battingOvr}/BWL ${p.bowlingOvr})`.slice(0, 95),
                 value: p.id,
                 description: `${p.primaryRole} • OVR ${p.overallRating}`.slice(0, 95),

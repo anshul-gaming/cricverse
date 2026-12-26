@@ -45,6 +45,8 @@ export interface SituationalImpactPlan {
   subInPlayerId?: string;
   subOutPlayerId?: string;
   targetBatPos?: number | null;
+  tossSwapInPlayerId?: string;
+  tossSwapOutPlayerId?: string;
 }
 
 export interface BowlerTacticalPlan {
@@ -324,6 +326,11 @@ function sanitizeSituationalImpactPlan(raw: unknown): SituationalImpactPlan {
   const triggerWickets = Number.isInteger(rawWkts) ? Math.min(8, Math.max(1, rawWkts)) : base.triggerWickets;
   const subInPlayerId = typeof r.subInPlayerId === 'string' && r.subInPlayerId.trim() ? r.subInPlayerId.trim() : undefined;
   const subOutPlayerId = typeof r.subOutPlayerId === 'string' && r.subOutPlayerId.trim() ? r.subOutPlayerId.trim() : undefined;
+  const tossSwapInPlayerId =
+    typeof r.tossSwapInPlayerId === 'string' && r.tossSwapInPlayerId.trim() ? r.tossSwapInPlayerId.trim() : undefined;
+  const rawTossOut =
+    typeof r.tossSwapOutPlayerId === 'string' && r.tossSwapOutPlayerId.trim() ? r.tossSwapOutPlayerId.trim() : undefined;
+  const tossSwapOutPlayerId = rawTossOut && rawTossOut !== tossSwapInPlayerId ? rawTossOut : undefined;
   const rawBatPos = Number(r.targetBatPos);
   const targetBatPos =
     Number.isInteger(rawBatPos) && rawBatPos >= 1 && rawBatPos <= 11 ? rawBatPos : undefined;
@@ -336,6 +343,8 @@ function sanitizeSituationalImpactPlan(raw: unknown): SituationalImpactPlan {
     ...(subInPlayerId ? { subInPlayerId } : {}),
     ...(subOutPlayerId ? { subOutPlayerId } : {}),
     ...(targetBatPos ? { targetBatPos } : {}),
+    ...(tossSwapInPlayerId ? { tossSwapInPlayerId } : {}),
+    ...(tossSwapOutPlayerId ? { tossSwapOutPlayerId } : {}),
   };
 }
 
@@ -457,6 +466,127 @@ export function battingOrderScore(p: CricketPlayer): number {
     LOWER_ORDER: 15,
   };
   return (orderBase[p.battingOrderHint] ?? 50) * 10 + p.battingOvr;
+}
+
+/**
+ * Validates whether flipping a Starting XI player with a non-XI squad player after the toss
+ * obeys Starting XI uniqueness & league Overseas cap (maxXiOverseas — before any Impact Sub).
+ */
+export function validateTossSwapEligibility(opts: {
+  xiPlayers: CricketPlayer[];
+  subIn: CricketPlayer;
+  subOut: CricketPlayer;
+  teamCode?: string | null;
+}): { ok: boolean; error?: string } {
+  const outIdx = opts.xiPlayers.findIndex((p) => p.id === opts.subOut.id);
+  if (outIdx < 0) {
+    return {
+      ok: false,
+      error: `❌ **${opts.subOut.name}** is not in your Base Starting XI — only a current XI starter can move to the bench at the Toss.`,
+    };
+  }
+  if (opts.xiPlayers.some((p) => p.id === opts.subIn.id)) {
+    return {
+      ok: false,
+      error: `❌ **${opts.subIn.name}** is already in your Base Starting XI! Pick a bench/squad player to flip into the XI.`,
+    };
+  }
+  const league = getLeagueForTeamCode(opts.teamCode);
+  const inOs = isPlayerOverseasForLeague(opts.subIn.country, league.code);
+  if (inOs) {
+    const outOs = isPlayerOverseasForLeague(opts.subOut.country, league.code);
+    const curOs = opts.xiPlayers.filter((p) => isPlayerOverseasForLeague(p.country, league.code)).length;
+    const nextOs = curOs - (outOs ? 1 : 0) + 1;
+    if (nextOs > league.maxXiOverseas) {
+      return {
+        ok: false,
+        error:
+          `⚠️ **Starting XI Overseas Cap (${nextOs}/${league.maxXiOverseas}):** Putting ✈️ **${opts.subIn.name}** into your Starting XI at the Toss for **${opts.subOut.name}** would exceed **${league.maxXiOverseas} Overseas** in the XI!\n` +
+          `*(Swap an Overseas XI starter out instead, or save the 5th Overseas for your in-match **🔄 Impact Sub**!)*`,
+      };
+    }
+  }
+  return { ok: true };
+}
+
+/**
+ * Resolves the post-toss Starting XI & Impact Bench for a scenario (BAT_FIRST / BOWL_FIRST)
+ * by applying an optional free Toss XI Swap before Ball 1 without burning the match Impact Sub.
+ */
+export function resolveScenarioBaseSheet(opts: {
+  xiPlayers: CricketPlayer[];
+  benchPlayers: CricketPlayer[];
+  roster: RosterWithPlayer[];
+  plan?: SituationalImpactPlan | null;
+  teamCode?: string | null;
+}): {
+  xi: CricketPlayer[];
+  subs: CricketPlayer[];
+  tossSwapApplied: boolean;
+  tossIn?: CricketPlayer;
+  tossOut?: CricketPlayer;
+} {
+  const baseXi = [...opts.xiPlayers];
+  const baseSubs = [...opts.benchPlayers];
+  const plan = opts.plan;
+  if (!plan?.tossSwapInPlayerId || !plan?.tossSwapOutPlayerId) {
+    return { xi: baseXi, subs: baseSubs, tossSwapApplied: false };
+  }
+
+  const rosterById = new Map(opts.roster.map((r) => [r.playerId, r.player]));
+  const inPlayer = rosterById.get(plan.tossSwapInPlayerId);
+  const outPlayer = rosterById.get(plan.tossSwapOutPlayerId);
+  if (!inPlayer || !outPlayer) {
+    return { xi: baseXi, subs: baseSubs, tossSwapApplied: false };
+  }
+
+  const check = validateTossSwapEligibility({
+    xiPlayers: baseXi,
+    subIn: inPlayer,
+    subOut: outPlayer,
+    teamCode: opts.teamCode,
+  });
+  if (!check.ok) {
+    return { xi: baseXi, subs: baseSubs, tossSwapApplied: false };
+  }
+
+  const outIdx = baseXi.findIndex((p) => p.id === outPlayer.id);
+  const sameRoleSlot =
+    inPlayer.battingOrderHint === outPlayer.battingOrderHint ||
+    Math.abs(battingOrderScore(inPlayer) - battingOrderScore(outPlayer)) <= 150;
+
+  let nextXi: CricketPlayer[];
+  if (sameRoleSlot) {
+    nextXi = baseXi.map((p, i) => (i === outIdx ? inPlayer : p));
+  } else {
+    const withoutOut = baseXi.filter((_, i) => i !== outIdx);
+    const inScore = battingOrderScore(inPlayer);
+    let insertIdx = withoutOut.length;
+    for (let i = 0; i < withoutOut.length; i++) {
+      if (inScore > battingOrderScore(withoutOut[i])) {
+        insertIdx = i;
+        break;
+      }
+    }
+    nextXi = [...withoutOut];
+    nextXi.splice(insertIdx, 0, inPlayer);
+  }
+
+  const inSubIdx = baseSubs.findIndex((p) => p.id === inPlayer.id);
+  let nextSubs: CricketPlayer[];
+  if (inSubIdx >= 0) {
+    nextSubs = baseSubs.map((p, i) => (i === inSubIdx ? outPlayer : p));
+  } else {
+    nextSubs = [outPlayer, ...baseSubs.filter((p) => p.id !== outPlayer.id)].slice(0, 5);
+  }
+
+  return {
+    xi: nextXi,
+    subs: nextSubs,
+    tossSwapApplied: true,
+    tossIn: inPlayer,
+    tossOut: outPlayer,
+  };
 }
 
 export function buildAutoPlayingXi(
@@ -1206,6 +1336,9 @@ export async function setSituationalImpactPlan(
     clearSubIn?: boolean;
     clearSubOut?: boolean;
     clearBatPos?: boolean;
+    clearTossSwap?: boolean;
+    clearTossSwapIn?: boolean;
+    clearTossSwapOut?: boolean;
     reset?: boolean;
   }
 ): Promise<TeamTacticsConfig> {
@@ -1231,6 +1364,18 @@ export async function setSituationalImpactPlan(
     : patch.targetBatPos !== undefined
     ? patch.targetBatPos || undefined
     : prev.targetBatPos;
+  const tossSwapInPlayerId =
+    patch.clearTossSwap || patch.clearTossSwapIn
+      ? undefined
+      : patch.tossSwapInPlayerId !== undefined
+      ? patch.tossSwapInPlayerId || undefined
+      : prev.tossSwapInPlayerId;
+  const tossSwapOutPlayerId =
+    patch.clearTossSwap || patch.clearTossSwapOut
+      ? undefined
+      : patch.tossSwapOutPlayerId !== undefined
+      ? patch.tossSwapOutPlayerId || undefined
+      : prev.tossSwapOutPlayerId;
   const triggerMode = patch.triggerMode ?? prev.triggerMode;
   const nextPlan = sanitizeSituationalImpactPlan({
     enabled:
@@ -1242,6 +1387,8 @@ export async function setSituationalImpactPlan(
     subInPlayerId,
     subOutPlayerId,
     targetBatPos,
+    tossSwapInPlayerId,
+    tossSwapOutPlayerId,
   });
   return updateTeamTactics(teamId, { [key]: nextPlan });
 }
@@ -1268,6 +1415,8 @@ function retainRosterPlayersInSnapshot(
   for (const plan of [next.impactBatFirstPlan, next.impactBowlFirstPlan]) {
     if (plan.subInPlayerId && !rosterIds.has(plan.subInPlayerId)) delete plan.subInPlayerId;
     if (plan.subOutPlayerId && !rosterIds.has(plan.subOutPlayerId)) delete plan.subOutPlayerId;
+    if (plan.tossSwapInPlayerId && !rosterIds.has(plan.tossSwapInPlayerId)) delete plan.tossSwapInPlayerId;
+    if (plan.tossSwapOutPlayerId && !rosterIds.has(plan.tossSwapOutPlayerId)) delete plan.tossSwapOutPlayerId;
     if (plan.triggerMode === 'AUTO' && !plan.subInPlayerId && !plan.subOutPlayerId) {
       plan.enabled = false;
     }
@@ -1291,6 +1440,8 @@ function stripPlayersFromSnapshot(snap: TacticsPresetSnapshot, leavingIds: Set<s
   for (const plan of [snap.impactBatFirstPlan, snap.impactBowlFirstPlan]) {
     if (plan.subInPlayerId && leavingIds.has(plan.subInPlayerId)) delete plan.subInPlayerId;
     if (plan.subOutPlayerId && leavingIds.has(plan.subOutPlayerId)) delete plan.subOutPlayerId;
+    if (plan.tossSwapInPlayerId && leavingIds.has(plan.tossSwapInPlayerId)) delete plan.tossSwapInPlayerId;
+    if (plan.tossSwapOutPlayerId && leavingIds.has(plan.tossSwapOutPlayerId)) delete plan.tossSwapOutPlayerId;
     if (plan.triggerMode === 'AUTO' && !plan.subInPlayerId && !plan.subOutPlayerId) {
       plan.enabled = false;
     }

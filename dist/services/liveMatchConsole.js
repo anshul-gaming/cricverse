@@ -2,7 +2,7 @@ import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, EmbedB
 import { FIELD_PRESET_MAP, FIELD_PRESET_ORDER, BOWLING_LINE_MAP, BOWLING_LINE_ORDER, evaluateFieldAndLineTactics } from '../config/fieldPresets.js';
 import { renderCricketEventGif, renderFieldSettingMap } from '../renderers/cricketGifRenderer.js';
 import { getPowerplayOversCount, rollDrsDecisionOutcome } from './matchVariance.js';
-import { applyImpactSubstitutionNow, canIntroduceImpactSub, resolveLineup, } from './matchEngine.js';
+import { applyImpactSubstitutionNow, canIntroduceImpactSub, resolveLineupForSession, } from './matchEngine.js';
 import { hasTeamDuty } from './registrationService.js';
 import { resolvePlannedOverTactics, } from './squadService.js';
 import { defaultFallbackEmojiMap } from './formService.js';
@@ -95,7 +95,7 @@ export function buildPlayerConditionsEmbed(session) {
     const { homeTeam, awayTeam, conditionsByPlayerId, formEmojis } = session.controlState;
     const emojis = formEmojis || defaultFallbackEmojiMap();
     const formatTeamConds = (team) => {
-        const setup = resolveLineup(team);
+        const setup = resolveLineupForSession(team, session);
         return setup.xi
             .map((p, idx) => {
             const c = conditionsByPlayerId.get(p.id);
@@ -159,8 +159,8 @@ export async function postLiveManagerConsole(channel, session) {
     const { matchRunId, homeTeam, awayTeam, overridesByTeamId } = session.controlState;
     const homeOv = overridesByTeamId.get(homeTeam.id);
     const awayOv = overridesByTeamId.get(awayTeam.id);
-    const homeSetup = resolveLineup(homeTeam);
-    const awaySetup = resolveLineup(awayTeam);
+    const homeSetup = resolveLineupForSession(homeTeam, session);
+    const awaySetup = resolveLineupForSession(awayTeam, session);
     const fmtPlanBadge = (t) => {
         const customBowlers = Object.keys(t.bowlerPlans || {}).length;
         const schedOvers = Object.keys(t.overBowlerPlan || {}).length;
@@ -640,7 +640,7 @@ export async function handleLiveMatchInteraction(interaction) {
             await interaction.reply({ content: '⚠️ Team tactical state unavailable.', flags: MessageFlags.Ephemeral });
             return true;
         }
-        const setup = resolveLineup(team);
+        const setup = resolveLineupForSession(team, entry.session);
         const activeRt = entry.session.activeInningsRuntime;
         const activeBowlingXi = activeRt && activeRt.bowlingTeam.id === team.id ? activeRt.bowlingSquad : setup.xi;
         const nextOver = Math.min(ctrl.maxOversPerSide, Math.max(1, (ctrl.currentOver || 0) + 1));
@@ -719,7 +719,7 @@ export async function handleLiveMatchInteraction(interaction) {
             return true;
         }
         const ov = ctrl.overridesByTeamId.get(team.id);
-        const setup = resolveLineup(team);
+        const setup = resolveLineupForSession(team, entry.session);
         const activeRt = entry.session.activeInningsRuntime;
         const activeBowlingXi = activeRt && activeRt.bowlingTeam.id === team.id ? activeRt.bowlingSquad : setup.xi;
         const nextOver = Math.min(ctrl.maxOversPerSide, Math.max(1, (ctrl.currentOver || 0) + 1));
@@ -782,7 +782,7 @@ export async function handleLiveMatchInteraction(interaction) {
             await interaction.reply({ content: '❌ Only the bowling Franchise Coach / Admin can pick the next bowler.', flags: MessageFlags.Ephemeral });
             return true;
         }
-        const setup = resolveLineup(team);
+        const setup = resolveLineupForSession(team, entry.session);
         const activeRt = entry.session.activeInningsRuntime;
         const activeBowlingXi = activeRt && activeRt.bowlingTeam.id === team.id ? activeRt.bowlingSquad : setup.xi;
         const nextOver = Math.min(ctrl.maxOversPerSide, Math.max(1, (ctrl.currentOver || 0) + 1));

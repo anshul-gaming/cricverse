@@ -18,6 +18,7 @@ import {
   applyImpactSubstitutionNow,
   canIntroduceImpactSub,
   resolveLineup,
+  resolveLineupForSession,
   type DrsAppealCandidate,
   type MatchSessionRuntime,
   type TeamInput,
@@ -156,7 +157,7 @@ export function buildPlayerConditionsEmbed(session: MatchSessionRuntime): EmbedB
   const { homeTeam, awayTeam, conditionsByPlayerId, formEmojis } = session.controlState;
   const emojis = formEmojis || defaultFallbackEmojiMap();
   const formatTeamConds = (team: TeamInput) => {
-    const setup = resolveLineup(team);
+    const setup = resolveLineupForSession(team, session);
     return setup.xi
       .map((p, idx) => {
         const c = conditionsByPlayerId.get(p.id);
@@ -247,8 +248,8 @@ export async function postLiveManagerConsole(
   const { matchRunId, homeTeam, awayTeam, overridesByTeamId } = session.controlState;
   const homeOv = overridesByTeamId.get(homeTeam.id)!;
   const awayOv = overridesByTeamId.get(awayTeam.id)!;
-  const homeSetup = resolveLineup(homeTeam);
-  const awaySetup = resolveLineup(awayTeam);
+  const homeSetup = resolveLineupForSession(homeTeam, session);
+  const awaySetup = resolveLineupForSession(awayTeam, session);
   const fmtPlanBadge = (t: ReturnType<typeof resolveLineup>['tactics']) => {
     const customBowlers = Object.keys(t.bowlerPlans || {}).length;
     const schedOvers = Object.keys(t.overBowlerPlan || {}).length;
@@ -853,7 +854,7 @@ export async function handleLiveMatchInteraction(
       await interaction.reply({ content: '⚠️ Team tactical state unavailable.', flags: MessageFlags.Ephemeral });
       return true;
     }
-    const setup = resolveLineup(team);
+    const setup = resolveLineupForSession(team, entry.session);
     const activeRt = entry.session.activeInningsRuntime;
     const activeBowlingXi =
       activeRt && activeRt.bowlingTeam.id === team.id ? activeRt.bowlingSquad : setup.xi;
@@ -941,7 +942,7 @@ export async function handleLiveMatchInteraction(
       return true;
     }
     const ov = ctrl.overridesByTeamId.get(team.id);
-    const setup = resolveLineup(team);
+    const setup = resolveLineupForSession(team, entry.session);
     const activeRt = entry.session.activeInningsRuntime;
     const activeBowlingXi =
       activeRt && activeRt.bowlingTeam.id === team.id ? activeRt.bowlingSquad : setup.xi;
@@ -1015,7 +1016,7 @@ export async function handleLiveMatchInteraction(
       await interaction.reply({ content: '❌ Only the bowling Franchise Coach / Admin can pick the next bowler.', flags: MessageFlags.Ephemeral });
       return true;
     }
-    const setup = resolveLineup(team);
+    const setup = resolveLineupForSession(team, entry.session);
     const activeRt = entry.session.activeInningsRuntime;
     const activeBowlingXi =
       activeRt && activeRt.bowlingTeam.id === team.id ? activeRt.bowlingSquad : setup.xi;

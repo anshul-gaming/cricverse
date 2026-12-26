@@ -19,7 +19,7 @@ import { buildAuctionHelperMessagePayload, } from '../services/auctionAiHelperSe
 import { respondToPlayerTrade } from '../services/tradeService.js';
 import { handleLiveMatchInteraction } from '../services/liveMatchConsole.js';
 import { renderFieldSettingMap } from '../renderers/cricketGifRenderer.js';
-import { assignBowlerToOvers, assignTeamLeadershipRole, autoConfigurePlayingXi, buildAutoPlayingXi, deleteTacticsPreset, loadTacticsPreset, parseJsonIdList, parseTeamTactics, renameTacticsPreset, reorderPlayingXiPlayer, resetTeamTacticsToDefault, resolveAuthorizedTeam, resolvePlannedOverTactics, saveTacticsPreset, setBatterTacticalPlan, setBowlerTacticalPlan, setImpactSubsFromIds, setOppositionMatchupPlan, setPlayingXiFromIds, setSituationalImpactPlan, swapPlayingXiPlayers, updateTeamTactics, } from '../services/squadService.js';
+import { assignBowlerToOvers, assignTeamLeadershipRole, autoConfigurePlayingXi, buildAutoPlayingXi, deleteTacticsPreset, loadTacticsPreset, parseJsonIdList, parseTeamTactics, renameTacticsPreset, reorderPlayingXiPlayer, resetTeamTacticsToDefault, resolveAuthorizedTeam, resolvePlannedOverTactics, saveTacticsPreset, setBatterTacticalPlan, setBowlerTacticalPlan, setImpactSubsFromIds, setOppositionMatchupPlan, setPlayingXiFromIds, setSituationalImpactPlan, swapPlayingXiPlayers, updateTeamTactics, validateTossSwapEligibility, } from '../services/squadService.js';
 import { cancelFacilitySession, hydrateRosterWithBoosts, startMedicalSession, startTrainingSession, } from '../services/facilityService.js';
 import { buildCoManagerPanelPayload, buildLineupBuilderPayload, buildLineupCardPayload, buildMedicalRoomPayload, buildTacticsMessagePayload, buildTrainingRoomPayload, cmdCoManagerAdvisor, cmdCoManagerAssign, cmdCoManagerLeave, cmdCoManagerPanel, cmdCoManagerRemove, cmdCoManagerWork, cmdForm, cmdGuide, cmdHelp, cmdIconBoard, cmdIconList, cmdIconPick, cmdIconRelease, cmdIconToggle, cmdLeagueAutoUnlock, cmdLeagueList, cmdLeagueSetup, cmdLeagueSwitch, cmdLeagueUnlock, cmdLineupAuto, cmdLineupBuilder, cmdLineupLeadership, cmdLineupSet, cmdLineupView, cmdMedicalRoom, cmdPlayerSearch, cmdPlayerView, cmdRegister, cmdRelease, cmdRetain, cmdRetainables, cmdRetentionsList, cmdSetup, cmdSquad, cmdStaffDirectory, cmdTactics, cmdTrainingRoom, cmdAnalyzer, cmdTeamInfo, cmdTeams, cmdTradeList, cmdTradePropose, cmdTradeRespond, computeBalancedOverBowlerPlan, } from '../handlers/leagueHandlers.js';
 import { buildMatchdaySchedulePayload, buildTeamFixturesPayload, cmdAuctionBidder, cmdAuctionCallPlayer, cmdAuctionContinue, cmdAuctionHelper, cmdAuctionNext, cmdAuctionNominate, cmdAuctionPause, cmdAuctionPick, cmdAuctionPoolMode, cmdAuctionPools, cmdAuctionRoomLock, cmdAuctionRtm, cmdAuctionSneakPeek, cmdAuctionSold, cmdAuctionStart, cmdAuctionStatus, cmdAuctionStop, cmdAuctionTimer, cmdAuctionUnsold, cmdBid, cmdCaps, cmdFantasyLb, cmdFantasyMy, cmdFantasyPick, cmdH2H, cmdLineupLock, cmdMatchFriendly, cmdMatchScorecard, cmdMatchSim, cmdMatchSimMatchday, cmdMatchStop, cmdMatchdayDigest, cmdOdds, cmdPredictLeaderboard, cmdPredictPlace, cmdPredictWallet, cmdQuiz, cmdRecords, cmdScheduleAutopilot, cmdScheduleAutoSeason, cmdScheduleBracket, cmdScheduleCalendar, cmdScheduleGenerate, cmdScheduleGroups, cmdScheduleList, cmdSchedulePlayoffs, cmdSchedulePostpone, cmdScheduleSetGroup, cmdScheduleSetTime, cmdStandings, cmdSuperOver, cmdChallenge, cmdDaily, } from '../handlers/auctionAndMatchHandlers.js';
@@ -1694,7 +1694,12 @@ export async function onInteractionCreate(interaction) {
                 }
                 return;
             }
-            if ((parts[0] === 'tacnav' || parts[0] === 'tacphase' || parts[0] === 'tacimpact_tab' || parts[0] === 'tacbtn') && interaction.guildId) {
+            if ((parts[0] === 'tacnav' ||
+                parts[0] === 'tacphase' ||
+                parts[0] === 'tacimpact_tab' ||
+                parts[0] === 'tacimpact_mode' ||
+                parts[0] === 'tacbtn') &&
+                interaction.guildId) {
                 const sub = parts[1];
                 const teamId = parts[2];
                 if (parts[0] === 'tacbtn' && sub === 'rename_preset') {
@@ -1763,7 +1768,23 @@ export async function onInteractionCreate(interaction) {
                     return;
                 }
                 if (parts[0] === 'tacimpact_tab') {
-                    const payload = await buildTacticsMessagePayload(teamId, { tab: 'IMPACT', impactScenario: sub });
+                    const impactView = parts[3] || 'SUB';
+                    const payload = await buildTacticsMessagePayload(teamId, {
+                        tab: 'IMPACT',
+                        impactScenario: sub,
+                        impactView,
+                    });
+                    await interaction.editReply(payload);
+                    return;
+                }
+                if (parts[0] === 'tacimpact_mode') {
+                    const impactView = sub || 'SUB';
+                    const scenario = parts[3] || 'BAT_FIRST';
+                    const payload = await buildTacticsMessagePayload(teamId, {
+                        tab: 'IMPACT',
+                        impactScenario: scenario,
+                        impactView,
+                    });
                     await interaction.editReply(payload);
                     return;
                 }
@@ -1796,7 +1817,12 @@ export async function onInteractionCreate(interaction) {
                     const storedXiIds = parseJsonIdList(team.playingXiJson);
                     const autoPick = buildAutoPlayingXi(team.roster);
                     const xiSet = new Set(storedXiIds.length >= 11 ? storedXiIds.slice(0, 11) : autoPick.xi.map((p) => p.id));
-                    const plannedSubBowlerIds = new Set([tNow.impactBatFirstPlan.subInPlayerId, tNow.impactBowlFirstPlan.subInPlayerId].filter(Boolean));
+                    const plannedSubBowlerIds = new Set([
+                        tNow.impactBatFirstPlan.subInPlayerId,
+                        tNow.impactBowlFirstPlan.subInPlayerId,
+                        tNow.impactBatFirstPlan.tossSwapInPlayerId,
+                        tNow.impactBowlFirstPlan.tossSwapInPlayerId,
+                    ].filter(Boolean));
                     const xiRoster = team.roster.filter((r) => xiSet.has(r.playerId) || plannedSubBowlerIds.has(r.playerId));
                     const primaryBowlers = xiRoster
                         .filter((r) => r.player.bowlingOvr >= 48 || r.player.primaryRole === 'BOWLER' || r.player.primaryRole === 'ALL_ROUNDER')
@@ -1855,11 +1881,24 @@ export async function onInteractionCreate(interaction) {
                     await updateTeamTactics(teamId, { impactSubMode: nextMode });
                     if (sub === 'cycle_impact_tab') {
                         const scenario = parts[3] || 'BAT_FIRST';
-                        await interaction.editReply(await buildTacticsMessagePayload(teamId, { tab: 'IMPACT', impactScenario: scenario }));
+                        const impactView = parts[4] || 'SUB';
+                        await interaction.editReply(await buildTacticsMessagePayload(teamId, { tab: 'IMPACT', impactScenario: scenario, impactView }));
                     }
                     else {
                         await interaction.editReply(await buildTacticsMessagePayload(teamId, { tab: 'MAIN' }));
                     }
+                    return;
+                }
+                if (sub === 'reset_toss_swap') {
+                    const scenario = parts[3] || 'BAT_FIRST';
+                    const tPrev = parseTeamTactics(team.tacticsJson);
+                    const prevPlan = scenario === 'BAT_FIRST' ? tPrev.impactBatFirstPlan : tPrev.impactBowlFirstPlan;
+                    await setSituationalImpactPlan(teamId, scenario, {
+                        clearTossSwap: true,
+                        clearSubIn: Boolean(prevPlan.subInPlayerId && prevPlan.subInPlayerId === prevPlan.tossSwapOutPlayerId),
+                        clearSubOut: Boolean(prevPlan.subOutPlayerId && prevPlan.subOutPlayerId === prevPlan.tossSwapInPlayerId),
+                    });
+                    await interaction.editReply(await buildTacticsMessagePayload(teamId, { tab: 'IMPACT', impactScenario: scenario, impactView: 'TOSS' }));
                     return;
                 }
                 if (sub === 'reset_impact') {
@@ -2329,8 +2368,9 @@ export async function onInteractionCreate(interaction) {
                 if (!team)
                     return;
                 if (parts[0] === 'tacimpact') {
-                    const kind = parts[1]; // 'trigger' | 'in' | 'out'
+                    const kind = parts[1]; // 'trigger' | 'in' | 'out' | 'toss_in' | 'toss_out'
                     const scenario = parts[3] || 'BAT_FIRST';
+                    const impactView = parts[4] === 'TOSS' || kind === 'toss_in' || kind === 'toss_out' ? 'TOSS' : 'SUB';
                     const val = interaction.values[0];
                     if (kind === 'trigger' && val === '__CUSTOM_OVER__') {
                         const modal = new ModalBuilder()
@@ -2354,7 +2394,50 @@ export async function onInteractionCreate(interaction) {
                         await interaction.showModal(modal);
                         return;
                     }
-                    if (kind === 'trigger') {
+                    if (kind === 'toss_in' || kind === 'toss_out') {
+                        const tCur = parseTeamTactics(team.tacticsJson);
+                        const prevPlan = scenario === 'BAT_FIRST' ? tCur.impactBatFirstPlan : tCur.impactBowlFirstPlan;
+                        if (val === '__NONE__') {
+                            await setSituationalImpactPlan(teamId, scenario, {
+                                ...(kind === 'toss_in' ? { clearTossSwapIn: true } : { clearTossSwapOut: true }),
+                            });
+                        }
+                        else {
+                            const nextInId = kind === 'toss_in' ? val : prevPlan.tossSwapInPlayerId;
+                            const nextOutId = kind === 'toss_out' ? val : prevPlan.tossSwapOutPlayerId;
+                            if (nextInId && nextOutId) {
+                                const storedXiIds = parseJsonIdList(team.playingXiJson);
+                                const autoPick = buildAutoPlayingXi(team.roster, team.code);
+                                const baseXiIds = storedXiIds.length >= 11 ? storedXiIds.slice(0, 11) : autoPick.xi.map((p) => p.id);
+                                const pMap = new Map(team.roster.map((r) => [r.playerId, r.player]));
+                                const baseXiPlayers = baseXiIds
+                                    .map((id) => pMap.get(id))
+                                    .filter((p) => Boolean(p));
+                                const inP = pMap.get(nextInId);
+                                const outP = pMap.get(nextOutId);
+                                if (!inP || !outP) {
+                                    await interaction.followUp({ content: '❌ Selected player not found on this squad.', ephemeral: true }).catch(() => { });
+                                    return;
+                                }
+                                const check = validateTossSwapEligibility({
+                                    xiPlayers: baseXiPlayers,
+                                    subIn: inP,
+                                    subOut: outP,
+                                    teamCode: team.code,
+                                });
+                                if (!check.ok) {
+                                    await interaction.followUp({ content: check.error || '❌ Invalid Toss XI Swap.', ephemeral: true }).catch(() => { });
+                                    return;
+                                }
+                            }
+                            await setSituationalImpactPlan(teamId, scenario, {
+                                ...(kind === 'toss_in' ? { tossSwapInPlayerId: val } : { tossSwapOutPlayerId: val }),
+                                clearSubIn: Boolean(kind === 'toss_in' && prevPlan.subInPlayerId === val),
+                                clearSubOut: Boolean(kind === 'toss_out' && prevPlan.subOutPlayerId === val),
+                            });
+                        }
+                    }
+                    else if (kind === 'trigger') {
                         if (val === 'AUTO' || val === 'INNINGS_2_START') {
                             await setSituationalImpactPlan(teamId, scenario, {
                                 enabled: val !== 'AUTO',
@@ -2386,7 +2469,7 @@ export async function onInteractionCreate(interaction) {
                     else if (kind === 'out') {
                         await setSituationalImpactPlan(teamId, scenario, val === '__AUTO__' ? { clearSubOut: true } : { enabled: true, subOutPlayerId: val });
                     }
-                    await interaction.editReply(await buildTacticsMessagePayload(teamId, { tab: 'IMPACT', impactScenario: scenario }));
+                    await interaction.editReply(await buildTacticsMessagePayload(teamId, { tab: 'IMPACT', impactScenario: scenario, impactView }));
                     return;
                 }
                 if (parts[0] === 'tacsel') {
