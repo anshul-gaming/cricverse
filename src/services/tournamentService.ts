@@ -13,6 +13,7 @@ import { FIELD_PRESET_MAP, BOWLING_LINE_MAP, type FieldPresetKey } from '../conf
 import { PITCH_DESCRIPTIONS } from '../config/constants.js';
 import { resolveTeamCode, type PitchType } from '../config/teams.js';
 import { computeNetRunRate, formatNrr, formatOversFromBalls } from '../utils/formatters.js';
+import { logger } from '../utils/logger.js';
 import { autoConfigurePlayingXi, parseJsonIdList, resolveTeamXiAndSubs } from './squadService.js';
 import { hydrateRosterWithBoosts, resolveAndPreemptFacilitiesForMatch } from './facilityService.js';
 import { renderIplFixturesOrResultsCard } from '../renderers/tableAndFixturesRenderer.js';
@@ -879,6 +880,7 @@ export function buildMatchResultEmbed(opts: {
     `${f.weatherLabel}${sim.dewActive ? ' • 💧 Dew Active' : ''} • 🧑‍⚖️ Umpire: **${f.umpire}**`,
     `📊 **80% Stats / 20% Factors:** ${homeTeam.code} XI **${f.homeAvgOvr}** (${f.homeFormTag}) vs ${awayTeam.code} XI **${f.awayAvgOvr}** (${f.awayFormTag})`,
     `🪙 **Toss:** ${tossTeamCode} won & chose to **${sim.tossDecision.toLowerCase()}**`,
+    ...(sim.dlsRevisedTarget ? [`🌧️ **DLS Revised Target:** **${sim.dlsRevisedTarget} runs** (${sim.maxOversPerSide ?? 20} overs)`] : []),
     '',
     `🏆 **${winnerEmoji} ${sim.winnerTeamName} ${sim.winMargin}!**`,
   ];
@@ -906,6 +908,178 @@ export function buildMatchResultEmbed(opts: {
     )
     .setFooter({ text: 'CricVerse • Ball-by-Ball Match Engine' })
     .setTimestamp();
+}
+
+/**
+ * Computes ICC/IPL NRR contributions for both innings, crediting Team 1 with DLS Par Score
+ * over the reduced overs quota whenever 2nd-innings rain alters the target.
+ */
+export function computeMatchNrrContribution(opts: {
+  innings1: { battingTeamId: string; runs: number; wickets: number; balls: number };
+  innings2: { battingTeamId: string; runs: number; wickets: number; balls: number };
+  dlsRevisedTarget?: number | null;
+  maxOversPerSide?: number | null;
+}): {
+  firstBatRuns: number;
+  firstBatBalls: number;
+  secondBatRuns: number;
+  secondBatBalls: number;
+} {
+  const maxOv = Math.max(1, Math.min(20, Number(opts.maxOversPerSide || 20)));
+  const quotaBalls = maxOv * 6;
+  const hasDls = opts.dlsRevisedTarget !== null && opts.dlsRevisedTarget !== undefined && opts.dlsRevisedTarget > 0;
+  const firstBatRuns = hasDls ? Math.max(0, opts.dlsRevisedTarget! - 1) : opts.innings1.runs;
+  const firstBatBalls = hasDls
+    ? quotaBalls
+    : opts.innings1.wickets >= 10
+    ? quotaBalls
+    : Math.min(quotaBalls, Math.max(1, opts.innings1.balls));
+  const secondBatRuns = opts.innings2.runs;
+  const secondBatBalls =
+    opts.innings2.wickets >= 10 ? quotaBalls : Math.min(quotaBalls, Math.max(1, opts.innings2.balls));
+  return { firstBatRuns, firstBatBalls, secondBatRuns, secondBatBalls };
+}
+
+/**
+ * Rebuilds all FranchiseTeam league standings, points, NRR totals, and W/L form strictly
+ * from completed LEAGUE fixtures (up to `maxMatchday` if specified).
+ */
+export async function recalculateSeasonStandingsFromFixtures(
+  seasonId: string,
+  opts?: { maxMatchday?: number }
+): Promise<number> {
+  const [teams, fixtures] = await Promise.all([
+    prisma.franchiseTeam.findMany({ where: { seasonId }, select: { id: true } }),
+    prisma.matchFixture.findMany({
+      where: {
+        seasonId,
+        status: 'COMPLETED',
+        ...(opts?.maxMatchday ? { matchday: { lte: opts.maxMatchday } } : {}),
+      },
+      orderBy: { matchNumber: 'asc' },
+      select: {
+        stage: true,
+        homeTeamId: true,
+        awayTeamId: true,
+        winnerTeamId: true,
+        homeRuns: true,
+        homeWickets: true,
+        awayRuns: true,
+        awayWickets: true,
+        scorecardJson: true,
+      },
+    }),
+  ]);
+
+  const acc = new Map(
+    teams.map((t) => [
+      t.id,
+      {
+        played: 0,
+        won: 0,
+        lost: 0,
+        tied: 0,
+        noResult: 0,
+        points: 0,
+        runsScored: 0,
+        ballsFaced: 0,
+        runsConceded: 0,
+        ballsBowled: 0,
+        form: [] as string[],
+      },
+    ])
+  );
+
+  for (const fx of fixtures) {
+    if (!isLeagueStage(fx.stage)) continue;
+    const h = acc.get(fx.homeTeamId);
+    const a = acc.get(fx.awayTeamId);
+    if (!h || !a) continue;
+
+    let sc: any = null;
+    try {
+      sc = fx.scorecardJson ? JSON.parse(fx.scorecardJson) : null;
+    } catch {}
+
+    const i1 = sc?.innings1;
+    const i2 = sc?.innings2;
+    let homeRuns = fx.homeRuns ?? 0;
+    let homeBalls = 120;
+    let awayRuns = fx.awayRuns ?? 0;
+    let awayBalls = 120;
+
+    if (i1 && i2) {
+      const nrr = computeMatchNrrContribution({
+        innings1: i1,
+        innings2: i2,
+        dlsRevisedTarget: sc?.dlsRevisedTarget ?? null,
+        maxOversPerSide: sc?.maxOversPerSide ?? 20,
+      });
+      if (i1.battingTeamId === fx.homeTeamId) {
+        homeRuns = nrr.firstBatRuns;
+        homeBalls = nrr.firstBatBalls;
+        awayRuns = nrr.secondBatRuns;
+        awayBalls = nrr.secondBatBalls;
+      } else {
+        awayRuns = nrr.firstBatRuns;
+        awayBalls = nrr.firstBatBalls;
+        homeRuns = nrr.secondBatRuns;
+        homeBalls = nrr.secondBatBalls;
+      }
+    }
+
+    const homeWon = fx.winnerTeamId === fx.homeTeamId;
+    const awayWon = fx.winnerTeamId === fx.awayTeamId;
+    h.played += 1;
+    a.played += 1;
+    if (homeWon) {
+      h.won += 1;
+      h.points += 2;
+      h.form.push('W');
+      a.lost += 1;
+      a.form.push('L');
+    } else if (awayWon) {
+      a.won += 1;
+      a.points += 2;
+      a.form.push('W');
+      h.lost += 1;
+      h.form.push('L');
+    } else {
+      h.noResult += 1;
+      a.noResult += 1;
+      h.points += 1;
+      a.points += 1;
+    }
+
+    h.runsScored += homeRuns;
+    h.ballsFaced += homeBalls;
+    h.runsConceded += awayRuns;
+    h.ballsBowled += awayBalls;
+    a.runsScored += awayRuns;
+    a.ballsFaced += awayBalls;
+    a.runsConceded += homeRuns;
+    a.ballsBowled += homeBalls;
+  }
+
+  for (const [teamId, s] of acc.entries()) {
+    await prisma.franchiseTeam.update({
+      where: { id: teamId },
+      data: {
+        played: s.played,
+        won: s.won,
+        lost: s.lost,
+        tied: s.tied,
+        noResult: s.noResult,
+        points: s.points,
+        runsScored: s.runsScored,
+        ballsFaced: s.ballsFaced,
+        runsConceded: s.runsConceded,
+        ballsBowled: s.ballsBowled,
+        formJson: JSON.stringify(s.form.slice(-5)),
+      },
+    });
+  }
+  return acc.size;
 }
 
 async function persistMatchOutcome(opts: {
@@ -947,6 +1121,8 @@ async function persistMatchOutcome(opts: {
           scorecardJson: JSON.stringify({
             innings1: sim.innings1,
             innings2: sim.innings2,
+            dlsRevisedTarget: sim.dlsRevisedTarget ?? null,
+            maxOversPerSide: sim.maxOversPerSide ?? 20,
             superOverNote: sim.superOverNote || null,
             tacticalMeta: sim.tacticalMeta || null,
           }),
@@ -961,7 +1137,26 @@ async function persistMatchOutcome(opts: {
     await Promise.all([
       (async () => {
         if (!isLeagueStage(opts.stage)) return;
-        const updateTeamRecord = (team: TeamInput, batInn: InningsResult, bowlInn: InningsResult, won: boolean) => {
+        const nrr = computeMatchNrrContribution({
+          innings1: sim.innings1,
+          innings2: sim.innings2,
+          dlsRevisedTarget: sim.dlsRevisedTarget ?? null,
+          maxOversPerSide: sim.maxOversPerSide ?? 20,
+        });
+        const homeBattedFirst = sim.innings1.battingTeamId === homeTeam.id;
+        const homeScoredRuns = homeBattedFirst ? nrr.firstBatRuns : nrr.secondBatRuns;
+        const homeScoredBalls = homeBattedFirst ? nrr.firstBatBalls : nrr.secondBatBalls;
+        const awayScoredRuns = homeBattedFirst ? nrr.secondBatRuns : nrr.firstBatRuns;
+        const awayScoredBalls = homeBattedFirst ? nrr.secondBatBalls : nrr.firstBatBalls;
+
+        const updateTeamRecord = (
+          team: TeamInput,
+          runsFor: number,
+          ballsFor: number,
+          runsAgainst: number,
+          ballsAgainst: number,
+          won: boolean
+        ) => {
           const formArr: string[] = (() => {
             try {
               return JSON.parse(team.formJson);
@@ -970,8 +1165,6 @@ async function persistMatchOutcome(opts: {
             }
           })();
           formArr.push(won ? 'W' : 'L');
-          const nrrBallsFaced = batInn.wickets >= 10 ? 120 : batInn.balls;
-          const nrrBallsBowled = bowlInn.wickets >= 10 ? 120 : bowlInn.balls;
           return tx.franchiseTeam.update({
             where: { id: team.id },
             data: {
@@ -979,19 +1172,17 @@ async function persistMatchOutcome(opts: {
               won: { increment: won ? 1 : 0 },
               lost: { increment: won ? 0 : 1 },
               points: { increment: won ? 2 : 0 },
-              runsScored: { increment: batInn.runs },
-              ballsFaced: { increment: nrrBallsFaced },
-              runsConceded: { increment: bowlInn.runs },
-              ballsBowled: { increment: nrrBallsBowled },
+              runsScored: { increment: runsFor },
+              ballsFaced: { increment: ballsFor },
+              runsConceded: { increment: runsAgainst },
+              ballsBowled: { increment: ballsAgainst },
               formJson: JSON.stringify(formArr.slice(-5)),
             },
           });
         };
-        const homeBat = sim.innings1.battingTeamId === homeTeam.id ? sim.innings1 : sim.innings2;
-        const awayBat = sim.innings1.battingTeamId === awayTeam.id ? sim.innings1 : sim.innings2;
         await Promise.all([
-          updateTeamRecord(homeTeam, homeBat, awayBat, sim.winnerTeamId === homeTeam.id),
-          updateTeamRecord(awayTeam, awayBat, homeBat, sim.winnerTeamId === awayTeam.id),
+          updateTeamRecord(homeTeam, homeScoredRuns, homeScoredBalls, awayScoredRuns, awayScoredBalls, sim.winnerTeamId === homeTeam.id),
+          updateTeamRecord(awayTeam, awayScoredRuns, awayScoredBalls, homeScoredRuns, homeScoredBalls, sim.winnerTeamId === awayTeam.id),
         ]);
       })(),
     ]);
@@ -3582,7 +3773,9 @@ export async function runScheduledOrFriendlyMatch(opts: {
         stage,
         matchday: fixture?.matchday ?? 1,
         winnerTeamId: sim.winnerTeamId,
-      }).catch(() => {});
+      }).catch((err) => {
+        logger.warn({ err, seasonId: opts.seasonId, matchday: fixture?.matchday }, 'Post-matchday report hook failed');
+      });
       if (!opts.skipCalendarSync) {
         await publishSeasonCalendarToChannel(opts.client, guildId, opts.seasonId).catch(() => {});
       }
@@ -3665,7 +3858,9 @@ export async function runScheduledOrFriendlyMatch(opts: {
       stage,
       matchday: fixture?.matchday ?? 1,
       winnerTeamId: sim.winnerTeamId,
-    }).catch(() => {});
+    }).catch((err) => {
+      logger.warn({ err, seasonId: opts.seasonId, matchday: fixture?.matchday }, 'Post-matchday report hook failed');
+    });
     if (!opts.skipCalendarSync) {
       await publishSeasonCalendarToChannel(opts.client, guildId, opts.seasonId).catch(() => {});
     }

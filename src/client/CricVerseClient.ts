@@ -18,8 +18,8 @@ export class CricVerseClient extends Client {
         ],
         partials: [Partials.Message, Partials.Channel, Partials.Reaction],
         rest: {
-          timeout: 15_000,
-          retries: 1,
+          timeout: 45_000,
+          retries: 2,
         },
         makeCache: Options.cacheWithLimits({
           ...Options.DefaultMakeCacheSettings,
