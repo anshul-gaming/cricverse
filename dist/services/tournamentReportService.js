@@ -1,5 +1,6 @@
 import { AttachmentBuilder, EmbedBuilder, } from 'discord.js';
 import { prisma } from '../database/prisma.js';
+import { logger } from '../utils/logger.js';
 import { computeNetRunRate, formatNrr } from '../utils/formatters.js';
 import { renderIplPlayerStatsCard } from '../renderers/statsAndPlayerRenderer.js';
 import { renderIplTableCard } from '../renderers/tableAndFixturesRenderer.js';
@@ -521,6 +522,145 @@ export async function buildMatchdayDigestAndPotd(seasonId, matchday, variantRaw)
     }
     return { digestEmbed, newspaperPng, potdEmbed, potdPng };
 }
+export async function postMatchdayStandingsAndDigest(opts) {
+    const [cfg, season] = await Promise.all([
+        prisma.guildConfig.findUnique({ where: { guildId: opts.guildId } }),
+        prisma.leagueSeason.findUnique({ where: { id: opts.seasonId } }),
+    ]);
+    if (!season)
+        return { standingsPosted: false, digestPosted: false };
+    const [standingsCh, announcementsCh] = await Promise.all([
+        resolveChannelByIdOrSlugs(opts.client, opts.guildId, season.standingsChannelId || cfg?.standingsChannelId, ['points-table-and-caps', 'points-table']),
+        resolveChannelByIdOrSlugs(opts.client, opts.guildId, cfg?.announcementChannelId, ['announcements']),
+    ]);
+    let standingsPosted = false;
+    let digestPosted = false;
+    const [teams, awards, digest] = await Promise.all([
+        prisma.franchiseTeam.findMany({ where: { seasonId: opts.seasonId } }),
+        computeExpandedSeasonAwards(opts.seasonId),
+        opts.skipDigest ? Promise.resolve(null) : buildMatchdayDigestAndPotd(opts.seasonId, opts.matchday),
+    ]);
+    if (!opts.skipStandings) {
+        if (!standingsCh) {
+            logger.warn({ guildId: opts.guildId, seasonId: opts.seasonId, matchday: opts.matchday }, 'Standings channel not found; skipped points table post');
+        }
+        else {
+            const mappedRows = teams
+                .map((t) => ({
+                code: t.code,
+                name: t.name,
+                logoUrl: t.logoUrl,
+                leagueGroup: t.leagueGroup,
+                played: t.played,
+                won: t.won,
+                lost: t.lost,
+                points: t.points,
+                nrr: computeNetRunRate(t.runsScored, t.ballsFaced, t.runsConceded, t.ballsBowled),
+                nrrLabel: formatNrr(computeNetRunRate(t.runsScored, t.ballsFaced, t.runsConceded, t.ballsBowled)),
+                form: parseFormList(t.formJson),
+            }))
+                .sort((a, b) => b.points - a.points || b.nrr - a.nrr || b.won - a.won || a.code.localeCompare(b.code));
+            const g1 = mappedRows.filter((r) => r.leagueGroup === 'G1');
+            const g2 = mappedRows.filter((r) => r.leagueGroup === 'G2');
+            const tablePng = await renderIplTableCard(season.name, mappedRows, g1.length > 0 && g2.length > 0 ? { group1: g1, group2: g2 } : undefined).catch((err) => {
+                logger.warn({ err, matchday: opts.matchday }, 'renderIplTableCard failed');
+                return null;
+            });
+            const capsSummary = [
+                awards.orangeCap ? `🧡 **Orange Cap:** ${awards.orangeCap.player.name} (${awards.orangeCap.team.code}) — **${awards.orangeCap.runs}** runs` : null,
+                awards.purpleCap ? `💜 **Purple Cap:** ${awards.purpleCap.player.name} (${awards.purpleCap.team.code}) — **${awards.purpleCap.wickets}** wkts` : null,
+                awards.seasonMvp ? `⭐ **MVP Race:** ${awards.seasonMvp.player.name} (${awards.seasonMvp.team.code}) — **${Math.round(awards.seasonMvp.mvpPoints)}** pts` : null,
+            ]
+                .filter(Boolean)
+                .join('\n');
+            const fmtGroupRows = (list) => list
+                .map((r, i) => `${i === 0 ? '👑' : i < 3 ? '🟢' : '⚪'} \`${i + 1}\` **${r.code}** ${r.played}P ${r.won}W-${r.lost}L · **${r.points}pts** (\`${r.nrrLabel}\`)`)
+                .join('\n');
+            const stEmbed = new EmbedBuilder()
+                .setColor('#F59E0B')
+                .setTitle(`📊 Official Standings & Caps — After Matchday ${opts.matchday}`)
+                .setDescription(capsSummary || `*Matchday ${opts.matchday} complete.*`);
+            if (tablePng) {
+                const stFiles = [new AttachmentBuilder(tablePng, { name: `standings_md_${opts.matchday}.png` })];
+                stEmbed.setImage(`attachment://standings_md_${opts.matchday}.png`);
+                try {
+                    await standingsCh.send({ embeds: [stEmbed], files: stFiles });
+                    standingsPosted = true;
+                }
+                catch (err) {
+                    logger.warn({ err, matchday: opts.matchday, channelId: standingsCh.id }, 'Standings image upload failed; falling back to text table embed');
+                }
+            }
+            if (!standingsPosted) {
+                const fallbackEmbed = new EmbedBuilder()
+                    .setColor('#F59E0B')
+                    .setTitle(`📊 Official Standings & Caps — After Matchday ${opts.matchday}`)
+                    .setDescription(capsSummary || `*Matchday ${opts.matchday} complete.*`);
+                if (g1.length > 0 && g2.length > 0) {
+                    fallbackEmbed.addFields({ name: '🔹 Group 1', value: fmtGroupRows(g1), inline: true }, { name: '🔸 Group 2', value: fmtGroupRows(g2), inline: true });
+                }
+                else {
+                    fallbackEmbed.addFields({ name: '📊 Standings', value: fmtGroupRows(mappedRows) });
+                }
+                await standingsCh.send({ embeds: [fallbackEmbed] }).then(() => {
+                    standingsPosted = true;
+                }, (err) => {
+                    logger.warn({ err, matchday: opts.matchday, channelId: standingsCh.id }, 'Standings text fallback send also failed');
+                });
+            }
+        }
+    }
+    if (!opts.skipDigest && digest) {
+        if (!announcementsCh) {
+            logger.warn({ guildId: opts.guildId, seasonId: opts.seasonId, matchday: opts.matchday }, 'Announcements channel not found; skipped digest post');
+        }
+        else {
+            const files = [];
+            const embeds = [digest.digestEmbed];
+            if (digest.newspaperPng)
+                files.push(new AttachmentBuilder(digest.newspaperPng, { name: 'matchday_gazette.png' }));
+            if (digest.potdEmbed)
+                embeds.push(digest.potdEmbed);
+            if (digest.potdPng)
+                files.push(new AttachmentBuilder(digest.potdPng, { name: 'potd_card.png' }));
+            try {
+                await announcementsCh.send({ embeds, ...(files.length > 0 ? { files } : {}) });
+                digestPosted = true;
+            }
+            catch (err) {
+                logger.warn({ err, matchday: opts.matchday, channelId: announcementsCh.id }, 'Combined digest+POTD upload failed; splitting into separate messages');
+                // Split Gazette & POTD into smaller individual uploads to fit host timeout/RAM cleanly
+                try {
+                    const gazEmbed = EmbedBuilder.from(digest.digestEmbed);
+                    const gazFiles = digest.newspaperPng ? [new AttachmentBuilder(digest.newspaperPng, { name: 'matchday_gazette.png' })] : [];
+                    if (!digest.newspaperPng)
+                        gazEmbed.setImage(null);
+                    await announcementsCh.send({ embeds: [gazEmbed], ...(gazFiles.length > 0 ? { files: gazFiles } : {}) });
+                    digestPosted = true;
+                    if (digest.potdEmbed) {
+                        const pEmbed = EmbedBuilder.from(digest.potdEmbed);
+                        const pFiles = digest.potdPng ? [new AttachmentBuilder(digest.potdPng, { name: 'potd_card.png' })] : [];
+                        if (!digest.potdPng)
+                            pEmbed.setImage(null);
+                        await announcementsCh.send({ embeds: [pEmbed], ...(pFiles.length > 0 ? { files: pFiles } : {}) }).catch((e) => {
+                            logger.warn({ err: e, matchday: opts.matchday }, 'Split POTD card send failed');
+                        });
+                    }
+                }
+                catch (splitErr) {
+                    logger.warn({ err: splitErr, matchday: opts.matchday }, 'Split digest send failed; sending text-only recap');
+                    const textDigest = EmbedBuilder.from(digest.digestEmbed).setImage(null);
+                    await announcementsCh.send({ embeds: [textDigest] }).then(() => {
+                        digestPosted = true;
+                    }, (e) => {
+                        logger.warn({ err: e, matchday: opts.matchday }, 'Text-only digest send also failed');
+                    });
+                }
+            }
+        }
+    }
+    return { standingsPosted, digestPosted };
+}
 export async function onOfficialMatchCompletedPostHooks(opts) {
     const [cfg, season] = await Promise.all([
         prisma.guildConfig.findUnique({ where: { guildId: opts.guildId } }),
@@ -537,59 +677,12 @@ export async function onOfficialMatchCompletedPostHooks(opts) {
         where: { seasonId: opts.seasonId, matchday: opts.matchday, status: { not: 'COMPLETED' } },
     });
     if (remainingInMd === 0 && opts.matchday > 0) {
-        const [teams, awards, digest] = await Promise.all([
-            prisma.franchiseTeam.findMany({ where: { seasonId: opts.seasonId } }),
-            computeExpandedSeasonAwards(opts.seasonId),
-            buildMatchdayDigestAndPotd(opts.seasonId, opts.matchday),
-        ]);
-        const mappedRows = teams
-            .map((t) => ({
-            code: t.code,
-            name: t.name,
-            logoUrl: t.logoUrl,
-            leagueGroup: t.leagueGroup,
-            played: t.played,
-            won: t.won,
-            lost: t.lost,
-            points: t.points,
-            nrr: computeNetRunRate(t.runsScored, t.ballsFaced, t.runsConceded, t.ballsBowled),
-            nrrLabel: formatNrr(computeNetRunRate(t.runsScored, t.ballsFaced, t.runsConceded, t.ballsBowled)),
-            form: parseFormList(t.formJson),
-        }))
-            .sort((a, b) => b.points - a.points || b.nrr - a.nrr || b.won - a.won || a.code.localeCompare(b.code));
-        const g1 = mappedRows.filter((r) => r.leagueGroup === 'G1');
-        const g2 = mappedRows.filter((r) => r.leagueGroup === 'G2');
-        const tablePng = await renderIplTableCard(season.name, mappedRows, g1.length > 0 && g2.length > 0 ? { group1: g1, group2: g2 } : undefined).catch(() => null);
-        if (standingsCh) {
-            const capsSummary = [
-                awards.orangeCap ? `🧡 **Orange Cap:** ${awards.orangeCap.player.name} (${awards.orangeCap.team.code}) — **${awards.orangeCap.runs}** runs` : null,
-                awards.purpleCap ? `💜 **Purple Cap:** ${awards.purpleCap.player.name} (${awards.purpleCap.team.code}) — **${awards.purpleCap.wickets}** wkts` : null,
-                awards.seasonMvp ? `⭐ **MVP Race:** ${awards.seasonMvp.player.name} (${awards.seasonMvp.team.code}) — **${Math.round(awards.seasonMvp.mvpPoints)}** pts` : null,
-            ]
-                .filter(Boolean)
-                .join('\n');
-            const stEmbed = new EmbedBuilder()
-                .setColor('#F59E0B')
-                .setTitle(`📊 Official Standings & Caps — After Matchday ${opts.matchday}`)
-                .setDescription(capsSummary || `*Matchday ${opts.matchday} complete.*`);
-            const stFiles = [];
-            if (tablePng) {
-                stFiles.push(new AttachmentBuilder(tablePng, { name: `standings_md_${opts.matchday}.png` }));
-                stEmbed.setImage(`attachment://standings_md_${opts.matchday}.png`);
-            }
-            await standingsCh.send({ embeds: [stEmbed], ...(stFiles.length > 0 ? { files: stFiles } : {}) }).catch(() => { });
-        }
-        if (digest && announcementsCh) {
-            const files = [];
-            const embeds = [digest.digestEmbed];
-            if (digest.newspaperPng)
-                files.push(new AttachmentBuilder(digest.newspaperPng, { name: 'matchday_gazette.png' }));
-            if (digest.potdEmbed)
-                embeds.push(digest.potdEmbed);
-            if (digest.potdPng)
-                files.push(new AttachmentBuilder(digest.potdPng, { name: 'potd_card.png' }));
-            await announcementsCh.send({ embeds, ...(files.length > 0 ? { files } : {}) }).catch(() => { });
-        }
+        await postMatchdayStandingsAndDigest({
+            client: opts.client,
+            guildId: opts.guildId,
+            seasonId: opts.seasonId,
+            matchday: opts.matchday,
+        });
         // Mid-season Trade Deadline Enforcement (after tradeDeadlineMd completes)
         const isLeague = opts.stage === 'LEAGUE' || opts.stage.startsWith('LEAGUE_');
         if (isLeague && season.tradeDeadlineMd > 0 && opts.matchday >= season.tradeDeadlineMd && season.tradesEnabled) {

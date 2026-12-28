@@ -194,6 +194,8 @@ export interface SimulatedMatchResult {
   pitchType: PitchType;
   weather: MatchWeather;
   dewActive: boolean;
+  maxOversPerSide?: number;
+  dlsRevisedTarget?: number | null;
   factors: MatchFactorsTelemetry;
   tossWinnerId: string;
   tossDecision: 'BAT' | 'BOWL';
@@ -2366,34 +2368,63 @@ function resolveSuperOverWinner(teamA: TeamInput, teamB: TeamInput): { winner: T
   };
 }
 
+export function resolveMatchOutcomeFromScores(opts: {
+  firstBatTeam: TeamInput;
+  secondBatTeam: TeamInput;
+  innings1Runs: number;
+  innings2Runs: number;
+  innings2Wickets: number;
+  dlsRevisedTarget?: number | null;
+}): {
+  winner: TeamInput;
+  loser: TeamInput;
+  winMargin: string;
+  superOverNote?: string;
+} {
+  const hasDlsTarget = opts.dlsRevisedTarget !== null && opts.dlsRevisedTarget !== undefined && opts.dlsRevisedTarget > 0;
+  const parScore = hasDlsTarget ? opts.dlsRevisedTarget! - 1 : opts.innings1Runs;
+  const targetRuns = hasDlsTarget ? opts.dlsRevisedTarget! : opts.innings1Runs + 1;
+  const dlsTag = hasDlsTarget ? ' (DLS)' : '';
+
+  if (opts.innings2Runs >= targetRuns) {
+    const wicketsLeft = Math.max(1, 10 - opts.innings2Wickets);
+    return {
+      winner: opts.secondBatTeam,
+      loser: opts.firstBatTeam,
+      winMargin: `won by ${wicketsLeft} wicket${wicketsLeft === 1 ? '' : 's'}${dlsTag}`,
+    };
+  }
+  if (opts.innings2Runs < parScore) {
+    const margin = Math.max(1, parScore - opts.innings2Runs);
+    return {
+      winner: opts.firstBatTeam,
+      loser: opts.secondBatTeam,
+      winMargin: `won by ${margin} run${margin === 1 ? '' : 's'}${dlsTag}`,
+    };
+  }
+  const so = resolveSuperOverWinner(opts.firstBatTeam, opts.secondBatTeam);
+  return {
+    winner: so.winner,
+    loser: so.loser,
+    superOverNote: so.note,
+    winMargin: `won via Super Over${dlsTag}`,
+  };
+}
+
 export function finalizeMatchResult(
   session: MatchSessionRuntime,
   innings1: InningsResult,
   innings2: InningsResult
 ): SimulatedMatchResult {
   const { firstBatTeam, secondBatTeam, controlState } = session;
-  let winner: TeamInput;
-  let loser: TeamInput;
-  let winMargin: string;
-  let superOverNote: string | undefined;
-
-  if (innings2.runs > innings1.runs) {
-    winner = secondBatTeam;
-    loser = firstBatTeam;
-    const wicketsLeft = Math.max(1, 10 - innings2.wickets);
-    winMargin = `won by ${wicketsLeft} wicket${wicketsLeft === 1 ? '' : 's'}`;
-  } else if (innings1.runs > innings2.runs) {
-    winner = firstBatTeam;
-    loser = secondBatTeam;
-    const margin = innings1.runs - innings2.runs;
-    winMargin = `won by ${margin} run${margin === 1 ? '' : 's'}`;
-  } else {
-    const so = resolveSuperOverWinner(firstBatTeam, secondBatTeam);
-    winner = so.winner;
-    loser = so.loser;
-    superOverNote = so.note;
-    winMargin = 'won via Super Over';
-  }
+  const { winner, loser, winMargin, superOverNote } = resolveMatchOutcomeFromScores({
+    firstBatTeam,
+    secondBatTeam,
+    innings1Runs: innings1.runs,
+    innings2Runs: innings2.runs,
+    innings2Wickets: innings2.wickets,
+    dlsRevisedTarget: controlState.dlsRevisedTarget,
+  });
 
   const mvpByPlayerId = new Map<string, number>();
   const nameById = new Map<string, string>();
@@ -2512,6 +2543,8 @@ export function finalizeMatchResult(
     pitchType: controlState.pitchType,
     weather: controlState.weather,
     dewActive: controlState.dewActive,
+    maxOversPerSide: controlState.maxOversPerSide,
+    dlsRevisedTarget: controlState.dlsRevisedTarget,
     factors: {
       weather: controlState.weather,
       weatherLabel: controlState.weatherLabel,
