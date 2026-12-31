@@ -278,13 +278,30 @@ export async function runAutopilotTickForClient(client) {
                 if (parseJsonIdList(firstPending.awayTeam.playingXiJson).length < 11) {
                     await autoConfigurePlayingXi(firstPending.awayTeam.id, { bypassLock: true }).catch(() => { });
                 }
-                const simRes = await runScheduledOrFriendlyMatch({
-                    client,
-                    seasonId: season.id,
-                    fixtureId: firstPending.id,
-                    liveMode: freshCheck.autoMatchMode !== 'FAST',
-                    skipCalendarSync: true,
-                });
+                let simRes;
+                try {
+                    simRes = await runScheduledOrFriendlyMatch({
+                        client,
+                        seasonId: season.id,
+                        fixtureId: firstPending.id,
+                        liveMode: freshCheck.autoMatchMode !== 'FAST',
+                        skipCalendarSync: true,
+                    });
+                }
+                catch (runErr) {
+                    logger.error({ err: runErr, seasonId: season.id, matchNo: firstPending.matchNumber }, 'Autopilot match execution threw unexpectedly');
+                    const refreshedFixture = await prisma.matchFixture
+                        .findUnique({ where: { id: firstPending.id }, select: { status: true } })
+                        .catch(() => null);
+                    if (refreshedFixture?.status !== 'COMPLETED') {
+                        // Delay 60s before retry so transient DB/Discord errors don't spin a tight 15s loop
+                        await prisma.leagueSeason
+                            .update({ where: { id: season.id }, data: { autoNextMatchAt: new Date(Date.now() + 60_000) } })
+                            .catch(() => { });
+                        continue;
+                    }
+                    simRes = { success: true, message: 'Recovered post-persist error' };
+                }
                 if (freshCheck.autoMatchMode !== 'FAST') {
                     lastGuildLiveEndedAtMs.set(season.guildId, Date.now());
                 }

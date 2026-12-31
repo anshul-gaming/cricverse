@@ -311,9 +311,18 @@ export async function applyMatchFormUpdates(opts) {
             player: { select: { fitness: true, temperament: true } },
         },
     });
-    const shifts = [];
-    const ops = [];
+    const alreadyRecordedTeamIds = new Set();
     for (const row of rosterRows) {
+        const history = parseRecentFormJson(row.recentFormJson);
+        if (history.some((h) => h.matchNo === opts.matchNumber)) {
+            alreadyRecordedTeamIds.add(row.teamId);
+        }
+    }
+    const shifts = [];
+    const pendingUpdates = [];
+    for (const row of rosterRows) {
+        if (alreadyRecordedTeamIds.has(row.teamId))
+            continue;
         const perf = opts.performances.get(row.playerId);
         const prevTier = clampFormTier(row.formTier);
         if (perf && (perf.ballsFaced > 0 || perf.ballsBowled > 0 || perf.out || perf.catches + perf.stumpings + perf.runOuts > 0)) {
@@ -336,15 +345,15 @@ export async function applyMatchFormUpdates(opts) {
                 summary,
             });
             const nextHistoryStr = JSON.stringify(history.slice(-5));
-            ops.push(() => prisma.teamRosterPlayer.update({
-                where: { id: row.id },
+            pendingUpdates.push({
+                id: row.id,
                 data: {
                     formScore: nextScore,
                     formTier: nextTier,
                     recentFormJson: nextHistoryStr,
                     fatigueLoad: nextFatigue,
                 },
-            }));
+            });
             shifts.push({ playerId: row.playerId, prevTier, nextTier, rating });
         }
         else if (row.fatigueLoad > 0 || Math.abs(row.formScore) >= 0.4) {
@@ -352,18 +361,24 @@ export async function applyMatchFormUpdates(opts) {
             const restedFatigue = Math.max(0, row.fatigueLoad - 35);
             const nextScore = Math.round(row.formScore * 0.78 * 100) / 100;
             const nextTier = scoreToFormTier(nextScore);
-            ops.push(() => prisma.teamRosterPlayer.update({
-                where: { id: row.id },
+            pendingUpdates.push({
+                id: row.id,
                 data: {
                     fatigueLoad: restedFatigue,
                     formScore: nextScore,
                     formTier: nextTier,
                 },
-            }));
+            });
         }
     }
-    for (let i = 0; i < ops.length; i += 6) {
-        await Promise.all(ops.slice(i, i + 6).map((fn) => fn()));
+    if (pendingUpdates.length > 0) {
+        await prisma.$transaction(async (tx) => {
+            for (let i = 0; i < pendingUpdates.length; i += 8) {
+                await Promise.all(pendingUpdates
+                    .slice(i, i + 8)
+                    .map((u) => tx.teamRosterPlayer.update({ where: { id: u.id }, data: u.data })));
+            }
+        }, { timeout: 25_000, maxWait: 10_000 });
     }
     return shifts;
 }

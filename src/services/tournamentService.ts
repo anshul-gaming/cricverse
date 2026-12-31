@@ -1082,223 +1082,281 @@ export async function recalculateSeasonStandingsFromFixtures(
   return acc.size;
 }
 
-async function persistMatchOutcome(opts: {
-  seasonId: string;
-  fixtureId?: string;
-  matchNumber?: number;
-  matchday?: number;
-  stage: string;
-  homeTeam: TeamInput;
-  awayTeam: TeamInput;
-  sim: SimulatedMatchResult;
-}): Promise<void> {
-  const { sim, homeTeam, awayTeam } = opts;
-  const isOfficialLeagueOrPlayoff = opts.stage !== 'FRIENDLY';
+export type AggregatedPlayerMatchPerf = PlayerMatchPerformanceInput & {
+  fitness: number;
+  teamId: string;
+  inningsBatted: number;
+  notOuts: number;
+  inningsBowled: number;
+  fifties: number;
+  hundreds: number;
+  threeWickets: number;
+  fiveWickets: number;
+  bestWickets: number;
+  bestRuns: number;
+  mvpPoints: number;
+};
 
-  await prisma.$transaction(async (tx) => {
-    if (opts.fixtureId) {
-      const homeInn = sim.innings1.battingTeamId === homeTeam.id ? sim.innings1 : sim.innings2;
-      const awayInn = sim.innings1.battingTeamId === awayTeam.id ? sim.innings1 : sim.innings2;
+export function parseFieldingCreditsFromDismissal(
+  dismissal: string | undefined,
+  bowlingTeamRoster: Array<{ playerId: string; player: { name: string } }>
+): Array<{ playerId: string; kind: 'c' | 'st' | 'ro' }> {
+  const res: Array<{ playerId: string; kind: 'c' | 'st' | 'ro' }> = [];
+  if (!dismissal || dismissal === 'not out') return res;
 
-      await tx.matchFixture.update({
-        where: { id: opts.fixtureId },
-        data: {
-          status: 'COMPLETED',
-          pitchType: sim.pitchType,
-          weather: sim.weather,
-          dewActive: sim.dewActive,
-          tossWinnerId: sim.tossWinnerId,
-          tossDecision: sim.tossDecision,
-          winnerTeamId: sim.winnerTeamId,
-          winMargin: sim.winMargin,
-          potmPlayerId: sim.potmPlayerId,
-          homeRuns: homeInn.runs,
-          homeWickets: homeInn.wickets,
-          homeOvers: homeInn.oversDisplay,
-          awayRuns: awayInn.runs,
-          awayWickets: awayInn.wickets,
-          awayOvers: awayInn.oversDisplay,
-          scorecardJson: JSON.stringify({
-            innings1: sim.innings1,
-            innings2: sim.innings2,
-            dlsRevisedTarget: sim.dlsRevisedTarget ?? null,
-            maxOversPerSide: sim.maxOversPerSide ?? 20,
-            superOverNote: sim.superOverNote || null,
-            tacticalMeta: sim.tacticalMeta || null,
-          }),
-          playedAt: new Date(),
-        },
-      });
+  const findByName = (name: string) =>
+    bowlingTeamRoster.find((r) => r.player.name.toLowerCase() === name.trim().toLowerCase());
+
+  const cbMatch = dismissal.match(/^c\s+&\s+b\s+(.+)$/i);
+  if (cbMatch) {
+    const p = findByName(cbMatch[1]);
+    if (p) res.push({ playerId: p.playerId, kind: 'c' });
+    return res;
+  }
+  const cMatch = dismissal.match(/^c\s+(.+?)\s+b\s+/i);
+  if (cMatch) {
+    const p = findByName(cMatch[1]);
+    if (p) res.push({ playerId: p.playerId, kind: 'c' });
+    return res;
+  }
+  const stMatch = dismissal.match(/^st\s+(.+?)\s+b\s+/i);
+  if (stMatch) {
+    const p = findByName(stMatch[1]);
+    if (p) res.push({ playerId: p.playerId, kind: 'st' });
+    return res;
+  }
+  const roMatch = dismissal.match(/^run out\s*\(([^)]+)\)/i);
+  if (roMatch) {
+    const p = findByName(roMatch[1]);
+    if (p) res.push({ playerId: p.playerId, kind: 'ro' });
+    return res;
+  }
+  return res;
+}
+
+export function extractMatchPlayerPerformancesFromScorecard(opts: {
+  innings1: SimulatedMatchResult['innings1'];
+  innings2: SimulatedMatchResult['innings2'];
+  winnerTeamId: string;
+  potmPlayerId: string;
+  fieldingCredits?: Array<{ playerId: string; teamId: string; catches: number; stumpings: number; runOuts: number }>;
+  mvpByPlayerId?: Map<string, number>;
+  fitnessByPlayerId?: Map<string, number>;
+  rosterByTeamId?: Map<string, Array<{ playerId: string; player: { name: string } }>>;
+}): Map<string, AggregatedPlayerMatchPerf> {
+  const perfMap = new Map<string, AggregatedPlayerMatchPerf>();
+  const hasExplicitMvp = Boolean(opts.mvpByPlayerId && opts.mvpByPlayerId.size > 0);
+  const ensurePerf = (playerId: string, teamId: string) => {
+    let cur = perfMap.get(playerId);
+    if (!cur) {
+      cur = {
+        playerId,
+        teamId,
+        fitness: opts.fitnessByPlayerId?.get(playerId) ?? 80,
+        runs: 0,
+        ballsFaced: 0,
+        fours: 0,
+        sixes: 0,
+        out: false,
+        wickets: 0,
+        ballsBowled: 0,
+        runsConceded: 0,
+        maidens: 0,
+        catches: 0,
+        stumpings: 0,
+        runOuts: 0,
+        isPotm: playerId === opts.potmPlayerId,
+        wonMatch: teamId === opts.winnerTeamId,
+        inningsBatted: 0,
+        notOuts: 0,
+        inningsBowled: 0,
+        fifties: 0,
+        hundreds: 0,
+        threeWickets: 0,
+        fiveWickets: 0,
+        bestWickets: 0,
+        bestRuns: 999,
+        mvpPoints: hasExplicitMvp ? (opts.mvpByPlayerId!.get(playerId) ?? 0) : 0,
+      };
+      perfMap.set(playerId, cur);
     }
+    return cur;
+  };
 
-    if (!isOfficialLeagueOrPlayoff) return;
-
-    // Core fixture + team standings updates run atomically in <= 3 queries inside tx
-    await Promise.all([
-      (async () => {
-        if (!isLeagueStage(opts.stage)) return;
-        const nrr = computeMatchNrrContribution({
-          innings1: sim.innings1,
-          innings2: sim.innings2,
-          dlsRevisedTarget: sim.dlsRevisedTarget ?? null,
-          maxOversPerSide: sim.maxOversPerSide ?? 20,
-        });
-        const homeBattedFirst = sim.innings1.battingTeamId === homeTeam.id;
-        const homeScoredRuns = homeBattedFirst ? nrr.firstBatRuns : nrr.secondBatRuns;
-        const homeScoredBalls = homeBattedFirst ? nrr.firstBatBalls : nrr.secondBatBalls;
-        const awayScoredRuns = homeBattedFirst ? nrr.secondBatRuns : nrr.firstBatRuns;
-        const awayScoredBalls = homeBattedFirst ? nrr.secondBatBalls : nrr.firstBatBalls;
-
-        const updateTeamRecord = (
-          team: TeamInput,
-          runsFor: number,
-          ballsFor: number,
-          runsAgainst: number,
-          ballsAgainst: number,
-          won: boolean
-        ) => {
-          const formArr: string[] = (() => {
-            try {
-              return JSON.parse(team.formJson);
-            } catch {
-              return [];
-            }
-          })();
-          formArr.push(won ? 'W' : 'L');
-          return tx.franchiseTeam.update({
-            where: { id: team.id },
-            data: {
-              played: { increment: 1 },
-              won: { increment: won ? 1 : 0 },
-              lost: { increment: won ? 0 : 1 },
-              points: { increment: won ? 2 : 0 },
-              runsScored: { increment: runsFor },
-              ballsFaced: { increment: ballsFor },
-              runsConceded: { increment: runsAgainst },
-              ballsBowled: { increment: ballsAgainst },
-              formJson: JSON.stringify(formArr.slice(-5)),
-            },
-          });
-        };
-        await Promise.all([
-          updateTeamRecord(homeTeam, homeScoredRuns, homeScoredBalls, awayScoredRuns, awayScoredBalls, sim.winnerTeamId === homeTeam.id),
-          updateTeamRecord(awayTeam, awayScoredRuns, awayScoredBalls, homeScoredRuns, homeScoredBalls, sim.winnerTeamId === awayTeam.id),
-        ]);
-      })(),
-    ]);
-  }, { timeout: 25_000, maxWait: 10_000 });
-
-  // Aggregate batting + bowling + fielding + form deltas in a single pass per player outside the tx
-  if (isOfficialLeagueOrPlayoff) {
-    const perfMap = new Map<
-      string,
-      PlayerMatchPerformanceInput & {
-        fitness: number;
-        teamId: string;
-        inningsBatted: number;
-        notOuts: number;
-        inningsBowled: number;
-        fifties: number;
-        hundreds: number;
-        threeWickets: number;
-        fiveWickets: number;
-        bestWickets: number;
-        bestRuns: number;
-        mvpPoints: number;
+  for (const inn of [opts.innings1, opts.innings2]) {
+    if (!inn) continue;
+    const bowlRoster = opts.rosterByTeamId?.get(inn.bowlingTeamId) || [];
+    for (const b of inn.battingCard || []) {
+      const p = ensurePerf(b.playerId, inn.battingTeamId);
+      p.inningsBatted += 1;
+      p.runs += b.runs;
+      p.ballsFaced += b.balls;
+      p.fours += b.fours;
+      p.sixes += b.sixes;
+      p.out = p.out || b.out;
+      if (!b.out) p.notOuts += 1;
+      if (b.runs >= 100) p.hundreds += 1;
+      else if (b.runs >= 50) p.fifties += 1;
+      if (!hasExplicitMvp) {
+        let pts = b.runs * 1.0 + b.fours * 1.5 + b.sixes * 3.0;
+        if (b.balls >= 10) {
+          const sr = (b.runs / b.balls) * 100;
+          if (sr >= 165) pts += 12;
+          else if (sr >= 145) pts += 6;
+        }
+        if (b.runs >= 50) pts += 10;
+        if (b.runs >= 100) pts += 20;
+        p.mvpPoints += pts;
       }
-    >();
-    const rosterFit = new Map<string, number>();
-    for (const r of [...homeTeam.roster, ...awayTeam.roster]) {
-      rosterFit.set(r.playerId, r.player.fitness);
-    }
-    const ensurePerf = (playerId: string, teamId: string) => {
-      let cur = perfMap.get(playerId);
-      if (!cur) {
-        cur = {
-          playerId,
-          teamId,
-          fitness: rosterFit.get(playerId) ?? 80,
-          runs: 0,
-          ballsFaced: 0,
-          fours: 0,
-          sixes: 0,
-          out: false,
-          wickets: 0,
-          ballsBowled: 0,
-          runsConceded: 0,
-          maidens: 0,
-          catches: 0,
-          stumpings: 0,
-          runOuts: 0,
-          isPotm: playerId === sim.potmPlayerId,
-          wonMatch: teamId === sim.winnerTeamId,
-          inningsBatted: 0,
-          notOuts: 0,
-          inningsBowled: 0,
-          fifties: 0,
-          hundreds: 0,
-          threeWickets: 0,
-          fiveWickets: 0,
-          bestWickets: 0,
-          bestRuns: 999,
-          mvpPoints: sim.mvpByPlayerId.get(playerId) ?? 0,
-        };
-        perfMap.set(playerId, cur);
-      }
-      return cur;
-    };
 
-    for (const inn of [sim.innings1, sim.innings2]) {
-      for (const b of inn.battingCard) {
-        const p = ensurePerf(b.playerId, inn.battingTeamId);
-        p.inningsBatted += 1;
-        p.runs += b.runs;
-        p.ballsFaced += b.balls;
-        p.fours += b.fours;
-        p.sixes += b.sixes;
-        p.out = p.out || b.out;
-        if (!b.out) p.notOuts += 1;
-        if (b.runs >= 100) p.hundreds += 1;
-        else if (b.runs >= 50) p.fifties += 1;
-      }
-      for (const bw of inn.bowlingCard) {
-        const p = ensurePerf(bw.playerId, inn.bowlingTeamId);
-        p.inningsBowled += 1;
-        p.wickets += bw.wickets;
-        p.ballsBowled += bw.balls;
-        p.runsConceded += bw.runsConceded;
-        p.maidens += bw.maidens;
-        if (bw.wickets >= 5) p.fiveWickets += 1;
-        else if (bw.wickets >= 3) p.threeWickets += 1;
-        if (bw.wickets > p.bestWickets || (bw.wickets === p.bestWickets && bw.runsConceded < p.bestRuns)) {
-          p.bestWickets = bw.wickets;
-          p.bestRuns = bw.runsConceded;
+      if (!opts.fieldingCredits && bowlRoster.length > 0) {
+        for (const fc of parseFieldingCreditsFromDismissal(b.dismissal, bowlRoster)) {
+          const fp = ensurePerf(fc.playerId, inn.bowlingTeamId);
+          if (fc.kind === 'c') {
+            fp.catches += 1;
+            if (!hasExplicitMvp) fp.mvpPoints += 8;
+          } else if (fc.kind === 'st') {
+            fp.stumpings += 1;
+            if (!hasExplicitMvp) fp.mvpPoints += 12;
+          } else if (fc.kind === 'ro') {
+            fp.runOuts += 1;
+            if (!hasExplicitMvp) fp.mvpPoints += 12;
+          }
         }
       }
     }
-    for (const fc of sim.fieldingCredits) {
+    for (const bw of inn.bowlingCard || []) {
+      const p = ensurePerf(bw.playerId, inn.bowlingTeamId);
+      p.inningsBowled += 1;
+      p.wickets += bw.wickets;
+      p.ballsBowled += bw.balls;
+      p.runsConceded += bw.runsConceded;
+      p.maidens += bw.maidens;
+      if (bw.wickets >= 5) p.fiveWickets += 1;
+      else if (bw.wickets >= 3) p.threeWickets += 1;
+      if (bw.wickets > p.bestWickets || (bw.wickets === p.bestWickets && bw.runsConceded < p.bestRuns)) {
+        p.bestWickets = bw.wickets;
+        p.bestRuns = bw.runsConceded;
+      }
+      if (!hasExplicitMvp) {
+        let pts = bw.wickets * 26 + bw.maidens * 15;
+        if (bw.balls >= 12) {
+          const econ = bw.runsConceded / (bw.balls / 6);
+          if (econ <= 6.5) pts += 14;
+          else if (econ <= 7.8) pts += 7;
+          else if (econ >= 11.5) pts -= 6;
+        }
+        if (bw.wickets >= 3) pts += 10;
+        if (bw.wickets >= 5) pts += 20;
+        p.mvpPoints += pts;
+      }
+    }
+  }
+
+  if (opts.fieldingCredits) {
+    for (const fc of opts.fieldingCredits) {
       const p = ensurePerf(fc.playerId, fc.teamId);
       p.catches += fc.catches;
       p.stumpings += fc.stumpings;
       p.runOuts += fc.runOuts;
+      if (!hasExplicitMvp) {
+        p.mvpPoints += fc.catches * 8 + fc.stumpings * 12 + fc.runOuts * 12;
+      }
     }
+  }
 
-    const playerIds = Array.from(perfMap.keys());
-    const existingStats = await prisma.seasonPlayerStat.findMany({
-      where: { seasonId: opts.seasonId, playerId: { in: playerIds } },
+  return perfMap;
+}
+
+/**
+ * Deterministically rebuilds all SeasonPlayerStat rows for a season strictly from COMPLETED
+ * official MatchFixture scorecards so partial DB failures can never desync player stats.
+ */
+export async function recalculateSeasonPlayerStatsFromFixtures(seasonId: string): Promise<number> {
+  const [roster, fixtures] = await Promise.all([
+    prisma.teamRosterPlayer.findMany({
+      where: { seasonId },
+      select: { playerId: true, teamId: true, player: { select: { name: true, fitness: true } } },
+    }),
+    prisma.matchFixture.findMany({
+      where: { seasonId, status: 'COMPLETED', stage: { not: 'FRIENDLY' } },
+      orderBy: { matchNumber: 'asc' },
+      select: {
+        winnerTeamId: true,
+        potmPlayerId: true,
+        scorecardJson: true,
+      },
+    }),
+  ]);
+
+  const currentTeamByPlayerId = new Map<string, string>();
+  const fitnessByPlayerId = new Map<string, number>();
+  const rosterByTeamId = new Map<string, Array<{ playerId: string; player: { name: string } }>>();
+  for (const r of roster) {
+    currentTeamByPlayerId.set(r.playerId, r.teamId);
+    fitnessByPlayerId.set(r.playerId, r.player.fitness);
+    const list = rosterByTeamId.get(r.teamId) || [];
+    list.push({ playerId: r.playerId, player: r.player });
+    rosterByTeamId.set(r.teamId, list);
+  }
+
+  const totals = new Map<
+    string,
+    {
+      teamId: string;
+      matches: number;
+      inningsBatted: number;
+      runs: number;
+      ballsFaced: number;
+      fours: number;
+      sixes: number;
+      notOuts: number;
+      highestScore: number;
+      fifties: number;
+      hundreds: number;
+      inningsBowled: number;
+      ballsBowled: number;
+      runsConceded: number;
+      wickets: number;
+      maidens: number;
+      threeWickets: number;
+      fiveWickets: number;
+      bestWickets: number;
+      bestRuns: number;
+      catches: number;
+      stumpings: number;
+      runOuts: number;
+      potmAwards: number;
+      mvpPoints: number;
+    }
+  >();
+
+  for (const fx of fixtures) {
+    if (!fx.scorecardJson) continue;
+    let sc: any = null;
+    try {
+      sc = JSON.parse(fx.scorecardJson);
+    } catch {
+      continue;
+    }
+    if (!sc?.innings1 || !sc?.innings2) continue;
+
+    const perfMap = extractMatchPlayerPerformancesFromScorecard({
+      innings1: sc.innings1,
+      innings2: sc.innings2,
+      winnerTeamId: fx.winnerTeamId || '',
+      potmPlayerId: fx.potmPlayerId || '',
+      fieldingCredits: Array.isArray(sc.fieldingCredits) ? sc.fieldingCredits : undefined,
+      fitnessByPlayerId,
+      rosterByTeamId,
     });
-    const existingByPid = new Map(existingStats.map((s) => [s.playerId, s]));
 
-    const toCreate: any[] = [];
-    const updateOps: Array<() => Promise<unknown>> = [];
     for (const p of perfMap.values()) {
-      const prev = existingByPid.get(p.playerId);
-      const isPotm = p.isPotm ? 1 : 0;
-      if (!prev) {
-        toCreate.push({
-          seasonId: opts.seasonId,
-          teamId: p.teamId,
-          playerId: p.playerId,
+      const resolvedTeamId = currentTeamByPlayerId.get(p.playerId) || p.teamId;
+      const cur = totals.get(p.playerId);
+      if (!cur) {
+        totals.set(p.playerId, {
+          teamId: resolvedTeamId,
           matches: 1,
           inningsBatted: p.inningsBatted,
           runs: p.runs,
@@ -1321,55 +1379,336 @@ async function persistMatchOutcome(opts: {
           catches: p.catches,
           stumpings: p.stumpings,
           runOuts: p.runOuts,
-          potmAwards: isPotm,
+          potmAwards: p.isPotm ? 1 : 0,
           mvpPoints: p.mvpPoints,
         });
       } else {
-        const betterBest =
+        cur.teamId = resolvedTeamId;
+        cur.matches += 1;
+        cur.inningsBatted += p.inningsBatted;
+        cur.runs += p.runs;
+        cur.ballsFaced += p.ballsFaced;
+        cur.fours += p.fours;
+        cur.sixes += p.sixes;
+        cur.notOuts += p.notOuts;
+        cur.highestScore = Math.max(cur.highestScore, p.runs);
+        cur.fifties += p.fifties;
+        cur.hundreds += p.hundreds;
+        cur.inningsBowled += p.inningsBowled;
+        cur.ballsBowled += p.ballsBowled;
+        cur.runsConceded += p.runsConceded;
+        cur.wickets += p.wickets;
+        cur.maidens += p.maidens;
+        cur.threeWickets += p.threeWickets;
+        cur.fiveWickets += p.fiveWickets;
+        if (
           p.inningsBowled > 0 &&
-          (p.bestWickets > prev.bestWickets ||
-            (p.bestWickets === prev.bestWickets && p.bestRuns < prev.bestRuns));
-        updateOps.push(() =>
-          prisma.seasonPlayerStat.update({
-            where: { id: prev.id },
-            data: {
-              matches: { increment: 1 },
-              inningsBatted: { increment: p.inningsBatted },
-              runs: { increment: p.runs },
-              ballsFaced: { increment: p.ballsFaced },
-              fours: { increment: p.fours },
-              sixes: { increment: p.sixes },
-              notOuts: { increment: p.notOuts },
-              highestScore: Math.max(prev.highestScore, p.runs),
-              fifties: { increment: p.fifties },
-              hundreds: { increment: p.hundreds },
-              inningsBowled: { increment: p.inningsBowled },
-              ballsBowled: { increment: p.ballsBowled },
-              runsConceded: { increment: p.runsConceded },
-              wickets: { increment: p.wickets },
-              maidens: { increment: p.maidens },
-              threeWickets: { increment: p.threeWickets },
-              fiveWickets: { increment: p.fiveWickets },
-              bestWickets: betterBest ? p.bestWickets : prev.bestWickets,
-              bestRuns: betterBest ? p.bestRuns : prev.bestRuns,
-              catches: { increment: p.catches },
-              stumpings: { increment: p.stumpings },
-              runOuts: { increment: p.runOuts },
-              potmAwards: { increment: isPotm },
-              mvpPoints: { increment: p.mvpPoints },
-            },
-          })
-        );
+          (p.bestWickets > cur.bestWickets ||
+            (p.bestWickets === cur.bestWickets && p.bestRuns < cur.bestRuns))
+        ) {
+          cur.bestWickets = p.bestWickets;
+          cur.bestRuns = p.bestRuns;
+        }
+        cur.catches += p.catches;
+        cur.stumpings += p.stumpings;
+        cur.runOuts += p.runOuts;
+        cur.potmAwards += p.isPotm ? 1 : 0;
+        cur.mvpPoints += p.mvpPoints;
       }
     }
+  }
 
-    if (toCreate.length > 0) {
-      await prisma.seasonPlayerStat.createMany({ data: toCreate, skipDuplicates: true });
-    }
-    for (let i = 0; i < updateOps.length; i += 6) {
-      await Promise.all(updateOps.slice(i, i + 6).map((fn) => fn()));
-    }
+  const rowsToInsert = Array.from(totals.entries()).map(([playerId, s]) => ({
+    seasonId,
+    playerId,
+    teamId: s.teamId,
+    matches: s.matches,
+    inningsBatted: s.inningsBatted,
+    runs: s.runs,
+    ballsFaced: s.ballsFaced,
+    fours: s.fours,
+    sixes: s.sixes,
+    notOuts: s.notOuts,
+    highestScore: s.highestScore,
+    fifties: s.fifties,
+    hundreds: s.hundreds,
+    inningsBowled: s.inningsBowled,
+    ballsBowled: s.ballsBowled,
+    runsConceded: s.runsConceded,
+    wickets: s.wickets,
+    maidens: s.maidens,
+    threeWickets: s.threeWickets,
+    fiveWickets: s.fiveWickets,
+    bestWickets: s.bestWickets,
+    bestRuns: s.bestRuns,
+    catches: s.catches,
+    stumpings: s.stumpings,
+    runOuts: s.runOuts,
+    potmAwards: s.potmAwards,
+    mvpPoints: Math.round(s.mvpPoints * 100) / 100,
+  }));
 
+  await prisma.$transaction(
+    async (tx) => {
+      await tx.seasonPlayerStat.deleteMany({ where: { seasonId } });
+      if (rowsToInsert.length > 0) {
+        await tx.seasonPlayerStat.createMany({ data: rowsToInsert });
+      }
+    },
+    { timeout: 25_000, maxWait: 10_000 }
+  );
+
+  return rowsToInsert.length;
+}
+
+async function persistMatchOutcome(opts: {
+  seasonId: string;
+  fixtureId?: string;
+  matchNumber?: number;
+  matchday?: number;
+  stage: string;
+  homeTeam: TeamInput;
+  awayTeam: TeamInput;
+  sim: SimulatedMatchResult;
+}): Promise<void> {
+  const { sim, homeTeam, awayTeam } = opts;
+  const isOfficialLeagueOrPlayoff = opts.stage !== 'FRIENDLY';
+
+  const fitnessByPlayerId = new Map<string, number>();
+  for (const r of [...homeTeam.roster, ...awayTeam.roster]) {
+    fitnessByPlayerId.set(r.playerId, r.player.fitness);
+  }
+  const perfMap = isOfficialLeagueOrPlayoff
+    ? extractMatchPlayerPerformancesFromScorecard({
+        innings1: sim.innings1,
+        innings2: sim.innings2,
+        winnerTeamId: sim.winnerTeamId,
+        potmPlayerId: sim.potmPlayerId,
+        fieldingCredits: sim.fieldingCredits,
+        mvpByPlayerId: sim.mvpByPlayerId,
+        fitnessByPlayerId,
+      })
+    : new Map<string, AggregatedPlayerMatchPerf>();
+
+  // Commit MatchFixture, FranchiseTeam standings, AND SeasonPlayerStat inside ONE atomic transaction
+  // (with 1 automatic retry on transient DB/network blips; rollback guarantees zero partial writes).
+  let alreadyPersisted = false;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      alreadyPersisted = false;
+      await prisma.$transaction(
+        async (tx) => {
+          if (opts.fixtureId) {
+            const homeInn = sim.innings1.battingTeamId === homeTeam.id ? sim.innings1 : sim.innings2;
+            const awayInn = sim.innings1.battingTeamId === awayTeam.id ? sim.innings1 : sim.innings2;
+
+            const upd = await tx.matchFixture.updateMany({
+              where: { id: opts.fixtureId, status: { not: 'COMPLETED' } },
+              data: {
+                status: 'COMPLETED',
+                pitchType: sim.pitchType,
+                weather: sim.weather,
+                dewActive: sim.dewActive,
+                tossWinnerId: sim.tossWinnerId,
+                tossDecision: sim.tossDecision,
+                winnerTeamId: sim.winnerTeamId,
+                winMargin: sim.winMargin,
+                potmPlayerId: sim.potmPlayerId,
+                homeRuns: homeInn.runs,
+                homeWickets: homeInn.wickets,
+                homeOvers: homeInn.oversDisplay,
+                awayRuns: awayInn.runs,
+                awayWickets: awayInn.wickets,
+                awayOvers: awayInn.oversDisplay,
+                scorecardJson: JSON.stringify({
+                  innings1: sim.innings1,
+                  innings2: sim.innings2,
+                  fieldingCredits: sim.fieldingCredits,
+                  dlsRevisedTarget: sim.dlsRevisedTarget ?? null,
+                  maxOversPerSide: sim.maxOversPerSide ?? 20,
+                  superOverNote: sim.superOverNote || null,
+                  tacticalMeta: sim.tacticalMeta || null,
+                }),
+                playedAt: new Date(),
+              },
+            });
+            if (upd.count === 0) {
+              alreadyPersisted = true;
+              return;
+            }
+          }
+
+          if (!isOfficialLeagueOrPlayoff) return;
+
+          if (isLeagueStage(opts.stage)) {
+            const nrr = computeMatchNrrContribution({
+              innings1: sim.innings1,
+              innings2: sim.innings2,
+              dlsRevisedTarget: sim.dlsRevisedTarget ?? null,
+              maxOversPerSide: sim.maxOversPerSide ?? 20,
+            });
+            const homeBattedFirst = sim.innings1.battingTeamId === homeTeam.id;
+            const homeScoredRuns = homeBattedFirst ? nrr.firstBatRuns : nrr.secondBatRuns;
+            const homeScoredBalls = homeBattedFirst ? nrr.firstBatBalls : nrr.secondBatBalls;
+            const awayScoredRuns = homeBattedFirst ? nrr.secondBatRuns : nrr.firstBatRuns;
+            const awayScoredBalls = homeBattedFirst ? nrr.secondBatBalls : nrr.firstBatBalls;
+
+            const updateTeamRecord = (
+              team: TeamInput,
+              runsFor: number,
+              ballsFor: number,
+              runsAgainst: number,
+              ballsAgainst: number,
+              won: boolean
+            ) => {
+              const formArr: string[] = (() => {
+                try {
+                  return JSON.parse(team.formJson);
+                } catch {
+                  return [];
+                }
+              })();
+              formArr.push(won ? 'W' : 'L');
+              return tx.franchiseTeam.update({
+                where: { id: team.id },
+                data: {
+                  played: { increment: 1 },
+                  won: { increment: won ? 1 : 0 },
+                  lost: { increment: won ? 0 : 1 },
+                  points: { increment: won ? 2 : 0 },
+                  runsScored: { increment: runsFor },
+                  ballsFaced: { increment: ballsFor },
+                  runsConceded: { increment: runsAgainst },
+                  ballsBowled: { increment: ballsAgainst },
+                  formJson: JSON.stringify(formArr.slice(-5)),
+                },
+              });
+            };
+            await Promise.all([
+              updateTeamRecord(
+                homeTeam,
+                homeScoredRuns,
+                homeScoredBalls,
+                awayScoredRuns,
+                awayScoredBalls,
+                sim.winnerTeamId === homeTeam.id
+              ),
+              updateTeamRecord(
+                awayTeam,
+                awayScoredRuns,
+                awayScoredBalls,
+                homeScoredRuns,
+                homeScoredBalls,
+                sim.winnerTeamId === awayTeam.id
+              ),
+            ]);
+          }
+
+          const playerIds = Array.from(perfMap.keys());
+          if (playerIds.length > 0) {
+            const existingStats = await tx.seasonPlayerStat.findMany({
+              where: { seasonId: opts.seasonId, playerId: { in: playerIds } },
+            });
+            const existingByPid = new Map(existingStats.map((s) => [s.playerId, s]));
+
+            const toCreate: any[] = [];
+            const updates: Array<() => Promise<unknown>> = [];
+            for (const p of perfMap.values()) {
+              const prev = existingByPid.get(p.playerId);
+              const isPotm = p.isPotm ? 1 : 0;
+              if (!prev) {
+                toCreate.push({
+                  seasonId: opts.seasonId,
+                  teamId: p.teamId,
+                  playerId: p.playerId,
+                  matches: 1,
+                  inningsBatted: p.inningsBatted,
+                  runs: p.runs,
+                  ballsFaced: p.ballsFaced,
+                  fours: p.fours,
+                  sixes: p.sixes,
+                  notOuts: p.notOuts,
+                  highestScore: p.runs,
+                  fifties: p.fifties,
+                  hundreds: p.hundreds,
+                  inningsBowled: p.inningsBowled,
+                  ballsBowled: p.ballsBowled,
+                  runsConceded: p.runsConceded,
+                  wickets: p.wickets,
+                  maidens: p.maidens,
+                  threeWickets: p.threeWickets,
+                  fiveWickets: p.fiveWickets,
+                  bestWickets: p.bestWickets,
+                  bestRuns: p.bestRuns,
+                  catches: p.catches,
+                  stumpings: p.stumpings,
+                  runOuts: p.runOuts,
+                  potmAwards: isPotm,
+                  mvpPoints: p.mvpPoints,
+                });
+              } else {
+                const betterBest =
+                  p.inningsBowled > 0 &&
+                  (p.bestWickets > prev.bestWickets ||
+                    (p.bestWickets === prev.bestWickets && p.bestRuns < prev.bestRuns));
+                updates.push(() =>
+                  tx.seasonPlayerStat.update({
+                    where: { id: prev.id },
+                    data: {
+                      matches: { increment: 1 },
+                      inningsBatted: { increment: p.inningsBatted },
+                      runs: { increment: p.runs },
+                      ballsFaced: { increment: p.ballsFaced },
+                      fours: { increment: p.fours },
+                      sixes: { increment: p.sixes },
+                      notOuts: { increment: p.notOuts },
+                      highestScore: Math.max(prev.highestScore, p.runs),
+                      fifties: { increment: p.fifties },
+                      hundreds: { increment: p.hundreds },
+                      inningsBowled: { increment: p.inningsBowled },
+                      ballsBowled: { increment: p.ballsBowled },
+                      runsConceded: { increment: p.runsConceded },
+                      wickets: { increment: p.wickets },
+                      maidens: { increment: p.maidens },
+                      threeWickets: { increment: p.threeWickets },
+                      fiveWickets: { increment: p.fiveWickets },
+                      bestWickets: betterBest ? p.bestWickets : prev.bestWickets,
+                      bestRuns: betterBest ? p.bestRuns : prev.bestRuns,
+                      catches: { increment: p.catches },
+                      stumpings: { increment: p.stumpings },
+                      runOuts: { increment: p.runOuts },
+                      potmAwards: { increment: isPotm },
+                      mvpPoints: { increment: p.mvpPoints },
+                    },
+                  })
+                );
+              }
+            }
+
+            if (toCreate.length > 0) {
+              await tx.seasonPlayerStat.createMany({ data: toCreate, skipDuplicates: true });
+            }
+            for (let i = 0; i < updates.length; i += 8) {
+              await Promise.all(updates.slice(i, i + 8).map((fn) => fn()));
+            }
+          }
+        },
+        { timeout: 30_000, maxWait: 10_000 }
+      );
+      break;
+    } catch (txErr) {
+      if (attempt === 2) throw txErr;
+      logger.warn(
+        { err: txErr, attempt, seasonId: opts.seasonId, matchNumber: opts.matchNumber },
+        'Match persistence transaction hit transient error; retrying'
+      );
+      await new Promise((r) => setTimeout(r, 800));
+    }
+  }
+
+  if (alreadyPersisted) return;
+
+  if (isOfficialLeagueOrPlayoff) {
     await applyMatchFormUpdates({
       seasonId: opts.seasonId,
       teamIds: [homeTeam.id, awayTeam.id],
@@ -1378,16 +1717,23 @@ async function persistMatchOutcome(opts: {
       winnerTeamId: sim.winnerTeamId,
       potmPlayerId: sim.potmPlayerId,
       performances: perfMap,
-    }).catch(() => {});
-  }
+    }).catch((err: unknown) => {
+      logger.warn({ err, seasonId: opts.seasonId, matchNumber: opts.matchNumber }, 'applyMatchFormUpdates failed');
+    });
 
-  // Auto-score Fantasy 5 & settle Match Predictions on official matches
-  if (isOfficialLeagueOrPlayoff) {
     if (opts.matchNumber) {
-      await scoreFantasyAfterMatch(opts.seasonId, opts.matchNumber, sim.mvpByPlayerId, opts.matchday).catch(() => {});
+      await scoreFantasyAfterMatch(opts.seasonId, opts.matchNumber, sim.mvpByPlayerId, opts.matchday).catch(
+        (err: unknown) => {
+          logger.warn({ err, seasonId: opts.seasonId, matchNumber: opts.matchNumber }, 'scoreFantasyAfterMatch failed');
+        }
+      );
     }
     if (opts.fixtureId) {
-      await settlePredictionsForMatch(opts.fixtureId, sim.winnerTeamCode, sim.potmPlayerId).catch(() => {});
+      await settlePredictionsForMatch(opts.fixtureId, sim.winnerTeamCode, sim.potmPlayerId).catch(
+        (err: unknown) => {
+          logger.warn({ err, fixtureId: opts.fixtureId }, 'settlePredictionsForMatch failed');
+        }
+      );
     }
   }
 
