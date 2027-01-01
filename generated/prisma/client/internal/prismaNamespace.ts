@@ -1723,6 +1723,7 @@ export const LeagueSeasonScalarFieldEnum = {
   autoMatchMode: 'autoMatchMode',
   dailyKickoffHourIst: 'dailyKickoffHourIst',
   dailyKickoffMinIst: 'dailyKickoffMinIst',
+  dailySessionTimesJson: 'dailySessionTimesJson',
   scheduleVersion: 'scheduleVersion',
   autoNextMatchAt: 'autoNextMatchAt',
   liveOverGapMs: 'liveOverGapMs',

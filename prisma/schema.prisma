@@ -72,6 +72,7 @@ model LeagueSeason {
   autoMatchMode          String               @default("LIVE") // LIVE | FAST
   dailyKickoffHourIst    Int                  @default(19)
   dailyKickoffMinIst     Int                  @default(30)
+  dailySessionTimesJson  String               @default("[]")
   scheduleVersion        Int                  @default(1)
   autoNextMatchAt        DateTime?
   liveOverGapMs          Int                  @default(10000) // Optimal ~10-12s over pacing for WispByte <=35% CPU

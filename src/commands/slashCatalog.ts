@@ -894,6 +894,12 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
           .addBooleanOption((o) =>
             o.setName('run_now').setDescription('Run today active Matchday one-after-another right now!').setRequired(false)
           )
+          .addStringOption((o) =>
+            o
+              .setName('sessions_ist')
+              .setDescription('Multi-Matchday IST times (e.g. "12:00,17:30,22:00" for 3 MDs/day, or "single")')
+              .setRequired(false)
+          )
       )
       .addSubcommand((sc) =>
         sc
@@ -907,6 +913,12 @@ export function buildSlashCommands(): RESTPostAPIChatInputApplicationCommandsJSO
           )
           .addBooleanOption((o) =>
             o.setName('only_today').setDescription('Shift only today Matchday instead of every upcoming day?').setRequired(false)
+          )
+          .addStringOption((o) =>
+            o
+              .setName('sessions_ist')
+              .setDescription('Multi-Matchday IST times (e.g. "12:00,17:30,22:00" for 3 MDs/day, or "single")')
+              .setRequired(false)
           )
       )
       .addSubcommand((sc) =>

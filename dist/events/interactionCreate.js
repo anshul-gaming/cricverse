@@ -6,7 +6,7 @@ import { GENERAL_COMMANDS_LOCKED_MSG, isAuctionHallChannel, isAuctioneerOrAdmin,
 import { logger } from '../utils/logger.js';
 import { getOrCreateActiveSeason } from '../services/seasonService.js';
 import { findPlayerByQuery } from '../services/playerService.js';
-import { getLeagueDefinition, resolveTeamCode } from '../config/teams.js';
+import { LEAGUE_CATALOG, getLeagueDefinition, resolveTeamCode } from '../config/teams.js';
 import { getAllOpenTeamsAcrossUnlockedLeagues, resolveLeagueSeasonForContext } from '../services/leagueUnlockService.js';
 import { getTeamWithSquad } from '../services/squadService.js';
 import { buildMatchResultEmbed, runScheduledOrFriendlyMatch } from '../services/tournamentService.js';
@@ -60,80 +60,251 @@ function resolveInitialSlashEphemeral(interaction) {
     }
     return false;
 }
+const AUTOCOMPLETE_TEAM_TTL_MS = 45_000;
+const AUTOCOMPLETE_FAST_TTL_MS = 15_000;
+const AUTOCOMPLETE_DB_RACE_MS = 1_100;
+const MAX_AUTOCOMPLETE_CACHE = 48;
+const teamAutocompleteCache = new Map();
+const teamAutocompleteInFlight = new Map();
+const registerAutocompleteCache = new Map();
+const auctionPlayerAutocompleteCache = new Map();
+const STATIC_TEAM_CHOICES = LEAGUE_CATALOG.flatMap((league) => league.teams.map((t) => ({
+    code: t.code,
+    name: t.name,
+    seasonId: `static_${league.code}`,
+    leagueCode: league.code,
+})));
+function setBoundedAutocompleteCache(cache, key, value) {
+    if (!cache.has(key) && cache.size >= MAX_AUTOCOMPLETE_CACHE) {
+        const oldest = cache.keys().next().value;
+        if (oldest !== undefined)
+            cache.delete(oldest);
+    }
+    cache.set(key, value);
+}
+function loadGuildTeamAutocompleteRows(guildId, channelId) {
+    const existing = teamAutocompleteInFlight.get(guildId);
+    if (existing)
+        return existing;
+    const job = (async () => {
+        const [allSeasons, ctxTeam, cfg] = await Promise.all([
+            prisma.leagueSeason.findMany({
+                where: { guildId },
+                orderBy: [{ seasonNumber: 'desc' }, { createdAt: 'desc' }],
+                select: {
+                    id: true,
+                    leagueCode: true,
+                    status: true,
+                    teams: { select: { code: true, name: true }, orderBy: { code: 'asc' } },
+                },
+            }),
+            channelId
+                ? prisma.franchiseTeam.findFirst({
+                    where: {
+                        guildId,
+                        OR: [{ officeChannelId: channelId }, { stadiumChannelId: channelId }],
+                    },
+                    select: { seasonId: true },
+                })
+                : Promise.resolve(null),
+            prisma.guildConfig.findUnique({ where: { guildId }, select: { activeSeasonId: true } }),
+        ]);
+        const seenLeagues = new Set();
+        const dedupedTeams = [];
+        for (const s of allSeasons) {
+            const lc = (s.leagueCode || 'IPL').toUpperCase();
+            if (seenLeagues.has(lc))
+                continue;
+            seenLeagues.add(lc);
+            for (const t of s.teams) {
+                dedupedTeams.push({
+                    code: t.code,
+                    name: t.name,
+                    seasonId: s.id,
+                    leagueCode: lc,
+                });
+            }
+        }
+        const priorityId = ctxTeam?.seasonId || cfg?.activeSeasonId || allSeasons[0]?.id || null;
+        dedupedTeams.sort((a, b) => Number(b.seasonId === priorityId) - Number(a.seasonId === priorityId));
+        const resolved = dedupedTeams.length > 0 ? dedupedTeams : STATIC_TEAM_CHOICES;
+        setBoundedAutocompleteCache(teamAutocompleteCache, guildId, {
+            fetchedAt: Date.now(),
+            teams: resolved,
+        });
+        return resolved;
+    })().finally(() => {
+        teamAutocompleteInFlight.delete(guildId);
+    });
+    setBoundedAutocompleteCache(teamAutocompleteInFlight, guildId, job);
+    return job;
+}
+function raceWithTimeout(promise, ms = AUTOCOMPLETE_DB_RACE_MS) {
+    return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('AUTOCOMPLETE_TIMEOUT')), ms);
+        promise.then((val) => {
+            clearTimeout(timer);
+            resolve(val);
+        }, (err) => {
+            clearTimeout(timer);
+            reject(err);
+        });
+    });
+}
+function filterTeamChoices(list, q, prioritySeasonId) {
+    const ordered = prioritySeasonId
+        ? [...list].sort((a, b) => Number(b.seasonId === prioritySeasonId) - Number(a.seasonId === prioritySeasonId))
+        : list;
+    const out = [];
+    const seenCodes = new Set();
+    for (const t of ordered) {
+        if (seenCodes.has(t.code))
+            continue;
+        const def = getLeagueDefinition(t.leagueCode);
+        if (q &&
+            !t.code.toLowerCase().includes(q) &&
+            !t.name.toLowerCase().includes(q) &&
+            !def.shortName.toLowerCase().includes(q) &&
+            !(t.leagueCode || '').toLowerCase().includes(q)) {
+            continue;
+        }
+        seenCodes.add(t.code);
+        out.push({
+            name: `[${def.shortName}] ${t.code} — ${t.name}`.slice(0, 100),
+            value: t.code,
+        });
+        if (out.length >= 25)
+            break;
+    }
+    return out;
+}
 export async function onInteractionCreate(interaction) {
     try {
         if (interaction.isAutocomplete() && interaction.guildId) {
+            const guildId = interaction.guildId;
             const focused = interaction.options.getFocused(true);
             const q = String(focused.value || '').trim().toLowerCase();
             if (interaction.commandName === 'auction') {
                 const sub = interaction.options.getSubcommand(false);
                 if ((sub === 'player' || sub === 'next') && focused.name === 'player') {
-                    const { season } = await resolveLeagueSeasonForContext({
-                        guildId: interaction.guildId,
-                        channelId: interaction.channelId,
-                        teamOrLeagueInput: interaction.options.getString('league') || undefined,
-                    });
-                    const choices = await autocompleteUnownedAuctionPlayers(season.id, q);
-                    await interaction.respond(choices).catch(() => { });
+                    const leagueOpt = interaction.options.getString('league')?.trim().toUpperCase() || '';
+                    const cacheKey = `${guildId}:${leagueOpt || interaction.channelId || 'default'}:${q}`;
+                    const cached = auctionPlayerAutocompleteCache.get(cacheKey);
+                    if (cached && Date.now() - cached.fetchedAt < AUTOCOMPLETE_FAST_TTL_MS) {
+                        await interaction.respond(cached.choices).catch(() => { });
+                        return;
+                    }
+                    try {
+                        const choices = await raceWithTimeout((async () => {
+                            let seasonId = null;
+                            if (leagueOpt) {
+                                const ls = await prisma.leagueSeason.findFirst({
+                                    where: { guildId, leagueCode: leagueOpt },
+                                    orderBy: [{ seasonNumber: 'desc' }, { createdAt: 'desc' }],
+                                    select: { id: true },
+                                });
+                                seasonId = ls?.id || null;
+                            }
+                            if (!seasonId && interaction.channelId) {
+                                const chSeason = await prisma.leagueSeason.findFirst({
+                                    where: {
+                                        guildId,
+                                        OR: [
+                                            { auctionChannelId: interaction.channelId },
+                                            { auctionLogChannelId: interaction.channelId },
+                                            { matchChannelId: interaction.channelId },
+                                        ],
+                                    },
+                                    orderBy: { createdAt: 'desc' },
+                                    select: { id: true },
+                                });
+                                seasonId = chSeason?.id || null;
+                            }
+                            if (!seasonId) {
+                                const cfg = await prisma.guildConfig.findUnique({
+                                    where: { guildId },
+                                    select: { activeSeasonId: true },
+                                });
+                                seasonId = cfg?.activeSeasonId || null;
+                            }
+                            if (!seasonId)
+                                return [];
+                            return await autocompleteUnownedAuctionPlayers(seasonId, q);
+                        })());
+                        setBoundedAutocompleteCache(auctionPlayerAutocompleteCache, cacheKey, {
+                            fetchedAt: Date.now(),
+                            choices,
+                        });
+                        await interaction.respond(choices).catch(() => { });
+                    }
+                    catch (acErr) {
+                        logger.warn({ err: acErr, guildId, cmd: 'auction' }, 'Auction autocomplete fallback used');
+                        await interaction.respond(cached?.choices || []).catch(() => { });
+                    }
                     return;
                 }
             }
             if (['team', 'home', 'away', 'team1', 'team2'].includes(focused.name)) {
                 if (interaction.commandName === 'register') {
-                    const openAcross = await getAllOpenTeamsAcrossUnlockedLeagues(interaction.guildId);
-                    const choices = openAcross
+                    const cachedReg = registerAutocompleteCache.get(guildId);
+                    const formatReg = (rows) => rows
                         .filter((x) => !q ||
-                        x.team.code.toLowerCase().includes(q) ||
-                        x.team.name.toLowerCase().includes(q) ||
-                        x.league.shortName.toLowerCase().includes(q))
+                        x.code.toLowerCase().includes(q) ||
+                        x.name.toLowerCase().includes(q) ||
+                        x.leagueShort.toLowerCase().includes(q))
                         .slice(0, 25)
                         .map((x) => ({
-                        name: `[${x.league.shortName}] ${x.team.code} — ${x.team.name}`.slice(0, 100),
-                        value: x.team.code,
+                        name: `[${x.leagueShort}] ${x.code} — ${x.name}`.slice(0, 100),
+                        value: x.code,
                     }));
-                    await interaction.respond(choices).catch(() => { });
+                    if (cachedReg && Date.now() - cachedReg.fetchedAt < AUTOCOMPLETE_FAST_TTL_MS) {
+                        await interaction.respond(formatReg(cachedReg.choices)).catch(() => { });
+                        return;
+                    }
+                    try {
+                        const openAcross = await raceWithTimeout(getAllOpenTeamsAcrossUnlockedLeagues(guildId));
+                        const mapped = openAcross.map((x) => ({
+                            code: x.team.code,
+                            name: x.team.name,
+                            leagueShort: x.league.shortName,
+                        }));
+                        setBoundedAutocompleteCache(registerAutocompleteCache, guildId, {
+                            fetchedAt: Date.now(),
+                            choices: mapped,
+                        });
+                        await interaction.respond(formatReg(mapped)).catch(() => { });
+                    }
+                    catch (regErr) {
+                        logger.warn({ err: regErr, guildId, cmd: 'register' }, 'Register team autocomplete fallback used');
+                        const fallback = cachedReg?.choices ||
+                            STATIC_TEAM_CHOICES.map((t) => ({
+                                code: t.code,
+                                name: t.name,
+                                leagueShort: getLeagueDefinition(t.leagueCode).shortName,
+                            }));
+                        await interaction.respond(formatReg(fallback)).catch(() => { });
+                    }
                     return;
                 }
-                const { season: ctxSeason } = await resolveLeagueSeasonForContext({
-                    guildId: interaction.guildId,
-                    channelId: interaction.channelId,
-                });
-                const allSeasons = await prisma.leagueSeason.findMany({
-                    where: { guildId: interaction.guildId },
-                    orderBy: [{ seasonNumber: 'desc' }, { createdAt: 'desc' }],
-                    select: { id: true, leagueCode: true },
-                });
-                const latestIds = [];
-                const seenLeagues = new Set();
-                for (const s of allSeasons) {
-                    const lc = (s.leagueCode || 'IPL').toUpperCase();
-                    if (!seenLeagues.has(lc)) {
-                        seenLeagues.add(lc);
-                        latestIds.push(s.id);
-                    }
+                const cachedTeams = teamAutocompleteCache.get(guildId);
+                if (cachedTeams && Date.now() - cachedTeams.fetchedAt < AUTOCOMPLETE_TEAM_TTL_MS) {
+                    await interaction.respond(filterTeamChoices(cachedTeams.teams, q)).catch(() => { });
+                    return;
                 }
-                const teams = latestIds.length
-                    ? await prisma.franchiseTeam.findMany({
-                        where: { seasonId: { in: latestIds } },
-                        include: { season: { select: { leagueCode: true } } },
-                        orderBy: { code: 'asc' },
-                    })
-                    : [];
-                teams.sort((a, b) => Number(b.seasonId === ctxSeason.id) - Number(a.seasonId === ctxSeason.id));
-                const choices = teams
-                    .filter((t) => !q ||
-                    t.code.toLowerCase().includes(q) ||
-                    t.name.toLowerCase().includes(q) ||
-                    (t.season.leagueCode || '').toLowerCase().includes(q))
-                    .slice(0, 25)
-                    .map((t) => {
-                    const def = getLeagueDefinition(t.season.leagueCode);
-                    return {
-                        name: `[${def.shortName}] ${t.code} — ${t.name}`.slice(0, 100),
-                        value: t.code,
-                    };
-                });
-                await interaction.respond(choices).catch(() => { });
+                try {
+                    const list = await raceWithTimeout(loadGuildTeamAutocompleteRows(guildId, interaction.channelId));
+                    await interaction.respond(filterTeamChoices(list, q)).catch(() => { });
+                }
+                catch (teamAcErr) {
+                    logger.warn({ err: teamAcErr, guildId, cmd: interaction.commandName }, 'Team autocomplete DB lookup timed out/failed; serving instant fallback');
+                    const fallback = cachedTeams?.teams || STATIC_TEAM_CHOICES;
+                    // Cache fallback briefly (10s) so rapid keystrokes don't block while background DB refresh finishes
+                    setBoundedAutocompleteCache(teamAutocompleteCache, guildId, {
+                        fetchedAt: Date.now() - (AUTOCOMPLETE_TEAM_TTL_MS - 10_000),
+                        teams: fallback,
+                    });
+                    await interaction.respond(filterTeamChoices(fallback, q)).catch(() => { });
+                }
                 return;
             }
             await interaction.respond([]).catch(() => { });
@@ -534,6 +705,7 @@ export async function onInteractionCreate(interaction) {
                             ballGapSec: interaction.options.getInteger('ball_gap_sec') ?? undefined,
                             breakSec: interaction.options.getInteger('innings_break_sec') ?? undefined,
                             runNow: interaction.options.getBoolean('run_now') ?? undefined,
+                            sessionsIstRaw: interaction.options.getString('sessions_ist') ?? undefined,
                         });
                     }
                     else if (sub === 'settime') {
@@ -541,6 +713,7 @@ export async function onInteractionCreate(interaction) {
                             timeIst: interaction.options.getString('time_ist', true),
                             startDate: interaction.options.getString('start_date') ?? undefined,
                             onlyToday: interaction.options.getBoolean('only_today') ?? false,
+                            sessionsIstRaw: interaction.options.getString('sessions_ist') ?? undefined,
                         });
                     }
                     else if (sub === 'setgroup') {

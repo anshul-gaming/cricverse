@@ -96,6 +96,7 @@ export type LeagueSeasonMinAggregateOutputType = {
   autoMatchMode: string | null
   dailyKickoffHourIst: number | null
   dailyKickoffMinIst: number | null
+  dailySessionTimesJson: string | null
   scheduleVersion: number | null
   autoNextMatchAt: Date | null
   liveOverGapMs: number | null
@@ -140,6 +141,7 @@ export type LeagueSeasonMaxAggregateOutputType = {
   autoMatchMode: string | null
   dailyKickoffHourIst: number | null
   dailyKickoffMinIst: number | null
+  dailySessionTimesJson: string | null
   scheduleVersion: number | null
   autoNextMatchAt: Date | null
   liveOverGapMs: number | null
@@ -184,6 +186,7 @@ export type LeagueSeasonCountAggregateOutputType = {
   autoMatchMode: number
   dailyKickoffHourIst: number
   dailyKickoffMinIst: number
+  dailySessionTimesJson: number
   scheduleVersion: number
   autoNextMatchAt: number
   liveOverGapMs: number
@@ -266,6 +269,7 @@ export type LeagueSeasonMinAggregateInputType = {
   autoMatchMode?: true
   dailyKickoffHourIst?: true
   dailyKickoffMinIst?: true
+  dailySessionTimesJson?: true
   scheduleVersion?: true
   autoNextMatchAt?: true
   liveOverGapMs?: true
@@ -310,6 +314,7 @@ export type LeagueSeasonMaxAggregateInputType = {
   autoMatchMode?: true
   dailyKickoffHourIst?: true
   dailyKickoffMinIst?: true
+  dailySessionTimesJson?: true
   scheduleVersion?: true
   autoNextMatchAt?: true
   liveOverGapMs?: true
@@ -354,6 +359,7 @@ export type LeagueSeasonCountAggregateInputType = {
   autoMatchMode?: true
   dailyKickoffHourIst?: true
   dailyKickoffMinIst?: true
+  dailySessionTimesJson?: true
   scheduleVersion?: true
   autoNextMatchAt?: true
   liveOverGapMs?: true
@@ -485,6 +491,7 @@ export type LeagueSeasonGroupByOutputType = {
   autoMatchMode: string
   dailyKickoffHourIst: number
   dailyKickoffMinIst: number
+  dailySessionTimesJson: string
   scheduleVersion: number
   autoNextMatchAt: Date | null
   liveOverGapMs: number
@@ -552,6 +559,7 @@ export type LeagueSeasonWhereInput = {
   autoMatchMode?: Prisma.StringFilter<"LeagueSeason"> | string
   dailyKickoffHourIst?: Prisma.IntFilter<"LeagueSeason"> | number
   dailyKickoffMinIst?: Prisma.IntFilter<"LeagueSeason"> | number
+  dailySessionTimesJson?: Prisma.StringFilter<"LeagueSeason"> | string
   scheduleVersion?: Prisma.IntFilter<"LeagueSeason"> | number
   autoNextMatchAt?: Prisma.DateTimeNullableFilter<"LeagueSeason"> | Date | string | null
   liveOverGapMs?: Prisma.IntFilter<"LeagueSeason"> | number
@@ -608,6 +616,7 @@ export type LeagueSeasonOrderByWithRelationInput = {
   autoMatchMode?: Prisma.SortOrder
   dailyKickoffHourIst?: Prisma.SortOrder
   dailyKickoffMinIst?: Prisma.SortOrder
+  dailySessionTimesJson?: Prisma.SortOrder
   scheduleVersion?: Prisma.SortOrder
   autoNextMatchAt?: Prisma.SortOrderInput | Prisma.SortOrder
   liveOverGapMs?: Prisma.SortOrder
@@ -668,6 +677,7 @@ export type LeagueSeasonWhereUniqueInput = Prisma.AtLeast<{
   autoMatchMode?: Prisma.StringFilter<"LeagueSeason"> | string
   dailyKickoffHourIst?: Prisma.IntFilter<"LeagueSeason"> | number
   dailyKickoffMinIst?: Prisma.IntFilter<"LeagueSeason"> | number
+  dailySessionTimesJson?: Prisma.StringFilter<"LeagueSeason"> | string
   scheduleVersion?: Prisma.IntFilter<"LeagueSeason"> | number
   autoNextMatchAt?: Prisma.DateTimeNullableFilter<"LeagueSeason"> | Date | string | null
   liveOverGapMs?: Prisma.IntFilter<"LeagueSeason"> | number
@@ -724,6 +734,7 @@ export type LeagueSeasonOrderByWithAggregationInput = {
   autoMatchMode?: Prisma.SortOrder
   dailyKickoffHourIst?: Prisma.SortOrder
   dailyKickoffMinIst?: Prisma.SortOrder
+  dailySessionTimesJson?: Prisma.SortOrder
   scheduleVersion?: Prisma.SortOrder
   autoNextMatchAt?: Prisma.SortOrderInput | Prisma.SortOrder
   liveOverGapMs?: Prisma.SortOrder
@@ -776,6 +787,7 @@ export type LeagueSeasonScalarWhereWithAggregatesInput = {
   autoMatchMode?: Prisma.StringWithAggregatesFilter<"LeagueSeason"> | string
   dailyKickoffHourIst?: Prisma.IntWithAggregatesFilter<"LeagueSeason"> | number
   dailyKickoffMinIst?: Prisma.IntWithAggregatesFilter<"LeagueSeason"> | number
+  dailySessionTimesJson?: Prisma.StringWithAggregatesFilter<"LeagueSeason"> | string
   scheduleVersion?: Prisma.IntWithAggregatesFilter<"LeagueSeason"> | number
   autoNextMatchAt?: Prisma.DateTimeNullableWithAggregatesFilter<"LeagueSeason"> | Date | string | null
   liveOverGapMs?: Prisma.IntWithAggregatesFilter<"LeagueSeason"> | number
@@ -820,6 +832,7 @@ export type LeagueSeasonCreateInput = {
   autoMatchMode?: string
   dailyKickoffHourIst?: number
   dailyKickoffMinIst?: number
+  dailySessionTimesJson?: string
   scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
@@ -876,6 +889,7 @@ export type LeagueSeasonUncheckedCreateInput = {
   autoMatchMode?: string
   dailyKickoffHourIst?: number
   dailyKickoffMinIst?: number
+  dailySessionTimesJson?: string
   scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
@@ -932,6 +946,7 @@ export type LeagueSeasonUpdateInput = {
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
   dailyKickoffHourIst?: Prisma.IntFieldUpdateOperationsInput | number
   dailyKickoffMinIst?: Prisma.IntFieldUpdateOperationsInput | number
+  dailySessionTimesJson?: Prisma.StringFieldUpdateOperationsInput | string
   scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -988,6 +1003,7 @@ export type LeagueSeasonUncheckedUpdateInput = {
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
   dailyKickoffHourIst?: Prisma.IntFieldUpdateOperationsInput | number
   dailyKickoffMinIst?: Prisma.IntFieldUpdateOperationsInput | number
+  dailySessionTimesJson?: Prisma.StringFieldUpdateOperationsInput | string
   scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -1044,6 +1060,7 @@ export type LeagueSeasonCreateManyInput = {
   autoMatchMode?: string
   dailyKickoffHourIst?: number
   dailyKickoffMinIst?: number
+  dailySessionTimesJson?: string
   scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
@@ -1088,6 +1105,7 @@ export type LeagueSeasonUpdateManyMutationInput = {
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
   dailyKickoffHourIst?: Prisma.IntFieldUpdateOperationsInput | number
   dailyKickoffMinIst?: Prisma.IntFieldUpdateOperationsInput | number
+  dailySessionTimesJson?: Prisma.StringFieldUpdateOperationsInput | string
   scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -1132,6 +1150,7 @@ export type LeagueSeasonUncheckedUpdateManyInput = {
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
   dailyKickoffHourIst?: Prisma.IntFieldUpdateOperationsInput | number
   dailyKickoffMinIst?: Prisma.IntFieldUpdateOperationsInput | number
+  dailySessionTimesJson?: Prisma.StringFieldUpdateOperationsInput | string
   scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -1182,6 +1201,7 @@ export type LeagueSeasonCountOrderByAggregateInput = {
   autoMatchMode?: Prisma.SortOrder
   dailyKickoffHourIst?: Prisma.SortOrder
   dailyKickoffMinIst?: Prisma.SortOrder
+  dailySessionTimesJson?: Prisma.SortOrder
   scheduleVersion?: Prisma.SortOrder
   autoNextMatchAt?: Prisma.SortOrder
   liveOverGapMs?: Prisma.SortOrder
@@ -1244,6 +1264,7 @@ export type LeagueSeasonMaxOrderByAggregateInput = {
   autoMatchMode?: Prisma.SortOrder
   dailyKickoffHourIst?: Prisma.SortOrder
   dailyKickoffMinIst?: Prisma.SortOrder
+  dailySessionTimesJson?: Prisma.SortOrder
   scheduleVersion?: Prisma.SortOrder
   autoNextMatchAt?: Prisma.SortOrder
   liveOverGapMs?: Prisma.SortOrder
@@ -1288,6 +1309,7 @@ export type LeagueSeasonMinOrderByAggregateInput = {
   autoMatchMode?: Prisma.SortOrder
   dailyKickoffHourIst?: Prisma.SortOrder
   dailyKickoffMinIst?: Prisma.SortOrder
+  dailySessionTimesJson?: Prisma.SortOrder
   scheduleVersion?: Prisma.SortOrder
   autoNextMatchAt?: Prisma.SortOrder
   liveOverGapMs?: Prisma.SortOrder
@@ -1535,6 +1557,7 @@ export type LeagueSeasonCreateWithoutTeamsInput = {
   autoMatchMode?: string
   dailyKickoffHourIst?: number
   dailyKickoffMinIst?: number
+  dailySessionTimesJson?: string
   scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
@@ -1590,6 +1613,7 @@ export type LeagueSeasonUncheckedCreateWithoutTeamsInput = {
   autoMatchMode?: string
   dailyKickoffHourIst?: number
   dailyKickoffMinIst?: number
+  dailySessionTimesJson?: string
   scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
@@ -1661,6 +1685,7 @@ export type LeagueSeasonUpdateWithoutTeamsInput = {
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
   dailyKickoffHourIst?: Prisma.IntFieldUpdateOperationsInput | number
   dailyKickoffMinIst?: Prisma.IntFieldUpdateOperationsInput | number
+  dailySessionTimesJson?: Prisma.StringFieldUpdateOperationsInput | string
   scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -1716,6 +1741,7 @@ export type LeagueSeasonUncheckedUpdateWithoutTeamsInput = {
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
   dailyKickoffHourIst?: Prisma.IntFieldUpdateOperationsInput | number
   dailyKickoffMinIst?: Prisma.IntFieldUpdateOperationsInput | number
+  dailySessionTimesJson?: Prisma.StringFieldUpdateOperationsInput | string
   scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -1771,6 +1797,7 @@ export type LeagueSeasonCreateWithoutApplicationsInput = {
   autoMatchMode?: string
   dailyKickoffHourIst?: number
   dailyKickoffMinIst?: number
+  dailySessionTimesJson?: string
   scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
@@ -1826,6 +1853,7 @@ export type LeagueSeasonUncheckedCreateWithoutApplicationsInput = {
   autoMatchMode?: string
   dailyKickoffHourIst?: number
   dailyKickoffMinIst?: number
+  dailySessionTimesJson?: string
   scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
@@ -1897,6 +1925,7 @@ export type LeagueSeasonUpdateWithoutApplicationsInput = {
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
   dailyKickoffHourIst?: Prisma.IntFieldUpdateOperationsInput | number
   dailyKickoffMinIst?: Prisma.IntFieldUpdateOperationsInput | number
+  dailySessionTimesJson?: Prisma.StringFieldUpdateOperationsInput | string
   scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -1952,6 +1981,7 @@ export type LeagueSeasonUncheckedUpdateWithoutApplicationsInput = {
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
   dailyKickoffHourIst?: Prisma.IntFieldUpdateOperationsInput | number
   dailyKickoffMinIst?: Prisma.IntFieldUpdateOperationsInput | number
+  dailySessionTimesJson?: Prisma.StringFieldUpdateOperationsInput | string
   scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -2007,6 +2037,7 @@ export type LeagueSeasonCreateWithoutRosterEntriesInput = {
   autoMatchMode?: string
   dailyKickoffHourIst?: number
   dailyKickoffMinIst?: number
+  dailySessionTimesJson?: string
   scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
@@ -2062,6 +2093,7 @@ export type LeagueSeasonUncheckedCreateWithoutRosterEntriesInput = {
   autoMatchMode?: string
   dailyKickoffHourIst?: number
   dailyKickoffMinIst?: number
+  dailySessionTimesJson?: string
   scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
@@ -2133,6 +2165,7 @@ export type LeagueSeasonUpdateWithoutRosterEntriesInput = {
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
   dailyKickoffHourIst?: Prisma.IntFieldUpdateOperationsInput | number
   dailyKickoffMinIst?: Prisma.IntFieldUpdateOperationsInput | number
+  dailySessionTimesJson?: Prisma.StringFieldUpdateOperationsInput | string
   scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -2188,6 +2221,7 @@ export type LeagueSeasonUncheckedUpdateWithoutRosterEntriesInput = {
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
   dailyKickoffHourIst?: Prisma.IntFieldUpdateOperationsInput | number
   dailyKickoffMinIst?: Prisma.IntFieldUpdateOperationsInput | number
+  dailySessionTimesJson?: Prisma.StringFieldUpdateOperationsInput | string
   scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -2243,6 +2277,7 @@ export type LeagueSeasonCreateWithoutAuctionStateInput = {
   autoMatchMode?: string
   dailyKickoffHourIst?: number
   dailyKickoffMinIst?: number
+  dailySessionTimesJson?: string
   scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
@@ -2298,6 +2333,7 @@ export type LeagueSeasonUncheckedCreateWithoutAuctionStateInput = {
   autoMatchMode?: string
   dailyKickoffHourIst?: number
   dailyKickoffMinIst?: number
+  dailySessionTimesJson?: string
   scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
@@ -2369,6 +2405,7 @@ export type LeagueSeasonUpdateWithoutAuctionStateInput = {
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
   dailyKickoffHourIst?: Prisma.IntFieldUpdateOperationsInput | number
   dailyKickoffMinIst?: Prisma.IntFieldUpdateOperationsInput | number
+  dailySessionTimesJson?: Prisma.StringFieldUpdateOperationsInput | string
   scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -2424,6 +2461,7 @@ export type LeagueSeasonUncheckedUpdateWithoutAuctionStateInput = {
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
   dailyKickoffHourIst?: Prisma.IntFieldUpdateOperationsInput | number
   dailyKickoffMinIst?: Prisma.IntFieldUpdateOperationsInput | number
+  dailySessionTimesJson?: Prisma.StringFieldUpdateOperationsInput | string
   scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -2479,6 +2517,7 @@ export type LeagueSeasonCreateWithoutAuctionLotsInput = {
   autoMatchMode?: string
   dailyKickoffHourIst?: number
   dailyKickoffMinIst?: number
+  dailySessionTimesJson?: string
   scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
@@ -2534,6 +2573,7 @@ export type LeagueSeasonUncheckedCreateWithoutAuctionLotsInput = {
   autoMatchMode?: string
   dailyKickoffHourIst?: number
   dailyKickoffMinIst?: number
+  dailySessionTimesJson?: string
   scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
@@ -2605,6 +2645,7 @@ export type LeagueSeasonUpdateWithoutAuctionLotsInput = {
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
   dailyKickoffHourIst?: Prisma.IntFieldUpdateOperationsInput | number
   dailyKickoffMinIst?: Prisma.IntFieldUpdateOperationsInput | number
+  dailySessionTimesJson?: Prisma.StringFieldUpdateOperationsInput | string
   scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -2660,6 +2701,7 @@ export type LeagueSeasonUncheckedUpdateWithoutAuctionLotsInput = {
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
   dailyKickoffHourIst?: Prisma.IntFieldUpdateOperationsInput | number
   dailyKickoffMinIst?: Prisma.IntFieldUpdateOperationsInput | number
+  dailySessionTimesJson?: Prisma.StringFieldUpdateOperationsInput | string
   scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -2715,6 +2757,7 @@ export type LeagueSeasonCreateWithoutFixturesInput = {
   autoMatchMode?: string
   dailyKickoffHourIst?: number
   dailyKickoffMinIst?: number
+  dailySessionTimesJson?: string
   scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
@@ -2770,6 +2813,7 @@ export type LeagueSeasonUncheckedCreateWithoutFixturesInput = {
   autoMatchMode?: string
   dailyKickoffHourIst?: number
   dailyKickoffMinIst?: number
+  dailySessionTimesJson?: string
   scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
@@ -2841,6 +2885,7 @@ export type LeagueSeasonUpdateWithoutFixturesInput = {
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
   dailyKickoffHourIst?: Prisma.IntFieldUpdateOperationsInput | number
   dailyKickoffMinIst?: Prisma.IntFieldUpdateOperationsInput | number
+  dailySessionTimesJson?: Prisma.StringFieldUpdateOperationsInput | string
   scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -2896,6 +2941,7 @@ export type LeagueSeasonUncheckedUpdateWithoutFixturesInput = {
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
   dailyKickoffHourIst?: Prisma.IntFieldUpdateOperationsInput | number
   dailyKickoffMinIst?: Prisma.IntFieldUpdateOperationsInput | number
+  dailySessionTimesJson?: Prisma.StringFieldUpdateOperationsInput | string
   scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -2951,6 +2997,7 @@ export type LeagueSeasonCreateWithoutPlayerStatsInput = {
   autoMatchMode?: string
   dailyKickoffHourIst?: number
   dailyKickoffMinIst?: number
+  dailySessionTimesJson?: string
   scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
@@ -3006,6 +3053,7 @@ export type LeagueSeasonUncheckedCreateWithoutPlayerStatsInput = {
   autoMatchMode?: string
   dailyKickoffHourIst?: number
   dailyKickoffMinIst?: number
+  dailySessionTimesJson?: string
   scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
@@ -3077,6 +3125,7 @@ export type LeagueSeasonUpdateWithoutPlayerStatsInput = {
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
   dailyKickoffHourIst?: Prisma.IntFieldUpdateOperationsInput | number
   dailyKickoffMinIst?: Prisma.IntFieldUpdateOperationsInput | number
+  dailySessionTimesJson?: Prisma.StringFieldUpdateOperationsInput | string
   scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -3132,6 +3181,7 @@ export type LeagueSeasonUncheckedUpdateWithoutPlayerStatsInput = {
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
   dailyKickoffHourIst?: Prisma.IntFieldUpdateOperationsInput | number
   dailyKickoffMinIst?: Prisma.IntFieldUpdateOperationsInput | number
+  dailySessionTimesJson?: Prisma.StringFieldUpdateOperationsInput | string
   scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -3187,6 +3237,7 @@ export type LeagueSeasonCreateWithoutFantasyEntriesInput = {
   autoMatchMode?: string
   dailyKickoffHourIst?: number
   dailyKickoffMinIst?: number
+  dailySessionTimesJson?: string
   scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
@@ -3242,6 +3293,7 @@ export type LeagueSeasonUncheckedCreateWithoutFantasyEntriesInput = {
   autoMatchMode?: string
   dailyKickoffHourIst?: number
   dailyKickoffMinIst?: number
+  dailySessionTimesJson?: string
   scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
@@ -3313,6 +3365,7 @@ export type LeagueSeasonUpdateWithoutFantasyEntriesInput = {
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
   dailyKickoffHourIst?: Prisma.IntFieldUpdateOperationsInput | number
   dailyKickoffMinIst?: Prisma.IntFieldUpdateOperationsInput | number
+  dailySessionTimesJson?: Prisma.StringFieldUpdateOperationsInput | string
   scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -3368,6 +3421,7 @@ export type LeagueSeasonUncheckedUpdateWithoutFantasyEntriesInput = {
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
   dailyKickoffHourIst?: Prisma.IntFieldUpdateOperationsInput | number
   dailyKickoffMinIst?: Prisma.IntFieldUpdateOperationsInput | number
+  dailySessionTimesJson?: Prisma.StringFieldUpdateOperationsInput | string
   scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -3423,6 +3477,7 @@ export type LeagueSeasonCreateWithoutPredictionsInput = {
   autoMatchMode?: string
   dailyKickoffHourIst?: number
   dailyKickoffMinIst?: number
+  dailySessionTimesJson?: string
   scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
@@ -3478,6 +3533,7 @@ export type LeagueSeasonUncheckedCreateWithoutPredictionsInput = {
   autoMatchMode?: string
   dailyKickoffHourIst?: number
   dailyKickoffMinIst?: number
+  dailySessionTimesJson?: string
   scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
@@ -3549,6 +3605,7 @@ export type LeagueSeasonUpdateWithoutPredictionsInput = {
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
   dailyKickoffHourIst?: Prisma.IntFieldUpdateOperationsInput | number
   dailyKickoffMinIst?: Prisma.IntFieldUpdateOperationsInput | number
+  dailySessionTimesJson?: Prisma.StringFieldUpdateOperationsInput | string
   scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -3604,6 +3661,7 @@ export type LeagueSeasonUncheckedUpdateWithoutPredictionsInput = {
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
   dailyKickoffHourIst?: Prisma.IntFieldUpdateOperationsInput | number
   dailyKickoffMinIst?: Prisma.IntFieldUpdateOperationsInput | number
+  dailySessionTimesJson?: Prisma.StringFieldUpdateOperationsInput | string
   scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -3659,6 +3717,7 @@ export type LeagueSeasonCreateWithoutUnsoldNominationsInput = {
   autoMatchMode?: string
   dailyKickoffHourIst?: number
   dailyKickoffMinIst?: number
+  dailySessionTimesJson?: string
   scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
@@ -3714,6 +3773,7 @@ export type LeagueSeasonUncheckedCreateWithoutUnsoldNominationsInput = {
   autoMatchMode?: string
   dailyKickoffHourIst?: number
   dailyKickoffMinIst?: number
+  dailySessionTimesJson?: string
   scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
@@ -3785,6 +3845,7 @@ export type LeagueSeasonUpdateWithoutUnsoldNominationsInput = {
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
   dailyKickoffHourIst?: Prisma.IntFieldUpdateOperationsInput | number
   dailyKickoffMinIst?: Prisma.IntFieldUpdateOperationsInput | number
+  dailySessionTimesJson?: Prisma.StringFieldUpdateOperationsInput | string
   scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -3840,6 +3901,7 @@ export type LeagueSeasonUncheckedUpdateWithoutUnsoldNominationsInput = {
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
   dailyKickoffHourIst?: Prisma.IntFieldUpdateOperationsInput | number
   dailyKickoffMinIst?: Prisma.IntFieldUpdateOperationsInput | number
+  dailySessionTimesJson?: Prisma.StringFieldUpdateOperationsInput | string
   scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -3895,6 +3957,7 @@ export type LeagueSeasonCreateWithoutTradesInput = {
   autoMatchMode?: string
   dailyKickoffHourIst?: number
   dailyKickoffMinIst?: number
+  dailySessionTimesJson?: string
   scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
@@ -3950,6 +4013,7 @@ export type LeagueSeasonUncheckedCreateWithoutTradesInput = {
   autoMatchMode?: string
   dailyKickoffHourIst?: number
   dailyKickoffMinIst?: number
+  dailySessionTimesJson?: string
   scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
@@ -4021,6 +4085,7 @@ export type LeagueSeasonUpdateWithoutTradesInput = {
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
   dailyKickoffHourIst?: Prisma.IntFieldUpdateOperationsInput | number
   dailyKickoffMinIst?: Prisma.IntFieldUpdateOperationsInput | number
+  dailySessionTimesJson?: Prisma.StringFieldUpdateOperationsInput | string
   scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -4076,6 +4141,7 @@ export type LeagueSeasonUncheckedUpdateWithoutTradesInput = {
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
   dailyKickoffHourIst?: Prisma.IntFieldUpdateOperationsInput | number
   dailyKickoffMinIst?: Prisma.IntFieldUpdateOperationsInput | number
+  dailySessionTimesJson?: Prisma.StringFieldUpdateOperationsInput | string
   scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -4131,6 +4197,7 @@ export type LeagueSeasonCreateWithoutFacilitySessionsInput = {
   autoMatchMode?: string
   dailyKickoffHourIst?: number
   dailyKickoffMinIst?: number
+  dailySessionTimesJson?: string
   scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
@@ -4186,6 +4253,7 @@ export type LeagueSeasonUncheckedCreateWithoutFacilitySessionsInput = {
   autoMatchMode?: string
   dailyKickoffHourIst?: number
   dailyKickoffMinIst?: number
+  dailySessionTimesJson?: string
   scheduleVersion?: number
   autoNextMatchAt?: Date | string | null
   liveOverGapMs?: number
@@ -4257,6 +4325,7 @@ export type LeagueSeasonUpdateWithoutFacilitySessionsInput = {
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
   dailyKickoffHourIst?: Prisma.IntFieldUpdateOperationsInput | number
   dailyKickoffMinIst?: Prisma.IntFieldUpdateOperationsInput | number
+  dailySessionTimesJson?: Prisma.StringFieldUpdateOperationsInput | string
   scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -4312,6 +4381,7 @@ export type LeagueSeasonUncheckedUpdateWithoutFacilitySessionsInput = {
   autoMatchMode?: Prisma.StringFieldUpdateOperationsInput | string
   dailyKickoffHourIst?: Prisma.IntFieldUpdateOperationsInput | number
   dailyKickoffMinIst?: Prisma.IntFieldUpdateOperationsInput | number
+  dailySessionTimesJson?: Prisma.StringFieldUpdateOperationsInput | string
   scheduleVersion?: Prisma.IntFieldUpdateOperationsInput | number
   autoNextMatchAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   liveOverGapMs?: Prisma.IntFieldUpdateOperationsInput | number
@@ -4488,6 +4558,7 @@ export type LeagueSeasonSelect<ExtArgs extends runtime.Types.Extensions.Internal
   autoMatchMode?: boolean
   dailyKickoffHourIst?: boolean
   dailyKickoffMinIst?: boolean
+  dailySessionTimesJson?: boolean
   scheduleVersion?: boolean
   autoNextMatchAt?: boolean
   liveOverGapMs?: boolean
@@ -4545,6 +4616,7 @@ export type LeagueSeasonSelectCreateManyAndReturn<ExtArgs extends runtime.Types.
   autoMatchMode?: boolean
   dailyKickoffHourIst?: boolean
   dailyKickoffMinIst?: boolean
+  dailySessionTimesJson?: boolean
   scheduleVersion?: boolean
   autoNextMatchAt?: boolean
   liveOverGapMs?: boolean
@@ -4589,6 +4661,7 @@ export type LeagueSeasonSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.
   autoMatchMode?: boolean
   dailyKickoffHourIst?: boolean
   dailyKickoffMinIst?: boolean
+  dailySessionTimesJson?: boolean
   scheduleVersion?: boolean
   autoNextMatchAt?: boolean
   liveOverGapMs?: boolean
@@ -4633,6 +4706,7 @@ export type LeagueSeasonSelectScalar = {
   autoMatchMode?: boolean
   dailyKickoffHourIst?: boolean
   dailyKickoffMinIst?: boolean
+  dailySessionTimesJson?: boolean
   scheduleVersion?: boolean
   autoNextMatchAt?: boolean
   liveOverGapMs?: boolean
@@ -4643,7 +4717,7 @@ export type LeagueSeasonSelectScalar = {
   updatedAt?: boolean
 }
 
-export type LeagueSeasonOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "guildId" | "leagueCode" | "seasonNumber" | "name" | "categoryId" | "registrationChannelId" | "auctionChannelId" | "auctionLogChannelId" | "tradeChannelId" | "calendarChannelId" | "matchChannelId" | "standingsChannelId" | "auctionType" | "megaAuctionEnabled" | "iconPicksEnabled" | "rtmEnabled" | "tradesEnabled" | "status" | "totalPurseLakhs" | "maxRetentions" | "maxOverseasRetentions" | "minSquadSize" | "maxSquadSize" | "maxOverseasSquad" | "retentionLocked" | "lineupsLocked" | "tradeDeadlineMd" | "autoPilotEnabled" | "autoMatchIntervalMins" | "autoMatchMode" | "dailyKickoffHourIst" | "dailyKickoffMinIst" | "scheduleVersion" | "autoNextMatchAt" | "liveOverGapMs" | "liveBallGapMs" | "inningsBreakMs" | "autoPrePingedFixtureId" | "createdAt" | "updatedAt", ExtArgs["result"]["leagueSeason"]>
+export type LeagueSeasonOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "guildId" | "leagueCode" | "seasonNumber" | "name" | "categoryId" | "registrationChannelId" | "auctionChannelId" | "auctionLogChannelId" | "tradeChannelId" | "calendarChannelId" | "matchChannelId" | "standingsChannelId" | "auctionType" | "megaAuctionEnabled" | "iconPicksEnabled" | "rtmEnabled" | "tradesEnabled" | "status" | "totalPurseLakhs" | "maxRetentions" | "maxOverseasRetentions" | "minSquadSize" | "maxSquadSize" | "maxOverseasSquad" | "retentionLocked" | "lineupsLocked" | "tradeDeadlineMd" | "autoPilotEnabled" | "autoMatchIntervalMins" | "autoMatchMode" | "dailyKickoffHourIst" | "dailyKickoffMinIst" | "dailySessionTimesJson" | "scheduleVersion" | "autoNextMatchAt" | "liveOverGapMs" | "liveBallGapMs" | "inningsBreakMs" | "autoPrePingedFixtureId" | "createdAt" | "updatedAt", ExtArgs["result"]["leagueSeason"]>
 export type LeagueSeasonInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   teams?: boolean | Prisma.LeagueSeason$teamsArgs<ExtArgs>
   applications?: boolean | Prisma.LeagueSeason$applicationsArgs<ExtArgs>
@@ -4712,6 +4786,7 @@ export type $LeagueSeasonPayload<ExtArgs extends runtime.Types.Extensions.Intern
     autoMatchMode: string
     dailyKickoffHourIst: number
     dailyKickoffMinIst: number
+    dailySessionTimesJson: string
     scheduleVersion: number
     autoNextMatchAt: Date | null
     liveOverGapMs: number
@@ -5188,6 +5263,7 @@ export interface LeagueSeasonFieldRefs {
   readonly autoMatchMode: Prisma.FieldRef<"LeagueSeason", 'String'>
   readonly dailyKickoffHourIst: Prisma.FieldRef<"LeagueSeason", 'Int'>
   readonly dailyKickoffMinIst: Prisma.FieldRef<"LeagueSeason", 'Int'>
+  readonly dailySessionTimesJson: Prisma.FieldRef<"LeagueSeason", 'String'>
   readonly scheduleVersion: Prisma.FieldRef<"LeagueSeason", 'Int'>
   readonly autoNextMatchAt: Prisma.FieldRef<"LeagueSeason", 'DateTime'>
   readonly liveOverGapMs: Prisma.FieldRef<"LeagueSeason", 'Int'>

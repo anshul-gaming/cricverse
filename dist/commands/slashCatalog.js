@@ -505,13 +505,21 @@ export function buildSlashCommands() {
             .addIntegerOption((o) => o.setName('over_gap_sec').setDescription('Seconds between live overs (3-60, default 10)').setRequired(false).setMinValue(3).setMaxValue(60))
             .addIntegerOption((o) => o.setName('ball_gap_sec').setDescription('Seconds between thriller balls (1-30, default 2)').setRequired(false).setMinValue(1).setMaxValue(30))
             .addIntegerOption((o) => o.setName('innings_break_sec').setDescription('Seconds for innings break tactical pause (5-180, default 15)').setRequired(false).setMinValue(5).setMaxValue(180))
-            .addBooleanOption((o) => o.setName('run_now').setDescription('Run today active Matchday one-after-another right now!').setRequired(false)))
+            .addBooleanOption((o) => o.setName('run_now').setDescription('Run today active Matchday one-after-another right now!').setRequired(false))
+            .addStringOption((o) => o
+            .setName('sessions_ist')
+            .setDescription('Multi-Matchday IST times (e.g. "12:00,17:30,22:00" for 3 MDs/day, or "single")')
+            .setRequired(false)))
             .addSubcommand((sc) => sc
             .setName('settime')
             .setDescription('[Head Admin/Owner] Set fixed daily first-match IST clock (auto-shifts all matches of the day!)')
             .addStringOption((o) => o.setName('time_ist').setDescription('First match IST time, e.g. 19:30, 20:00, or 8:00pm').setRequired(true))
             .addStringOption((o) => o.setName('start_date').setDescription('Optional date: today, tomorrow, +2d, or YYYY-MM-DD').setRequired(false))
-            .addBooleanOption((o) => o.setName('only_today').setDescription('Shift only today Matchday instead of every upcoming day?').setRequired(false)))
+            .addBooleanOption((o) => o.setName('only_today').setDescription('Shift only today Matchday instead of every upcoming day?').setRequired(false))
+            .addStringOption((o) => o
+            .setName('sessions_ist')
+            .setDescription('Multi-Matchday IST times (e.g. "12:00,17:30,22:00" for 3 MDs/day, or "single")')
+            .setRequired(false)))
             .addSubcommand((sc) => sc
             .setName('setgroup')
             .setDescription('[Head Admin/Owner] Place a franchise into Group 1 or Group 2')
