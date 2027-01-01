@@ -7,10 +7,14 @@ import { flushCompletedFacilityNotifications } from './facilityService.js';
 import { hasActiveLiveBroadcast } from './liveMatchConsole.js';
 import {
   cascadePendingFixtureTimestamps,
+  computeNextCalendarDayEveningKickoff,
+  computeNextDailySessionKickoff,
   computeNextEveningKickoff,
   formatFixtureStageLabel,
   generatePlayoffsForSeason,
+  parseDailySessionClocks,
   publishSeasonCalendarToChannel,
+  resolveLiveSlotGapMins,
   runScheduledOrFriendlyMatch,
 } from './tournamentService.js';
 
@@ -76,6 +80,7 @@ export async function runAutopilotTickForClient(client: Client): Promise<void> {
         autoMatchMode: true,
         dailyKickoffHourIst: true,
         dailyKickoffMinIst: true,
+        dailySessionTimesJson: true,
         autoNextMatchAt: true,
         autoPrePingedFixtureId: true,
         calendarChannelId: true,
@@ -280,6 +285,7 @@ export async function runAutopilotTickForClient(client: Client): Promise<void> {
             autoMatchMode: true,
             dailyKickoffHourIst: true,
             dailyKickoffMinIst: true,
+            dailySessionTimesJson: true,
             autoMatchIntervalMins: true,
           },
         });
@@ -366,6 +372,7 @@ export async function runAutopilotTickForClient(client: Client): Promise<void> {
             autoMatchMode: true,
             dailyKickoffHourIst: true,
             dailyKickoffMinIst: true,
+            dailySessionTimesJson: true,
             autoMatchIntervalMins: true,
           },
         });
@@ -383,7 +390,7 @@ export async function runAutopilotTickForClient(client: Client): Promise<void> {
         // Check next pending match (either later slot TODAY or tomorrow's Matchday)
         let nextPendingAfter = await prisma.matchFixture.findFirst({
           where: { seasonId: season.id, status: 'SCHEDULED' },
-          select: { id: true, matchday: true, matchNumber: true, scheduledAt: true },
+          select: { id: true, matchday: true, matchNumber: true, stage: true, scheduledAt: true },
           orderBy: [{ matchday: 'asc' }, { matchNumber: 'asc' }],
         });
 
@@ -413,7 +420,7 @@ export async function runAutopilotTickForClient(client: Client): Promise<void> {
               });
               nextPendingAfter = await prisma.matchFixture.findFirst({
                 where: { seasonId: season.id, status: 'SCHEDULED' },
-                select: { id: true, matchday: true, matchNumber: true, scheduledAt: true },
+                select: { id: true, matchday: true, matchNumber: true, stage: true, scheduledAt: true },
                 orderBy: [{ matchday: 'asc' }, { matchNumber: 'asc' }],
               });
             }
@@ -421,8 +428,18 @@ export async function runAutopilotTickForClient(client: Client): Promise<void> {
         }
 
         if (nextPendingAfter && nextPendingAfter.matchday === activeMd) {
-          // Wait strictly for the next scheduled clock slot on this Matchday (+15m LIVE / +2m FAST)
-          const slotMs = (postCfg.autoMatchMode === 'FAST' ? 2 : 15) * 60_000;
+          // Wait strictly for the next scheduled clock slot on this Matchday
+          const sessions = parseDailySessionClocks(
+            postCfg.dailySessionTimesJson,
+            postCfg.dailyKickoffHourIst ?? 19,
+            postCfg.dailyKickoffMinIst ?? 30
+          );
+          const slotMs =
+            (!nextPendingAfter.stage.startsWith('LEAGUE')
+              ? postCfg.autoMatchMode === 'FAST'
+                ? 2
+                : 15
+              : resolveLiveSlotGapMins(postCfg.autoMatchMode, sessions.length)) * 60_000;
           const targetSlotMs = nextPendingAfter.scheduledAt
             ? nextPendingAfter.scheduledAt.getTime()
             : Date.now() + slotMs;
@@ -436,11 +453,16 @@ export async function runAutopilotTickForClient(client: Client): Promise<void> {
         } else if (nextPendingAfter) {
           const hourIst = postCfg.dailyKickoffHourIst ?? 19;
           const minIst = postCfg.dailyKickoffMinIst ?? 30;
-          const tomorrowSlot = computeNextEveningKickoff(hourIst, minIst, 120, 0);
-          const nextSlot =
-            nextPendingAfter.scheduledAt && nextPendingAfter.scheduledAt.getTime() >= Date.now() + 120 * 60_000
-              ? nextPendingAfter.scheduledAt
-              : tomorrowSlot;
+          const sessions = parseDailySessionClocks(postCfg.dailySessionTimesJson, hourIst, minIst);
+          const isPlayoffNext = !nextPendingAfter.stage.startsWith('LEAGUE');
+          const hasValidFutureSlot = Boolean(
+            nextPendingAfter.scheduledAt && nextPendingAfter.scheduledAt.getTime() >= Date.now() + 20 * 60_000
+          );
+          const nextSlot = hasValidFutureSlot
+            ? nextPendingAfter.scheduledAt!
+            : isPlayoffNext
+            ? computeNextCalendarDayEveningKickoff(hourIst, minIst)
+            : computeNextDailySessionKickoff(sessions, 20);
 
           const totalDoneMd = await prisma.matchFixture.count({
             where: { seasonId: season.id, matchday: activeMd, status: 'COMPLETED' },
@@ -449,7 +471,13 @@ export async function runAutopilotTickForClient(client: Client): Promise<void> {
             where: { id: season.id },
             data: { autoNextMatchAt: nextSlot, autoPrePingedFixtureId: null },
           });
-          await cascadePendingFixtureTimestamps(season.id, nextSlot, postCfg.autoMatchMode === 'FAST' ? 2 : 15).catch(() => {});
+          if (!hasValidFutureSlot) {
+            await cascadePendingFixtureTimestamps(
+              season.id,
+              nextSlot,
+              resolveLiveSlotGapMins(postCfg.autoMatchMode, sessions.length)
+            ).catch(() => {});
+          }
           await publishSeasonCalendarToChannel(client, season.guildId, season.id).catch(() => {});
 
           const nextUx = Math.floor(nextSlot.getTime() / 1000);

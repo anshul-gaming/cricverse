@@ -191,7 +191,19 @@ function buildCrossGroupRounds(g1Ids: string[], g2Ids: string[]): Array<Array<[s
 }
 
 const SEQ_LIVE_MATCH_SLOT_MINS = 15;
+const SEQ_MULTI_SESSION_LIVE_SLOT_MINS = 12;
 const SEQ_FAST_MATCH_SLOT_MINS = 2;
+
+export interface DailySessionClock {
+  hour: number;
+  min: number;
+  label: string;
+}
+
+export function resolveLiveSlotGapMins(mode?: string | null, dailySessionsCount = 1): number {
+  if (mode === 'FAST') return SEQ_FAST_MATCH_SLOT_MINS;
+  return dailySessionsCount > 1 ? SEQ_MULTI_SESSION_LIVE_SLOT_MINS : SEQ_LIVE_MATCH_SLOT_MINS;
+}
 
 let tournamentSchemaEnsured = false;
 const recentlyHaltedRapidSeasonIds = new Set<string>();
@@ -209,6 +221,122 @@ export function parseIstClock(raw?: string | null): { hour: number; min: number 
   if (ampm === 'am' && hour === 12) hour = 0;
   if (hour < 0 || hour > 23 || min < 0 || min > 59) return null;
   return { hour, min };
+}
+
+export function formatIstClockLabel(hour: number, min: number): string {
+  return `${String(hour).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+}
+
+export function parseDailySessionClocks(
+  rawJsonOrCsv?: string | null,
+  fallbackHour = 19,
+  fallbackMin = 30
+): DailySessionClock[] {
+  const tokens: string[] = [];
+  if (rawJsonOrCsv && rawJsonOrCsv.trim()) {
+    const trimmed = rawJsonOrCsv.trim();
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          for (const item of parsed) {
+            if (typeof item === 'string') tokens.push(item);
+          }
+        }
+      } catch {}
+    } else {
+      tokens.push(...trimmed.split(/[,\s/|]+/).filter(Boolean));
+    }
+  }
+  const byMinuteOfDay = new Map<number, DailySessionClock>();
+  for (const tok of tokens) {
+    const parsed = parseIstClock(tok);
+    if (!parsed) continue;
+    const key = parsed.hour * 60 + parsed.min;
+    byMinuteOfDay.set(key, {
+      hour: parsed.hour,
+      min: parsed.min,
+      label: formatIstClockLabel(parsed.hour, parsed.min),
+    });
+  }
+  if (byMinuteOfDay.size === 0) {
+    return [{ hour: fallbackHour, min: fallbackMin, label: formatIstClockLabel(fallbackHour, fallbackMin) }];
+  }
+  return Array.from(byMinuteOfDay.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map((x) => x[1]);
+}
+
+export function parseDailySessionInput(raw?: string | null): string[] | null {
+  if (!raw || !raw.trim()) return null;
+  const low = raw.trim().toLowerCase();
+  if (['single', '1', 'off', 'none', 'default', 'reset'].includes(low)) return [];
+  const parts = raw
+    .split(/[,\s/|]+/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+  if (parts.length === 0 || parts.length > 6) return null;
+  const out = new Map<number, string>();
+  for (const part of parts) {
+    const parsed = parseIstClock(part);
+    if (!parsed) return null;
+    out.set(parsed.hour * 60 + parsed.min, formatIstClockLabel(parsed.hour, parsed.min));
+  }
+  return Array.from(out.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map((x) => x[1]);
+}
+
+export function buildDailySessionSlot(
+  anchorUtc: Date,
+  dayOffset: number,
+  hourIst: number,
+  minIst: number
+): Date {
+  const istOffsetMs = 330 * 60_000;
+  const anchorIst = new Date(anchorUtc.getTime() + istOffsetMs);
+  anchorIst.setUTCHours(hourIst, minIst, 0, 0);
+  if (dayOffset !== 0) {
+    anchorIst.setUTCDate(anchorIst.getUTCDate() + dayOffset);
+  }
+  return new Date(anchorIst.getTime() - istOffsetMs);
+}
+
+export function computeNextDailySessionKickoff(
+  sessions: DailySessionClock[],
+  minLeadMins = 20
+): Date {
+  const list = sessions.length > 0 ? sessions : [{ hour: 19, min: 30, label: '19:30' }];
+  const now = new Date();
+  const thresholdMs = now.getTime() + minLeadMins * 60_000;
+  for (let day = 0; day <= 2; day++) {
+    for (const s of list) {
+      const slot = buildDailySessionSlot(now, day, s.hour, s.min);
+      if (slot.getTime() >= thresholdMs) return slot;
+    }
+  }
+  return buildDailySessionSlot(now, 1, list[0].hour, list[0].min);
+}
+
+/**
+ * Guarantees the next Playoff Round lands on the next IST calendar day (1 Playoff Round / Day)
+ * even if the preceding League Matchday completed earlier in the afternoon.
+ */
+export function computeNextCalendarDayEveningKickoff(
+  hourIst = 19,
+  minIst = 30,
+  referenceUtc?: Date
+): Date {
+  const now = referenceUtc ?? new Date();
+  const istOffsetMs = 330 * 60_000;
+  const nextIst = new Date(now.getTime() + istOffsetMs);
+  nextIst.setUTCDate(nextIst.getUTCDate() + 1);
+  nextIst.setUTCHours(hourIst, minIst, 0, 0);
+  const candidate = new Date(nextIst.getTime() - istOffsetMs);
+  if (candidate.getTime() - Date.now() < 120 * 60_000) {
+    return buildDailySessionSlot(candidate, 1, hourIst, minIst);
+  }
+  return candidate;
 }
 
 /**
@@ -273,6 +401,7 @@ export async function ensureTournamentSchemaColumns(): Promise<void> {
     `ALTER TABLE "cricverse"."LeagueSeason" ADD COLUMN IF NOT EXISTS "scheduleVersion" INTEGER NOT NULL DEFAULT 1;`,
     `ALTER TABLE "cricverse"."LeagueSeason" ADD COLUMN IF NOT EXISTS "dailyKickoffHourIst" INTEGER NOT NULL DEFAULT 19;`,
     `ALTER TABLE "cricverse"."LeagueSeason" ADD COLUMN IF NOT EXISTS "dailyKickoffMinIst" INTEGER NOT NULL DEFAULT 30;`,
+    `ALTER TABLE "cricverse"."LeagueSeason" ADD COLUMN IF NOT EXISTS "dailySessionTimesJson" TEXT NOT NULL DEFAULT '[]';`,
     `ALTER TABLE "cricverse"."GuildConfig" ADD COLUMN IF NOT EXISTS "newspaperEnabled" BOOLEAN NOT NULL DEFAULT true;`,
   ];
   for (const sql of ddlStatements) {
@@ -308,35 +437,93 @@ export async function ensureTournamentSchemaColumns(): Promise<void> {
 }
 
 /**
- * Assigns 1 Matchday per Calendar Day timestamps across all SCHEDULED fixtures:
- * First match of Matchday M starts at `firstMdKickoffAt + dayIndex * 24h`, and every subsequent
- * match on that day is spaced strictly by `slotGapMins` (`15m` LIVE / `2m` FAST) waiting cleanly for each clock slot!
+ * Assigns timestamps across all SCHEDULED fixtures:
+ * - League Matchdays spread across configured `dailySessionTimesJson` sessions/day (default 1/day, or e.g. 3/day at 12:00/17:30/22:00 IST)
+ * - Playoff Matchdays stay strictly 1 Round per Calendar Day at `dailyKickoffHourIst:dailyKickoffMinIst` (19:30 IST).
  */
 export async function cascadePendingFixtureTimestamps(
   seasonId: string,
   firstMatchdayAt: Date,
-  slotGapMins = SEQ_LIVE_MATCH_SLOT_MINS
+  slotGapMins?: number
 ): Promise<number> {
   await ensureTournamentSchemaColumns();
-  const pending = await prisma.matchFixture.findMany({
-    where: { seasonId, status: 'SCHEDULED' },
-    select: { id: true, matchday: true },
-    orderBy: [{ matchday: 'asc' }, { matchNumber: 'asc' }],
-  });
+  const [seasonMeta, pending] = await Promise.all([
+    prisma.leagueSeason.findUnique({
+      where: { id: seasonId },
+      select: {
+        dailyKickoffHourIst: true,
+        dailyKickoffMinIst: true,
+        dailySessionTimesJson: true,
+        autoMatchMode: true,
+      },
+    }),
+    prisma.matchFixture.findMany({
+      where: { seasonId, status: 'SCHEDULED' },
+      select: { id: true, matchday: true, stage: true },
+      orderBy: [{ matchday: 'asc' }, { matchNumber: 'asc' }],
+    }),
+  ]);
   if (pending.length === 0) return 0;
 
-  // Backward-compatible: if caller passes 24 (old "24h" day marker), normalize to 10m intra-day sequential slot gap
-  const effectiveSlotMins = slotGapMins === 24 ? SEQ_LIVE_MATCH_SLOT_MINS : Math.max(1, Math.min(180, slotGapMins));
+  const playoffHourIst = seasonMeta?.dailyKickoffHourIst ?? 19;
+  const playoffMinIst = seasonMeta?.dailyKickoffMinIst ?? 30;
+  const sessions = parseDailySessionClocks(seasonMeta?.dailySessionTimesJson, playoffHourIst, playoffMinIst);
+  const resolvedDefaultGap = resolveLiveSlotGapMins(seasonMeta?.autoMatchMode, sessions.length);
+  const rawGap = slotGapMins ?? resolvedDefaultGap;
+  // Backward-compatible: if caller passes 24 (old "24h" day marker), normalize to resolved slot gap
+  const effectiveSlotMins = rawGap === 24 ? resolvedDefaultGap : Math.max(1, Math.min(180, rawGap));
   const slotStepMs = effectiveSlotMins * 60_000;
-  const mdOrder = Array.from(new Set(pending.map((f) => f.matchday))).sort((a, b) => a - b);
-  const mdDayMap = new Map(mdOrder.map((md, idx) => [md, firstMatchdayAt.getTime() + idx * 86_400_000]));
-  const slotCountInMd = new Map<number, number>();
+  const playoffSlotStepMs =
+    (seasonMeta?.autoMatchMode === 'FAST' ? SEQ_FAST_MATCH_SLOT_MINS : SEQ_LIVE_MATCH_SLOT_MINS) * 60_000;
 
+  const leagueMds = Array.from(new Set(pending.filter((f) => isLeagueStage(f.stage)).map((f) => f.matchday))).sort(
+    (a, b) => a - b
+  );
+  const playoffMds = Array.from(new Set(pending.filter((f) => isPlayoffStage(f.stage)).map((f) => f.matchday))).sort(
+    (a, b) => a - b
+  );
+
+  // Match firstMatchdayAt's IST clock against configured daily sessions (fallback to session 0 if custom time)
+  const istOffsetMs = 330 * 60_000;
+  const firstIst = new Date(firstMatchdayAt.getTime() + istOffsetMs);
+  const firstMinOfDay = firstIst.getUTCHours() * 60 + firstIst.getUTCMinutes();
+  let startSessionIdx = sessions.findIndex((s) => Math.abs(s.hour * 60 + s.min - firstMinOfDay) <= 5);
+  if (startSessionIdx < 0) {
+    startSessionIdx = 0;
+  }
+
+  const mdStartMsMap = new Map<number, number>();
+  let lastLeagueDayOffset = -1;
+  leagueMds.forEach((md, idx) => {
+    const cursor = startSessionIdx + idx;
+    const dayOffset = Math.floor(cursor / sessions.length);
+    const sess = sessions[cursor % sessions.length];
+    lastLeagueDayOffset = dayOffset;
+    if (idx === 0 && sessions.length === 1) {
+      mdStartMsMap.set(md, firstMatchdayAt.getTime());
+    } else if (idx === 0 && sessions.findIndex((s) => Math.abs(s.hour * 60 + s.min - firstMinOfDay) <= 5) < 0) {
+      mdStartMsMap.set(md, firstMatchdayAt.getTime());
+    } else {
+      mdStartMsMap.set(md, buildDailySessionSlot(firstMatchdayAt, dayOffset, sess.hour, sess.min).getTime());
+    }
+  });
+
+  playoffMds.forEach((md, idx) => {
+    const poDayOffset = (leagueMds.length > 0 ? lastLeagueDayOffset + 1 : 0) + idx;
+    if (leagueMds.length === 0 && idx === 0) {
+      mdStartMsMap.set(md, firstMatchdayAt.getTime());
+    } else {
+      mdStartMsMap.set(md, buildDailySessionSlot(firstMatchdayAt, poDayOffset, playoffHourIst, playoffMinIst).getTime());
+    }
+  });
+
+  const slotCountInMd = new Map<number, number>();
   const updates = pending.map((fx) => {
     const seqIdx = slotCountInMd.get(fx.matchday) ?? 0;
     slotCountInMd.set(fx.matchday, seqIdx + 1);
-    const dayStartMs = mdDayMap.get(fx.matchday) ?? firstMatchdayAt.getTime();
-    return { id: fx.id, at: new Date(dayStartMs + seqIdx * slotStepMs) };
+    const dayStartMs = mdStartMsMap.get(fx.matchday) ?? firstMatchdayAt.getTime();
+    const stepMs = isPlayoffStage(fx.stage) ? playoffSlotStepMs : slotStepMs;
+    return { id: fx.id, at: new Date(dayStartMs + seqIdx * stepMs) };
   });
 
   for (let i = 0; i < updates.length; i += 32) {
@@ -356,6 +543,7 @@ export async function setSeasonFirstMatchTime(opts: {
   minIst: number;
   startDate?: string;
   onlyToday?: boolean;
+  sessionsIst?: string[] | null;
 }): Promise<{ success: boolean; updatedMatches: number; nextKickoffAt: Date | null; message: string }> {
   await ensureTournamentSchemaColumns();
   const season = await prisma.leagueSeason.findUnique({ where: { id: opts.seasonId } });
@@ -363,10 +551,22 @@ export async function setSeasonFirstMatchTime(opts: {
     return { success: false, updatedMatches: 0, nextKickoffAt: null, message: '❌ Active season not found.' };
   }
 
-  const slotGapMins = season.autoMatchMode === 'FAST' ? SEQ_FAST_MATCH_SLOT_MINS : SEQ_LIVE_MATCH_SLOT_MINS;
+  let effectiveSessionsJson = (season as any).dailySessionTimesJson || '[]';
+  let updateClockFields = true;
+  if (opts.sessionsIst !== undefined && opts.sessionsIst !== null) {
+    effectiveSessionsJson = JSON.stringify(opts.sessionsIst);
+    if (opts.sessionsIst.length > 1) {
+      updateClockFields = false; // Keep dailyKickoffHourIst/MinIst (e.g. 19:30 IST) intact for 1/day Playoffs
+    }
+  }
+  const sessions = parseDailySessionClocks(effectiveSessionsJson, opts.hourIst, opts.minIst);
+  const slotGapMins = resolveLiveSlotGapMins(season.autoMatchMode, sessions.length);
+  const firstClock = sessions.length > 1 ? sessions[0] : { hour: opts.hourIst, min: opts.minIst };
   const firstMdStart =
-    (opts.startDate ? resolveIstDateKickoff(opts.startDate, opts.hourIst, opts.minIst) : null) ||
-    computeNextEveningKickoff(opts.hourIst, opts.minIst, 15, 0);
+    (opts.startDate ? resolveIstDateKickoff(opts.startDate, firstClock.hour, firstClock.min) : null) ||
+    (sessions.length > 1
+      ? computeNextDailySessionKickoff(sessions, 15)
+      : computeNextEveningKickoff(opts.hourIst, opts.minIst, 15, 0));
 
   let updatedMatches = 0;
   if (opts.onlyToday) {
@@ -394,35 +594,39 @@ export async function setSeasonFirstMatchTime(opts: {
     await prisma.leagueSeason.update({
       where: { id: opts.seasonId },
       data: {
+        ...(opts.sessionsIst !== undefined && opts.sessionsIst !== null ? { dailySessionTimesJson: effectiveSessionsJson } : {}),
         autoNextMatchAt: season.autoPilotEnabled ? firstMdStart : season.autoNextMatchAt,
         autoPrePingedFixtureId: null,
       },
     });
   } else {
-    updatedMatches = await cascadePendingFixtureTimestamps(opts.seasonId, firstMdStart, slotGapMins);
     await prisma.leagueSeason.update({
       where: { id: opts.seasonId },
       data: {
-        dailyKickoffHourIst: opts.hourIst,
-        dailyKickoffMinIst: opts.minIst,
+        ...(updateClockFields ? { dailyKickoffHourIst: opts.hourIst, dailyKickoffMinIst: opts.minIst } : {}),
+        ...(opts.sessionsIst !== undefined && opts.sessionsIst !== null ? { dailySessionTimesJson: effectiveSessionsJson } : {}),
         autoNextMatchAt: season.autoPilotEnabled ? firstMdStart : season.autoNextMatchAt,
         autoPrePingedFixtureId: null,
       },
     });
+    updatedMatches = await cascadePendingFixtureTimestamps(opts.seasonId, firstMdStart, slotGapMins);
   }
 
   await publishSeasonCalendarToChannel(opts.client, opts.guildId, opts.seasonId).catch(() => {});
   const ux = Math.floor(firstMdStart.getTime() / 1000);
-  const hh = String(opts.hourIst).padStart(2, '0');
-  const mm = String(opts.minIst).padStart(2, '0');
+  const hh = String(firstClock.hour).padStart(2, '0');
+  const mm = String(firstClock.min).padStart(2, '0');
 
   return {
     success: true,
     updatedMatches,
     nextKickoffAt: firstMdStart,
     message:
-      `⏰ **First Match Time Updated to \`${hh}:${mm} IST\` (<t:${ux}:t>)**!\n` +
-      `• Shifted **${updatedMatches}** upcoming match(es) ${opts.onlyToday ? 'for **today’s Matchday** only' : 'across **all upcoming Matchdays**'} automatically (*strict +${slotGapMins}m slots: Game 1 at <t:${ux}:t>, Game 2 +${slotGapMins}m, ...*).\n` +
+      (sessions.length > 1
+        ? `⚡ **Multi-Session Daily Cadence Updated (${sessions.length} League Matchdays/Day · Playoffs 1 Round/Day at \`${formatIstClockLabel(season.dailyKickoffHourIst ?? 19, season.dailyKickoffMinIst ?? 30)} IST\`)**\n` +
+          `• **Daily Sessions (IST):** ${sessions.map((s) => `\`${s.label}\``).join(' · ')}\n`
+        : `⏰ **First Match Time Updated to \`${hh}:${mm} IST\` (<t:${ux}:t>)**!\n`) +
+      `• Shifted **${updatedMatches}** upcoming match(es) ${opts.onlyToday ? 'for **today’s Matchday** only' : 'across **all upcoming Matchdays**'} automatically (*strict +${slotGapMins}m slots*).\n` +
       `• **Next Kickoff:** <t:${ux}:f> (<t:${ux}:R>) • Refreshed \`#calendar\`.`,
   };
 }
@@ -713,12 +917,10 @@ export async function generatePlayoffsForSeason(seasonId: string, guildId: strin
   ]);
   const baseNo = maxMatch._max.matchNumber ?? 0;
   const playoffDay = (maxMatch._max.matchday ?? 0) + 1;
-  // Schedule Playoff Day 1 (Q1 + Eliminators 1 & 2) together on the next daily kickoff slot (1 Matchday/Day)
-  const poSlot = computeNextEveningKickoff(
+  // Schedule Playoff Day 1 (Q1 + Eliminators 1 & 2) on the next calendar day evening slot (1 Round/Day)
+  const poSlot = computeNextCalendarDayEveningKickoff(
     seasonMeta?.dailyKickoffHourIst ?? 19,
-    seasonMeta?.dailyKickoffMinIst ?? 30,
-    180,
-    0
+    seasonMeta?.dailyKickoffMinIst ?? 30
   );
 
   const grouped = await getGroupedStandings(seasonId);
@@ -1756,12 +1958,10 @@ export async function advancePlayoffBracketIfReady(seasonId: string): Promise<vo
   ]);
   if (playoffs.length === 0) return;
 
-  // Next daily playoff round starts on the next calendar day at the league daily IST kickoff clock
-  const nextScheduledBase = computeNextEveningKickoff(
+  // Next daily playoff round starts on the next calendar day at the league daily IST kickoff clock (1 Round/Day)
+  const nextScheduledBase = computeNextCalendarDayEveningKickoff(
     seasonTiming?.dailyKickoffHourIst ?? 19,
-    seasonTiming?.dailyKickoffMinIst ?? 30,
-    180,
-    0
+    seasonTiming?.dailyKickoffMinIst ?? 30
   );
 
   const q1 = playoffs.find((f) => f.stage === 'QUALIFIER_1');
@@ -2932,16 +3132,21 @@ export async function publishSeasonCalendarToChannel(
   const fmtStadiumRow = (t: (typeof teams)[number]) =>
     `${t.emoji} **${t.code}:** ${t.stadiumChannelId ? `<#${t.stadiumChannelId}>` : t.homeVenue.split(',')[0]}`;
 
-  const clockSample = computeNextEveningKickoff(
-    season.dailyKickoffHourIst ?? 19,
-    season.dailyKickoffMinIst ?? 30,
-    5,
-    0
-  );
+  const playoffHour = season.dailyKickoffHourIst ?? 19;
+  const playoffMin = season.dailyKickoffMinIst ?? 30;
+  const sessions = parseDailySessionClocks((season as any).dailySessionTimesJson, playoffHour, playoffMin);
+  const clockSample = buildDailySessionSlot(new Date(), 0, playoffHour, playoffMin);
   const clockUnix = Math.floor(clockSample.getTime() / 1000);
-  const clockSlotStep = season.autoMatchMode === 'FAST' ? SEQ_FAST_MATCH_SLOT_MINS : SEQ_LIVE_MATCH_SLOT_MINS;
+  const sessionTags = sessions.map(
+    (s) => `<t:${Math.floor(buildDailySessionSlot(new Date(), 0, s.hour, s.min).getTime() / 1000)}:t>`
+  );
+  const clockSlotStep = resolveLiveSlotGapMins(season.autoMatchMode, sessions.length);
+  const cadenceLabel =
+    sessions.length > 1
+      ? `**${sessions.length} Matchdays/Day** (${sessionTags.join(' · ')}) · **Playoffs 1/Day** (<t:${clockUnix}:t>)`
+      : `**1 Matchday/Day** · Daily <t:${clockUnix}:t>`;
   const autopilotLine = season.autoPilotEnabled
-    ? `🟢 **ON (1 Matchday/Day · Strict +${clockSlotStep}m Slots)** · \`${season.autoMatchMode}\` (${(season.liveOverGapMs / 1000).toFixed(0)}s/ov) · Daily First Match <t:${clockUnix}:t>` +
+    ? `🟢 **ON (${cadenceLabel} · Strict +${clockSlotStep}m Slots)** · \`${season.autoMatchMode}\` (${(season.liveOverGapMs / 1000).toFixed(0)}s/ov)` +
       (season.autoNextMatchAt ? ` · Next Match <t:${Math.floor(season.autoNextMatchAt.getTime() / 1000)}:R>` : '')
     : `⚪ OFF *(/schedule autopilot or /schedule settime)*`;
 
@@ -3046,13 +3251,15 @@ export async function publishSeasonCalendarToChannel(
       timeTxt = doneAt ? `Completed · <t:${Math.floor(doneAt.getTime() / 1000)}:d>` : 'Completed';
     } else if (firstTs) {
       const ux = Math.floor(firstTs.getTime() / 1000);
-      timeTxt = `<t:${ux}:D> · <t:${ux}:R>`;
+      timeTxt = sessions.length > 1 ? `<t:${ux}:d> <t:${ux}:t> · <t:${ux}:R>` : `<t:${ux}:D> · <t:${ux}:R>`;
     }
     return `${icon} **MD ${String(md).padStart(2, '0')}** (${stageTxt} · #${firstNo}–#${lastNo}${done > 0 && done < list.length ? ` · ${done}/${list.length}` : ''}) — ${timeTxt}`;
   };
 
   const roadmapSections: string[] = [
-    `**Daily Kickoff Time:** <t:${clockUnix}:t> *(auto-adjusts to your timezone)*  ·  **Pacing:** **1 Matchday / Day** (*strict **+${clockSlotStep}m** slot per match*)`,
+    sessions.length > 1
+      ? `**Daily League Windows:** ${sessionTags.join(' · ')}  ·  **Pacing:** **${sessions.length} Matchdays/Day** (*+${clockSlotStep}m/match*)  ·  **Playoffs:** **1 Round/Day** (<t:${clockUnix}:t>)`
+      : `**Daily Kickoff Time:** <t:${clockUnix}:t> *(auto-adjusts to your timezone)*  ·  **Pacing:** **1 Matchday / Day** (*strict **+${clockSlotStep}m** slot per match*)`,
     '',
   ];
   if (hasGroups && minCross > 0) {
@@ -3096,15 +3303,15 @@ export async function publishSeasonCalendarToChannel(
       roadmapSections.push(line);
     }
   } else if (lastLeagueScheduled) {
-    const d17 = Math.floor((lastLeagueScheduled.getTime() + 86_400_000) / 1000);
-    const d18 = Math.floor((lastLeagueScheduled.getTime() + 2 * 86_400_000) / 1000);
-    const d19 = Math.floor((lastLeagueScheduled.getTime() + 3 * 86_400_000) / 1000);
-    const d20 = Math.floor((lastLeagueScheduled.getTime() + 4 * 86_400_000) / 1000);
+    const d17 = Math.floor(buildDailySessionSlot(lastLeagueScheduled, 1, playoffHour, playoffMin).getTime() / 1000);
+    const d18 = Math.floor(buildDailySessionSlot(lastLeagueScheduled, 2, playoffHour, playoffMin).getTime() / 1000);
+    const d19 = Math.floor(buildDailySessionSlot(lastLeagueScheduled, 3, playoffHour, playoffMin).getTime() / 1000);
+    const d20 = Math.floor(buildDailySessionSlot(lastLeagueScheduled, 4, playoffHour, playoffMin).getTime() / 1000);
     roadmapSections.push(
-      `👑 **Playoff Day 1 (Q1 · Elim 1 · Elim 2)** — <t:${d17}:D> · <t:${d17}:R>`,
-      `🔥 **Playoff Day 2 (Eliminator SF)** — <t:${d18}:D> · <t:${d18}:R>`,
-      `⚔️ **Playoff Day 3 (Qualifier 2)** — <t:${d19}:D> · <t:${d19}:R>`,
-      `🏆 **Playoff Day 4 (Grand Final)** — <t:${d20}:D> · <t:${d20}:R>`
+      `👑 **Playoff Day 1 (Q1 · Elim 1 · Elim 2)** — <t:${d17}:d> <t:${d17}:t> · <t:${d17}:R>`,
+      `🔥 **Playoff Day 2 (Eliminator SF)** — <t:${d18}:d> <t:${d18}:t> · <t:${d18}:R>`,
+      `⚔️ **Playoff Day 3 (Qualifier 2)** — <t:${d19}:d> <t:${d19}:t> · <t:${d19}:R>`,
+      `🏆 **Playoff Day 4 (Grand Final)** — <t:${d20}:d> <t:${d20}:t> · <t:${d20}:R>`
     );
   } else {
     roadmapSections.push(
